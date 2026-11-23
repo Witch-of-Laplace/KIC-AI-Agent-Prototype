@@ -3,10 +3,14 @@
 핵심 불변식(Invariant):
 - Agent/코드는 Tier를 '상향(더 위험, 숫자가 작아짐)'만 할 수 있다.
 - Tier 하향(예: Tier 1 -> Tier 2)은 오직 Block 12 담당자 승인에서만 허용된다.
+- 대행사 권고(가상)와 초안 불일치 시 2차 검증 차이를 기록하고 최소 Tier 2 상향한다.
+- 확신도 낮음 또는 미해결 실패 시 판단 보류(judgment_deferred=True) 및 Tier 1 상향한다.
 """
 
 from __future__ import annotations
 
+import hashlib
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -38,6 +42,18 @@ def escalate_tier(current: Tier, candidate: Tier) -> Tier:
     return Tier(min(int(current), int(candidate)))
 
 
+@dataclass
+class FinalizeTierOutput:
+    """Block 10 Tier 확정 코드 엔진 출력."""
+
+    final_tier: Tier
+    escalation_reasons: list[str] = field(default_factory=list)
+    judgment_deferred: bool = False
+    differs_from_agency: bool = False
+    agency_rec_diff: str | None = None
+    tier3_audit_sampled: bool = False
+
+
 class RuleEngine:
     """YAML 규칙집(L1 -> L2 -> L3) 기반 결정론적 규칙·Tier 판정 엔진."""
 
@@ -46,22 +62,38 @@ class RuleEngine:
         with self.rules_path.open("r", encoding="utf-8") as f:
             self.config: dict[str, Any] = yaml.safe_load(f)
 
+        self.rules_version: str = str(self.config.get("version", "0.2.0-mvp"))
         self._red_flags = {
             rf["flag_id"]: rf for rf in self.config.get("compensation_red_flags", [])
         }
         self._rules_by_id = {
             r["rule_id"]: r for r in self.config.get("rules", [])
         }
+        self._source_by_rule_id: dict[str, str] = {}
+        for r in self.config.get("rules", []):
+            self._source_by_rule_id[r["rule_id"]] = r.get("source_id", "")
+        for rf in self.config.get("compensation_red_flags", []):
+            self._source_by_rule_id[rf["flag_id"]] = rf.get("source_id", "")
+        for item in self.config.get("unconditional_tier1", []):
+            self._source_by_rule_id[item["rule_id"]] = item.get("source_id", "")
+        pre_policy = self.config.get("pre_tier_policy", {})
+        support_range = pre_policy.get("prior_support_tier2_range", {})
+        if "rule_id" in support_range:
+            self._source_by_rule_id[support_range["rule_id"]] = support_range.get("source_id", "")
+        if "exposure_rule_id" in pre_policy:
+            self._source_by_rule_id[pre_policy["exposure_rule_id"]] = pre_policy.get(
+                "exposure_source_id", ""
+            )
 
     def get_valid_rule_ids(self) -> set[str]:
         """규칙집에 정의된 모든 유효 조항/플래그 ID 집합 (환각 검사용)."""
-        ids = set(self._rules_by_id.keys()) | set(self._red_flags.keys())
-        for item in self.config.get("unconditional_tier1", []):
-            ids.add(item["rule_id"])
-        pre_policy = self.config.get("pre_tier_policy", {}).get("prior_support_tier2_range", {})
-        if "rule_id" in pre_policy:
-            ids.add(pre_policy["rule_id"])
-        return ids
+        return set(self._source_by_rule_id.keys())
+
+    def get_source_ids(self, rule_ids: list[str]) -> list[str]:
+        """규칙 ID 목록에 대응하는 출처 ID 목록 반환."""
+        return sorted(
+            {self._source_by_rule_id[rid] for rid in rule_ids if self._source_by_rule_id.get(rid)}
+        )
 
     def map_rules_for_agenda(self, agenda_type: AgendaType) -> list[dict[str, Any]]:
         """검색 없이 안건 유형 -> 조항 직접 매핑 (L1 -> L2 -> L3 순 정렬, 기획서 p.6)."""
@@ -79,17 +111,47 @@ class RuleEngine:
             return SearchBudget(max_search_turns=2, draft_samples=3, skip_investigation=False)
         return SearchBudget(**raw)
 
+    def should_sample_tier3(
+        self,
+        meeting_id: str,
+        agenda_id: str,
+        *,
+        sample_rate: float | None = None,
+    ) -> bool:
+        """Tier 3 무작위 표본 검사(5~10%, 결정론적 해시 시드 기반, 기획서 p.8~9)."""
+        rate = (
+            sample_rate
+            if sample_rate is not None
+            else float(self.config.get("pre_tier_policy", {}).get("tier3_random_sample_rate", 0.10))
+        )
+        if rate <= 0.0:
+            return False
+        if rate >= 1.0:
+            return True
+        digest = hashlib.sha256(f"{meeting_id}:{agenda_id}".encode("utf-8")).hexdigest()
+        bucket = int(digest[:8], 16) / 0xFFFFFFFF
+        return bucket < rate
+
     def evaluate_pre_tier(
         self,
         meeting: MeetingBundle,
         agenda: AgendaItem,
         quality_gate: QualityGateResult,
+        *,
+        escalated_agenda_types: set[AgendaType] | None = None,
     ) -> PreTierResult:
-        """Block 5: 조사 전 사전 Tier 판정 (OR 구조, 근거 조항 ID 기록)."""
+        """Block 5: 조사 전 사전 Tier 판정 (OR 구조, 근거 조항 ID 및 출처 ID 기록)."""
         tier = Tier.TIER_3
         rule_ids: list[str] = []
         red_flags: list[str] = []
         reasons: list[str] = []
+
+        # 0. 과거 Tier 3 무작위 표본에서 조용한 오류가 발견된 안건 유형은 최소 Tier 2 격상 (기획서 p.8)
+        if escalated_agenda_types and agenda.agenda_type in escalated_agenda_types:
+            tier = escalate_tier(tier, Tier.TIER_2)
+            reasons.append(
+                f"과거 Tier 3 표본 검사 오류 이력 유형({agenda.agenda_type.value}) -> 최소 Tier 2 상향"
+            )
 
         # 1. 무조건 Tier 1 조건 (품질 게이트 실패 / 위임장 경쟁 / 전년 보수 지지율 70% 미만)
         if agenda.agenda_id in quality_gate.forced_tier1_agenda_ids:
@@ -99,7 +161,7 @@ class RuleEngine:
 
         if meeting.is_proxy_contest:
             tier = escalate_tier(tier, Tier.TIER_1)
-            rule_ids.append("RISK-001")
+            rule_ids.extend(["RISK-001", "L1-CONTEST-01"])
             reasons.append("위임장 경쟁(Proxy Contest) 주총으로 무조건 Tier 1 배정")
 
         if (
@@ -120,13 +182,14 @@ class RuleEngine:
                 )
 
         # 2. 범위 밖 안건(주주제안·정관 변경)은 분류만 하되 최소 Tier 2 (기획서 p.8)
-        if agenda.agenda_type in (
-            AgendaType.SHAREHOLDER_PROPOSAL,
-            AgendaType.CHARTER_AMENDMENT,
-        ):
+        if agenda.agenda_type == AgendaType.SHAREHOLDER_PROPOSAL:
             tier = escalate_tier(tier, Tier.TIER_2)
             rule_ids.append("L1-GOV-01")
-            reasons.append("주주제안/정관 변경 안건 — MVP 분류 대상(최소 Tier 2)")
+            reasons.append("주주제안 안건 — MVP 분류 대상(최소 Tier 2)")
+        elif agenda.agenda_type == AgendaType.CHARTER_AMENDMENT:
+            tier = escalate_tier(tier, Tier.TIER_2)
+            rule_ids.append("L1-GOV-02")
+            reasons.append("정관 변경 안건 — MVP 분류 대상(최소 Tier 2)")
 
         # 3. 보수 안건 레드 플래그 6종 및 L2 임계값 체크
         if agenda.agenda_type == AgendaType.SAY_ON_PAY:
@@ -154,7 +217,7 @@ class RuleEngine:
                     f"CEO 보수 YoY +{yoy:.1f}% 급증 & TSR({tsr:.1f}%) < 피어 중앙값({peer_tsr:.1f}%) -> Tier 1"
                 )
 
-        # 4. 이사 선임 규칙 판정 (겸직·출석률, L1+L3)
+        # 4. 이사 선임 규칙 판정 (L1 5대 사유 + L3 겸직·출석률)
         if agenda.agenda_type == AgendaType.DIRECTOR_ELECTION:
             facts = agenda.extracted_facts
             attendance = facts.get("attendance_pct")
@@ -176,6 +239,16 @@ class RuleEngine:
                     f"상장사 겸직 {boards}곳 (기준 {max_boards}곳 초과) -> 최소 Tier 2"
                 )
 
+            if facts.get("shareholder_rights_issue"):
+                tier = escalate_tier(tier, Tier.TIER_1)
+                rule_ids.append("L1-DIR-04")
+                reasons.append("주주권리 보호 미흡 사유 탐지(L1-DIR-04) -> Tier 1")
+
+            if facts.get("inefficient_capital_allocation"):
+                tier = escalate_tier(tier, Tier.TIER_2)
+                rule_ids.append("L1-DIR-05")
+                reasons.append("비효율 자본 배분 사유 탐지(L1-DIR-05) -> 최소 Tier 2")
+
         # 5. 외부감사인 선임 (비감사 보수 비율 <= 50%면 Tier 3 유지)
         if agenda.agenda_type == AgendaType.AUDITOR_RATIFICATION:
             ratio = agenda.extracted_facts.get("non_audit_fee_ratio", 0.0)
@@ -187,33 +260,64 @@ class RuleEngine:
                 rule_ids.append("L3-AUD-01")
                 reasons.append("외부감사인 선임 기본 정책 충족 -> Tier 3 (탐색 생략)")
 
-        # 6. 고비중 보유 종목(13F 45일 시차 경계 상향) 참고 기록
-        high_bps = self.config.get("pre_tier_policy", {}).get("high_exposure_weight_bps", 15.0)
-        if meeting.kic_holding_weight_bps >= high_bps and tier == Tier.TIER_2:
-            reasons.append(
-                f"고비중 보유({meeting.kic_holding_weight_bps:.1f}bps >= {high_bps}bps) 모니터링 대상"
-            )
+        # 6. 유형 x 보유 비중 + 13F 45일 시차 경계 종목 실제 Tier 상향 (기획서 p.6~7)
+        pre_policy = self.config.get("pre_tier_policy", {})
+        high_bps = float(pre_policy.get("high_exposure_weight_bps", 15.0))
+        borderline_bps = float(pre_policy.get("borderline_exposure_weight_bps", 12.0))
+        exposure_rule_id = str(pre_policy.get("exposure_rule_id", "RISK-004"))
+        matrix = pre_policy.get("exposure_type_matrix", {}).get(agenda.agenda_type.value, {})
 
+        is_exposure_sensitive = agenda.agenda_type == AgendaType.SAY_ON_PAY or (
+            agenda.agenda_type == AgendaType.DIRECTOR_ELECTION
+            and bool(agenda.extracted_facts.get("is_comp_committee_chair"))
+        )
+        if is_exposure_sensitive and matrix:
+            if meeting.kic_holding_weight_bps >= high_bps:
+                target_tier = Tier(int(matrix.get("high_min_tier", 3)))
+                new_tier = escalate_tier(tier, target_tier)
+                if new_tier != tier:
+                    rule_ids.append(exposure_rule_id)
+                    reasons.append(
+                        f"유형x고비중 보유({meeting.kic_holding_weight_bps:.1f}bps >= {high_bps}bps) -> 최소 Tier {int(new_tier)} 상향"
+                    )
+                tier = new_tier
+            elif meeting.kic_holding_weight_bps >= borderline_bps:
+                target_tier = Tier(int(matrix.get("borderline_min_tier", 3)))
+                new_tier = escalate_tier(tier, target_tier)
+                if new_tier != tier:
+                    rule_ids.append(exposure_rule_id)
+                    reasons.append(
+                        f"13F 45일 시차 경계 비중({meeting.kic_holding_weight_bps:.1f}bps >= {borderline_bps}bps) -> 최소 Tier {int(new_tier)} 상향"
+                    )
+                tier = new_tier
+
+        dedup_rules = sorted(set(rule_ids))
         return PreTierResult(
             agenda_id=agenda.agenda_id,
             pre_tier=tier,
-            triggered_rule_ids=sorted(set(rule_ids)),
+            rules_version=self.rules_version,
+            triggered_rule_ids=dedup_rules,
+            triggered_rule_source_ids=self.get_source_ids(dedup_rules),
             triggered_red_flags=sorted(set(red_flags)),
             reasons=reasons or ["특이 위험 신호 없음 -> Tier 3"],
         )
 
     def finalize_tier(
         self,
+        *,
+        meeting_id: str,
+        agenda: AgendaItem,
         pre_tier: PreTierResult,
         draft_samples: list[VoteDraft],
         audit: AuditResult,
         replan_count: int,
         max_replan: int,
         prior_precedents: list[Precedent],
-    ) -> tuple[Tier, list[str]]:
+    ) -> FinalizeTierOutput:
         """Block 10: 조사 후 Tier 확정 (코드 · 상향만 허용, 기획서 p.5~6)."""
         final_tier = pre_tier.pre_tier
         reasons: list[str] = []
+        judgment_deferred = False
 
         # 1. 초안 3회 중 1회라도 반대 -> 최소 Tier 2
         if any(d.recommended_vote == VoteChoice.AGAINST for d in draft_samples):
@@ -228,8 +332,28 @@ class RuleEngine:
             final_tier = escalate_tier(final_tier, Tier.TIER_1)
             reasons.append("초안 샘플 간 찬반 불일치 -> Tier 1 상향")
 
-        # 3. 선례 상충 (작년 KIC 반대였는데 올해 찬성 초안 등) -> 최소 Tier 1/2 상향
         selected = draft_samples[0] if draft_samples else None
+
+        # 3. 대행사 권고(가상) 2차 검증 및 차이 분석 (기획서 p.2, p.4, p.7)
+        differs_from_agency = False
+        agency_rec_diff: str | None = None
+        if selected and agenda.mock_agency_rec is not None:
+            if selected.recommended_vote != agenda.mock_agency_rec:
+                differs_from_agency = True
+                agency_rec_diff = (
+                    f"대행사(가상) 권고={agenda.mock_agency_rec.value.upper()} vs "
+                    f"KIC Agent 초안={selected.recommended_vote.value.upper()} "
+                    f"(관여플래그={selected.engagement_flag})"
+                )
+                new_tier = escalate_tier(final_tier, Tier.TIER_2)
+                reasons.append(f"대행사 권고와 초안 상이({agency_rec_diff}) -> 2차 검증 최소 Tier 2")
+                final_tier = new_tier
+            else:
+                agency_rec_diff = (
+                    f"대행사(가상) 권고와 일치({agenda.mock_agency_rec.value.upper()})"
+                )
+
+        # 4. 선례 상충 (작년 KIC 반대였는데 올해 찬성 초안 등) -> Tier 1 상향
         if selected and prior_precedents:
             if any(p.vote != selected.recommended_vote for p in prior_precedents):
                 final_tier = escalate_tier(final_tier, Tier.TIER_1)
@@ -237,22 +361,45 @@ class RuleEngine:
                     "작년 KIC 투표 선례와 초안 방향 상충 -> Tier 1 상향 (담당자 원문 확인)"
                 )
 
-        # 4. Auditor 실패/규칙 충돌/확신도 낮음/되돌림 초과 -> Tier 1
-        if audit.failure_type in (
+        # 5. Auditor 실패 / 규칙 충돌 / 확신도 낮음 / 되돌림 초과 -> 판단 보류 & Tier 1
+        if not audit.passed and audit.failure_type in (
             AuditFailureType.RULE_CONFLICT,
             AuditFailureType.LOW_CONFIDENCE,
             AuditFailureType.MISSING_EVIDENCE,
             AuditFailureType.INVALID_CITATION,
-        ) and not audit.passed:
+            AuditFailureType.NUMERIC_ERROR,
+            AuditFailureType.CONTRADICTION,
+        ):
             final_tier = escalate_tier(final_tier, Tier.TIER_1)
-            reasons.append(f"Auditor 미해결 실패({audit.failure_type.value}) -> Tier 1 상향")
+            judgment_deferred = True
+            reasons.append(
+                f"Auditor 미해결 실패({audit.failure_type.value}) -> 판단 보류 및 Tier 1 상향"
+            )
 
         if audit.confidence < 0.70:
             final_tier = escalate_tier(final_tier, Tier.TIER_1)
-            reasons.append(f"Auditor 확신도 낮음({audit.confidence:.2f} < 0.70) -> Tier 1 상향")
+            judgment_deferred = True
+            reasons.append(
+                f"Auditor 확신도 낮음({audit.confidence:.2f} < 0.70) -> 판단 보류 및 Tier 1 상향"
+            )
 
         if replan_count >= max_replan and not audit.passed:
             final_tier = escalate_tier(final_tier, Tier.TIER_1)
-            reasons.append(f"재탐색 상한({max_replan}회) 초과 -> Tier 1 상향")
+            judgment_deferred = True
+            reasons.append(f"재탐색 상한({max_replan}회) 초과 -> 판단 보류 및 Tier 1 상향")
 
-        return final_tier, reasons
+        # 6. Tier 3 무작위 표본 검사 마킹 (조용한 오류 대응, 기획서 p.8~9)
+        tier3_sampled = False
+        if final_tier == Tier.TIER_3:
+            tier3_sampled = self.should_sample_tier3(meeting_id, agenda.agenda_id)
+            if tier3_sampled:
+                reasons.append("Tier 3 무작위 표본 검사(10%) 대상으로 선정")
+
+        return FinalizeTierOutput(
+            final_tier=final_tier,
+            escalation_reasons=reasons,
+            judgment_deferred=judgment_deferred,
+            differs_from_agency=differs_from_agency,
+            agency_rec_diff=agency_rec_diff,
+            tier3_audit_sampled=tier3_sampled,
+        )

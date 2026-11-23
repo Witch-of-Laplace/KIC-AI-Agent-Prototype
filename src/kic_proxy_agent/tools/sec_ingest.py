@@ -1,8 +1,8 @@
 """Block 1~3: 공시 감시 · 구조화 파싱 · 핵심 표·각주 추출 인터페이스.
 
 Top-down 설계:
-- 현재(Prototype 뼈대): SampleSecProvider로 기획서 데모용 JSON 로드.
-- 다음 단계(11/12~12/2): EdgarSecProvider로 교체
+- 현재(Prototype 뼈대): SampleSecProvider로 기획서 데모용 JSON(A사·B사) 로드.
+- 다음 단계(Phase 1): EdgarSecProvider로 교체
   - SEC EDGAR Fair Access(User-Agent, <= 10 req/s, 원문 캐시)
   - DEF 14A / DEFA14A / 8-K 5.07 / 13F / N-PX 수집
   - Inline XBRL 파싱 + 소형 LLM 표·각주 추출
@@ -16,9 +16,13 @@ from typing import Protocol
 
 from kic_proxy_agent.schemas import MeetingBundle
 
-DEFAULT_SAMPLE_PATH = (
-    Path(__file__).resolve().parents[3] / "data" / "samples" / "sample_meeting_acorp.json"
-)
+SAMPLES_DIR = Path(__file__).resolve().parents[3] / "data" / "samples"
+DEFAULT_SAMPLE_PATH = SAMPLES_DIR / "sample_meeting_acorp.json"
+SAMPLE_REGISTRY = {
+    "sample": SAMPLES_DIR / "sample_meeting_acorp.json",
+    "acorp": SAMPLES_DIR / "sample_meeting_acorp.json",
+    "bcorp": SAMPLES_DIR / "sample_meeting_bcorp.json",
+}
 
 
 class SecIngestionProvider(Protocol):
@@ -34,13 +38,20 @@ class SecIngestionProvider(Protocol):
 
 
 class SampleSecProvider:
-    """프로토타입용 샘플 주총 로더 (기획서 A사 시나리오)."""
+    """프로토타입용 샘플 주총 로더 (기획서 A사 · 후속 B사 시나리오)."""
 
     def __init__(self, sample_path: Path | None = None) -> None:
         self.sample_path = sample_path or DEFAULT_SAMPLE_PATH
 
     def fetch_meeting(self, meeting_ref: str = "sample") -> MeetingBundle:
-        path = self.sample_path if meeting_ref == "sample" else Path(meeting_ref)
+        if meeting_ref in SAMPLE_REGISTRY:
+            path = (
+                self.sample_path
+                if meeting_ref == "sample" and self.sample_path != DEFAULT_SAMPLE_PATH
+                else SAMPLE_REGISTRY[meeting_ref]
+            )
+        else:
+            path = Path(meeting_ref)
         with path.open("r", encoding="utf-8") as f:
             raw = json.load(f)
         return MeetingBundle.model_validate(raw)

@@ -1,8 +1,9 @@
-"""Memory 계층: 선례(Precedent) · 교훈 메모리(Lesson) · 감사 로그(Audit Log).
+"""Memory 계층: 선례(Precedent) · 교훈 메모리(Lesson) · 감사 로그(Audit Log) · Tier 3 오류 유형 격상.
 
-기획서 p.5~6:
+기획서 p.5~6, p.8:
 - 선례 생애주기: candidate -> confirmed(사람이 승인 사유 기록 시) -> excluded
-- 교훈 메모리: Auditor 실패 / 담당자 수정을 저장 -> 다음 Planner 계획에 반영
+- 교훈 메모리: Auditor 실패 / 담당자 수정을 저장 -> 사람 확정 -> 다음 Planner 계획에 반영
+- 조용한 오류 대응: Tier 3 무작위 표본 오류 발견 시 해당 안건 유형을 최소 Tier 2로 격상
 - MVP 뼈대는 로컬 JSON 파일로 동작하며, 동일 인터페이스로 PostgreSQL + pgvector로 교체 가능.
 """
 
@@ -27,14 +28,22 @@ class MemoryStore(Protocol):
     def seed_precedents(self, precedents: list[Precedent]) -> None: ...
     def query_precedents(
         self,
-        company_cik: str,
+        company_cik: str | None,
         agenda_type: AgendaType,
         *,
         only_confirmed: bool = True,
     ) -> list[Precedent]: ...
     def save_precedent(self, precedent: Precedent) -> None: ...
-    def query_lessons(self, agenda_type: AgendaType) -> list[LessonMemory]: ...
+    def transition_precedent_status(
+        self, precedent_id: str, new_status: PrecedentStatus
+    ) -> bool: ...
+    def query_lessons(
+        self, agenda_type: AgendaType, *, only_confirmed: bool = False
+    ) -> list[LessonMemory]: ...
     def save_lesson(self, lesson: LessonMemory) -> None: ...
+    def confirm_lesson(self, lesson_id: str, *, confirmed: bool = True) -> bool: ...
+    def get_escalated_agenda_types(self) -> set[AgendaType]: ...
+    def escalate_agenda_type(self, agenda_type: AgendaType) -> None: ...
     def append_audit_log(self, entry: AuditLogEntry) -> None: ...
     def list_audit_logs(self, meeting_id: str | None = None) -> list[AuditLogEntry]: ...
 
@@ -49,6 +58,7 @@ class LocalJsonMemoryStore:
         self.base_dir.mkdir(parents=True, exist_ok=True)
         self._precedents_path = self.base_dir / "precedents.json"
         self._lessons_path = self.base_dir / "lessons.json"
+        self._escalated_types_path = self.base_dir / "escalated_types.json"
         self._audit_log_path = self.base_dir / "audit_logs.jsonl"
 
     def _load_precedents(self) -> list[Precedent]:
@@ -71,14 +81,17 @@ class LocalJsonMemoryStore:
 
     def query_precedents(
         self,
-        company_cik: str,
+        company_cik: str | None,
         agenda_type: AgendaType,
         *,
         only_confirmed: bool = True,
     ) -> list[Precedent]:
+        """선례 조회. company_cik=None이면 동종 안건 유형의 전체 확정 선례 반환(다음 기업 인용용)."""
         result: list[Precedent] = []
         for p in self._load_precedents():
-            if p.company_cik != company_cik or p.agenda_type != agenda_type:
+            if p.agenda_type != agenda_type:
+                continue
+            if company_cik is not None and p.company_cik != company_cik:
                 continue
             if only_confirmed and p.status != PrecedentStatus.CONFIRMED:
                 continue
@@ -91,21 +104,73 @@ class LocalJsonMemoryStore:
         existing[precedent.precedent_id] = precedent
         self._write_precedents(list(existing.values()))
 
+    def transition_precedent_status(
+        self, precedent_id: str, new_status: PrecedentStatus
+    ) -> bool:
+        """선례 상태 전이 (candidate -> confirmed -> excluded)."""
+        items = self._load_precedents()
+        updated = False
+        for idx, p in enumerate(items):
+            if p.precedent_id == precedent_id:
+                items[idx] = p.model_copy(update={"status": new_status})
+                updated = True
+                break
+        if updated:
+            self._write_precedents(items)
+        return updated
+
     def _load_lessons(self) -> list[LessonMemory]:
         if not self._lessons_path.exists():
             return []
         data = json.loads(self._lessons_path.read_text(encoding="utf-8"))
         return [LessonMemory.model_validate(item) for item in data]
 
-    def query_lessons(self, agenda_type: AgendaType) -> list[LessonMemory]:
-        return [l for l in self._load_lessons() if l.agenda_type == agenda_type]
+    def _write_lessons(self, items: list[LessonMemory]) -> None:
+        payload = [l.model_dump(mode="json") for l in items]
+        self._lessons_path.write_text(
+            json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+
+    def query_lessons(
+        self, agenda_type: AgendaType, *, only_confirmed: bool = False
+    ) -> list[LessonMemory]:
+        return [
+            l
+            for l in self._load_lessons()
+            if l.agenda_type == agenda_type and (not only_confirmed or l.confirmed_by_human)
+        ]
 
     def save_lesson(self, lesson: LessonMemory) -> None:
         existing = {l.lesson_id: l for l in self._load_lessons()}
         existing[lesson.lesson_id] = lesson
-        payload = [l.model_dump(mode="json") for l in existing.values()]
-        self._lessons_path.write_text(
-            json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
+        self._write_lessons(list(existing.values()))
+
+    def confirm_lesson(self, lesson_id: str, *, confirmed: bool = True) -> bool:
+        """담당자 승인으로 교훈 메모리 확정/취소 (기획서 p.5)."""
+        items = self._load_lessons()
+        updated = False
+        for idx, l in enumerate(items):
+            if l.lesson_id == lesson_id:
+                items[idx] = l.model_copy(update={"confirmed_by_human": confirmed})
+                updated = True
+                break
+        if updated:
+            self._write_lessons(items)
+        return updated
+
+    def get_escalated_agenda_types(self) -> set[AgendaType]:
+        if not self._escalated_types_path.exists():
+            return set()
+        raw = json.loads(self._escalated_types_path.read_text(encoding="utf-8"))
+        return {AgendaType(val) for val in raw}
+
+    def escalate_agenda_type(self, agenda_type: AgendaType) -> None:
+        """Tier 3 표본 오류 발견 시 해당 유형을 최소 Tier 2로 영구 격상 (기획서 p.8)."""
+        current = self.get_escalated_agenda_types()
+        current.add(agenda_type)
+        self._escalated_types_path.write_text(
+            json.dumps(sorted(a.value for a in current), ensure_ascii=False, indent=2),
+            encoding="utf-8",
         )
 
     def append_audit_log(self, entry: AuditLogEntry) -> None:

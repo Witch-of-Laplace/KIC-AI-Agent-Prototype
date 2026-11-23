@@ -3,7 +3,8 @@
 기획서 핵심 원칙을 타입/필드 레벨에서 명시:
 1. 위험 상향은 Agent가(1 < 2 < 3), 하향과 최종 결정은 사람만 수행.
 2. 모든 주장은 원문 근거 ID(evidence_ids)와 규칙 조항 ID(rule_ids)를 참조.
-3. 투표 제출은 금지 — 산출물은 결재 요약 및 투표 지시 파일까지만 생성.
+3. 대행사 권고(가상) 2차 검증 및 차이 분석, 확신도 낮음 시 판단 보류 -> Tier 1.
+4. 투표 제출은 금지 — 산출물은 결재 요약 및 투표 지시 파일까지만 생성.
 """
 
 from __future__ import annotations
@@ -104,6 +105,16 @@ class Precedent(BaseModel):
     )
 
 
+class AdditionalFilingEvent(BaseModel):
+    """Block 1 추가 공시(DEFA14A · 8-K) 감지 재계획 신호 (기획서 p.5~6)."""
+
+    filing_type: str  # "DEFA14A" | "8-K"
+    filing_date: str
+    affected_agenda_ids: list[str] = Field(default_factory=list)
+    new_documents: list[DocumentChunk] = Field(default_factory=list)
+    summary: str = ""
+
+
 class MeetingBundle(BaseModel):
     """주총 1건의 수집·파싱 완료 데이터 (Block 1~3 출력)."""
 
@@ -122,6 +133,8 @@ class MeetingBundle(BaseModel):
     documents: list[DocumentChunk] = Field(default_factory=list)
     agendas: list[AgendaItem] = Field(default_factory=list)
     prior_kic_votes: list[Precedent] = Field(default_factory=list)
+    # 데모·검증용: 당해 연도 실제 KIC N-PX 투표(사후 비교용, 판단 입력에는 사용 금지)
+    ground_truth_npx_votes: dict[str, VoteChoice] = Field(default_factory=dict)
 
 
 class QualityGateResult(BaseModel):
@@ -137,7 +150,9 @@ class PreTierResult(BaseModel):
 
     agenda_id: str
     pre_tier: Tier
+    rules_version: str = "0.2.0-mvp"
     triggered_rule_ids: list[str] = Field(default_factory=list)
+    triggered_rule_source_ids: list[str] = Field(default_factory=list)
     triggered_red_flags: list[str] = Field(default_factory=list)
     reasons: list[str] = Field(default_factory=list)
 
@@ -161,6 +176,8 @@ class InvestigationPlan(BaseModel):
     budget: SearchBudget
     applied_lesson_ids: list[str] = Field(default_factory=list)
     replan_reason: str | None = None
+    # 공개 자료만으로 판단 불가 시 담당자에게 보낼 질문 (기획서 p.5~6)
+    question_for_human: str | None = None
 
 
 class EvidenceItem(BaseModel):
@@ -219,7 +236,7 @@ class RepairAction(StrEnum):
 
     ACCEPT = "accept"
     REPLAN_SEARCH = "replan_search"  # -> Block 6 -> Block 7 (최대 2회)
-    RECALCULATE = "recalculate"  # 수치 재계산 후 재작성
+    RECALCULATE = "recalculate"  # 코드 수치 재계산 -> Block 8 재작성
     REDRAFT = "redraft"  # -> Block 8 재작성
     ESCALATE_TIER1 = "escalate_tier1"  # 즉시 Tier 1 상향
 
@@ -249,7 +266,17 @@ class AgendaAnalysisResult(BaseModel):
     final_tier: Tier
     tier_escalation_reasons: list[str] = Field(default_factory=list)
     replan_count: int = 0
+    recalculated_metrics: dict[str, float] = Field(default_factory=dict)
+    # 확신도 낮음 / 미해결 실패 시 판단 보류 -> Tier 1 (기획서 p.5)
+    judgment_deferred: bool = False
+    # 대행사 권고(가상) 2차 검증 및 차이 분석 (기획서 p.2, p.4, p.7)
+    differs_from_agency: bool = False
+    agency_rec_diff: str | None = None
+    # Tier 3 무작위 표본 검사(5~10%) 마킹 (기획서 p.4, p.8, p.9)
+    tier3_audit_sampled: bool = False
+    # Block 6·7 담당자 질문 및 수신된 답변 (기획서 p.5~6)
     needs_human_question: str | None = None
+    human_question_answer: str | None = None
 
 
 class SynthesisIssue(BaseModel):
@@ -289,6 +316,10 @@ class HumanDecision(BaseModel):
     engagement_flag: bool = False
     rationale: str = ""  # 이유를 쓴 승인만 선례로 확정
     follow_up_instruction: str | None = None
+    # 선례 생애주기 제어 및 교훈 확정 / Tier 3 표본 오류 신고 (기획서 p.5, p.8)
+    exclude_from_precedent: bool = False
+    confirm_lessons: bool = False
+    tier3_sample_error_found: bool = False
     decided_at: str = Field(
         default_factory=lambda: datetime.now(timezone.utc).isoformat()
     )
@@ -330,6 +361,8 @@ class VotingInstructionRow(BaseModel):
     meeting_date: str
     proposal_number: str
     agenda_title: str
+    mock_agency_rec: VoteChoice | None = None
+    differs_from_agency: bool = False
     final_vote: VoteChoice
     engagement_flag: bool
     final_tier: int
@@ -337,6 +370,7 @@ class VotingInstructionRow(BaseModel):
     rationale: str
     evidence_ids: list[str]
     rule_ids: list[str]
+    rules_version: str = "0.2.0-mvp"
 
 
 class FinalDeliverable(BaseModel):
@@ -347,6 +381,9 @@ class FinalDeliverable(BaseModel):
     executive_summary_md: str
     voting_instructions: list[VotingInstructionRow] = Field(default_factory=list)
     saved_precedent_ids: list[str] = Field(default_factory=list)
+    candidate_precedent_ids: list[str] = Field(default_factory=list)
+    excluded_precedent_ids: list[str] = Field(default_factory=list)
+    confirmed_lesson_ids: list[str] = Field(default_factory=list)
     generated_at: str = Field(
         default_factory=lambda: datetime.now(timezone.utc).isoformat()
     )
