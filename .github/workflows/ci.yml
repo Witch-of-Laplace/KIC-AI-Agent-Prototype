@@ -1,0 +1,48 @@
+name: CI
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+  push:
+    branches: [main]
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 비밀값 검사
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 담당 파일 검사 (integration 라벨이면 건너뜀)
+        if: >-
+          github.event_name == 'pull_request' &&
+          !contains(github.event.pull_request.labels.*.name, 'integration')
+        env:
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          P='^src/kic_proxy_agent/'
+          KIM="${P}tools/sec_ingest\.py$|${P}(ingest|engine|db)/|${P}tools/memory\.py$|^app/|^\.claude/|^CLAUDE\.md$"
+          PARK="${P}graph/agenda_graph\.py$|${P}llm/|${P}tools/retrieval\.py$|^eval/|^\.agents/"
+          case "$AUTHOR" in
+            younggeon03) BLOCK="$PARK" ;;
+            Witch-of-Laplace) BLOCK="$KIM" ;;
+            *) echo "담당 매핑 없음: $AUTHOR"; exit 0 ;;
+          esac
+          BAD=$(git diff --name-only "$BASE"...HEAD | grep -E "$BLOCK" || true)
+          if [ -n "$BAD" ]; then
+            echo "상대 담당 파일을 수정했습니다. 통합 작업이면 PR에 integration 라벨을 붙이세요:"
+            echo "$BAD"
+            exit 1
+          fi
+
+      - uses: astral-sh/setup-uv@v6
+      - run: uv venv --python 3.12 && uv pip install -e ".[dev]"
+      - run: uv run --no-sync ruff check .
+      - run: uv run --no-sync ruff format --check .
+      - run: uv run --no-sync pytest -q

@@ -1,0 +1,19 @@
+# 김영건 = @younggeon03, 박승호 = @Witch-of-Laplace
+*                                         @younggeon03 @Witch-of-Laplace
+
+# 김영건
+/src/kic_proxy_agent/tools/sec_ingest.py  @younggeon03
+/src/kic_proxy_agent/ingest/              @younggeon03
+/src/kic_proxy_agent/engine/              @younggeon03
+/src/kic_proxy_agent/tools/memory.py      @younggeon03
+/src/kic_proxy_agent/db/                  @younggeon03
+/app/                                     @younggeon03
+/.claude/                                 @younggeon03
+/CLAUDE.md                                @younggeon03
+
+# 박승호
+/src/kic_proxy_agent/graph/agenda_graph.py  @Witch-of-Laplace
+/src/kic_proxy_agent/llm/                   @Witch-of-Laplace
+/src/kic_proxy_agent/tools/retrieval.py     @Witch-of-Laplace
+/eval/                                      @Witch-of-Laplace
+/.agents/                                   @Witch-of-Laplace
