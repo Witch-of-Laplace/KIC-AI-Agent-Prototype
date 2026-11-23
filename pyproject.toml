@@ -1,0 +1,48 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "kic-proxy-agent"
+version = "0.1.0"
+description = "KIC 의결권 직접 행사 지원 AI Agent — 위험 상향은 Agent가, 하향과 결정은 사람이"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "pydantic>=2.7,<3.0",
+    "pyyaml>=6.0",
+    "langgraph>=0.2.0",
+    "langchain-core>=0.3.0",
+]
+
+[project.optional-dependencies]
+llm = [
+    "anthropic>=0.39.0",
+    "openai>=1.50.0",
+]
+db = [
+    "psycopg[binary]>=3.2.0",
+    "pgvector>=0.3.0",
+]
+sec = [
+    "httpx>=0.27.0",
+    "beautifulsoup4>=4.12.0",
+    "lxml>=5.2.0",
+]
+ui = [
+    "streamlit>=1.39.0",
+]
+obs = [
+    "langfuse>=2.50.0",
+]
+dev = [
+    "pytest>=8.0.0",
+    "ruff>=0.6.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"

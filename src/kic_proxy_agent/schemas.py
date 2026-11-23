@@ -1,0 +1,352 @@
+"""도메인 스키마 및 불변 계약(Contract) 정의.
+
+기획서 핵심 원칙을 타입/필드 레벨에서 명시:
+1. 위험 상향은 Agent가(1 < 2 < 3), 하향과 최종 결정은 사람만 수행.
+2. 모든 주장은 원문 근거 ID(evidence_ids)와 규칙 조항 ID(rule_ids)를 참조.
+3. 투표 제출은 금지 — 산출물은 결재 요약 및 투표 지시 파일까지만 생성.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from enum import IntEnum, StrEnum
+from typing import Any
+
+from pydantic import BaseModel, Field, model_validator
+
+
+class Tier(IntEnum):
+    """사람 검토 깊이 (숫자가 작을수록 고위험)."""
+
+    TIER_1 = 1  # 심층 검토 (원문 직접 확인 필수)
+    TIER_2 = 2  # 요약 카드 (30초 검토)
+    TIER_3 = 3  # 기존 정책 (탐색 생략, 무작위 표본 검사 대상)
+
+
+class VoteChoice(StrEnum):
+    """의결권 행사 선택지 (기획서 p.4)."""
+
+    FOR = "for"
+    AGAINST = "against"
+    ABSTAIN = "abstain"
+
+
+class AgendaType(StrEnum):
+    """안건 분류."""
+
+    SAY_ON_PAY = "say_on_pay"
+    DIRECTOR_ELECTION = "director_election"
+    AUDITOR_RATIFICATION = "auditor_ratification"
+    SHAREHOLDER_PROPOSAL = "shareholder_proposal"
+    CHARTER_AMENDMENT = "charter_amendment"
+    OTHER = "other"
+
+
+class DocumentChunk(BaseModel):
+    """위임장 설명서 원문 조각 (표·각주·섹션)."""
+
+    doc_id: str
+    section: str
+    page: int
+    kind: str  # "table" | "footnote" | "section"
+    text: str
+
+
+class XBRLReconciliation(BaseModel):
+    """Inline XBRL 숫자 대조 결과 (Block 2~4)."""
+
+    ceo_total_comp_sct_usd: float | None = None
+    ceo_total_comp_xbrl_usd: float | None = None
+    ceo_cap_xbrl_usd: float | None = None
+    company_tsr_pct: float | None = None
+    peer_median_tsr_pct: float | None = None
+    status: str = "matched"  # "matched" | "mismatch" | "missing"
+
+
+class AgendaItem(BaseModel):
+    """주총 내 개별 안건 (Block 2~3 추출 결과)."""
+
+    agenda_id: str
+    proposal_number: str
+    title: str
+    agenda_type: AgendaType
+    management_rec: VoteChoice = VoteChoice.FOR
+    mock_agency_rec: VoteChoice | None = None
+    extracted_facts: dict[str, Any] = Field(default_factory=dict)
+    prior_year_support_pct: float | None = None
+    detected_red_flags: list[str] = Field(default_factory=list)
+    source_doc_ids: list[str] = Field(default_factory=list)
+
+
+class PrecedentStatus(StrEnum):
+    """선례 생애주기 (기획서 p.5~6: 후보 -> 확정 -> 제외)."""
+
+    CANDIDATE = "candidate"
+    CONFIRMED = "confirmed"
+    EXCLUDED = "excluded"
+
+
+class Precedent(BaseModel):
+    """선례 메모리 레코드 (작년 KIC N-PX 투표 + 승인된 판단 이력)."""
+
+    precedent_id: str
+    company_cik: str
+    company_name: str
+    year: int
+    agenda_type: AgendaType
+    vote: VoteChoice
+    status: PrecedentStatus = PrecedentStatus.CANDIDATE
+    rationale: str
+    rule_ids: list[str] = Field(default_factory=list)
+    evidence_ids: list[str] = Field(default_factory=list)
+    created_at: str = Field(
+        default_factory=lambda: datetime.now(timezone.utc).isoformat()
+    )
+
+
+class MeetingBundle(BaseModel):
+    """주총 1건의 수집·파싱 완료 데이터 (Block 1~3 출력)."""
+
+    meeting_id: str
+    cik: str
+    company_name: str
+    ticker: str
+    meeting_date: str
+    filing_type: str = "DEF 14A"
+    filing_url: str
+    filing_hash: str
+    collected_at: str
+    kic_holding_weight_bps: float = 0.0
+    is_proxy_contest: bool = False
+    xbrl_reconciliation: XBRLReconciliation = Field(default_factory=XBRLReconciliation)
+    documents: list[DocumentChunk] = Field(default_factory=list)
+    agendas: list[AgendaItem] = Field(default_factory=list)
+    prior_kic_votes: list[Precedent] = Field(default_factory=list)
+
+
+class QualityGateResult(BaseModel):
+    """Block 4: 품질 게이트 검사 결과 (실패 시 무조건 Tier 1)."""
+
+    passed: bool
+    reasons: list[str] = Field(default_factory=list)
+    forced_tier1_agenda_ids: list[str] = Field(default_factory=list)
+
+
+class PreTierResult(BaseModel):
+    """Block 5: 조사 전 사전 분류 및 레드 플래그 결과."""
+
+    agenda_id: str
+    pre_tier: Tier
+    triggered_rule_ids: list[str] = Field(default_factory=list)
+    triggered_red_flags: list[str] = Field(default_factory=list)
+    reasons: list[str] = Field(default_factory=list)
+
+
+class SearchBudget(BaseModel):
+    """Block 6 Planner: Tier별 탐색·초안 예산."""
+
+    max_search_turns: int
+    draft_samples: int
+    skip_investigation: bool
+
+
+class InvestigationPlan(BaseModel):
+    """Block 6 Planner: 안건별 가설·필수 근거·탐색 계획."""
+
+    agenda_id: str
+    hypothesis: str
+    required_evidence: list[str] = Field(default_factory=list)
+    planned_queries: list[str] = Field(default_factory=list)
+    mapped_rule_ids: list[str] = Field(default_factory=list)
+    budget: SearchBudget
+    applied_lesson_ids: list[str] = Field(default_factory=list)
+    replan_reason: str | None = None
+
+
+class EvidenceItem(BaseModel):
+    """Block 7 Investigator: 원문에서 확보한 근거."""
+
+    doc_id: str
+    section: str
+    page: int
+    kind: str
+    snippet: str
+
+
+class Claim(BaseModel):
+    """인용이 강제되는 단일 판단 주장 (기획서 p.4, p.6)."""
+
+    statement: str
+    evidence_ids: list[str] = Field(default_factory=list)
+    rule_ids: list[str] = Field(default_factory=list)
+
+
+class VoteDraft(BaseModel):
+    """Block 8 Drafter: KIC 기준 찬반 초안 + 반대 논거."""
+
+    agenda_id: str
+    sample_index: int = 1
+    recommended_vote: VoteChoice
+    engagement_flag: bool = False  # 찬성하되 다음 기업 관여 대상으로 표시
+    confidence: float = Field(ge=0.0, le=1.0)
+    summary: str
+    claims: list[Claim] = Field(default_factory=list)
+    counter_argument: str  # 반대 논거(또는 찬성 논거) 필수 병기
+    cited_precedent_ids: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def validate_engagement_flag(self) -> "VoteDraft":
+        # 기획서 p.4: 관여 플래그 = 찬성하되 다음 기업 관여 대상으로 표시
+        if self.engagement_flag and self.recommended_vote != VoteChoice.FOR:
+            self.engagement_flag = False
+        return self
+
+
+class AuditFailureType(StrEnum):
+    """Block 9 Auditor: 검증 실패 유형 (기획서 p.6)."""
+
+    NONE = "none"
+    MISSING_EVIDENCE = "missing_evidence"
+    INVALID_CITATION = "invalid_citation"
+    NUMERIC_ERROR = "numeric_error"
+    CONTRADICTION = "contradiction"
+    RULE_CONFLICT = "rule_conflict"
+    LOW_CONFIDENCE = "low_confidence"
+
+
+class RepairAction(StrEnum):
+    """Block 9 Auditor: 실패 유형별 자기 수리 행동."""
+
+    ACCEPT = "accept"
+    REPLAN_SEARCH = "replan_search"  # -> Block 6 -> Block 7 (최대 2회)
+    RECALCULATE = "recalculate"  # 수치 재계산 후 재작성
+    REDRAFT = "redraft"  # -> Block 8 재작성
+    ESCALATE_TIER1 = "escalate_tier1"  # 즉시 Tier 1 상향
+
+
+class AuditResult(BaseModel):
+    """Block 9 Auditor: 교차 검증·자기 수리 판정 결과."""
+
+    passed: bool
+    failure_type: AuditFailureType = AuditFailureType.NONE
+    repair_action: RepairAction = RepairAction.ACCEPT
+    confidence: float = Field(default=0.8, ge=0.0, le=1.0)
+    notes: str = ""
+    missing_queries: list[str] = Field(default_factory=list)
+    invalid_ids: list[str] = Field(default_factory=list)
+
+
+class AgendaAnalysisResult(BaseModel):
+    """안건 1건의 Block 5~10 최종 분석 결과."""
+
+    agenda: AgendaItem
+    pre_tier: PreTierResult
+    plan: InvestigationPlan
+    evidences: list[EvidenceItem] = Field(default_factory=list)
+    draft_samples: list[VoteDraft] = Field(default_factory=list)
+    selected_draft: VoteDraft
+    audit: AuditResult
+    final_tier: Tier
+    tier_escalation_reasons: list[str] = Field(default_factory=list)
+    replan_count: int = 0
+    needs_human_question: str | None = None
+
+
+class SynthesisIssue(BaseModel):
+    """Block 11 Synthesis: 주총 내 안건 간 모순 탐지 결과."""
+
+    issue_id: str
+    related_agenda_ids: list[str]
+    description: str
+    suggested_action: str
+
+
+class SynthesisReport(BaseModel):
+    """Block 11 Synthesis: 주총 단위 일관성 점검 보고서."""
+
+    meeting_id: str
+    has_contradiction: bool = False
+    issues: list[SynthesisIssue] = Field(default_factory=list)
+    recheck_agenda_ids: list[str] = Field(default_factory=list)
+
+
+class HumanAction(StrEnum):
+    """Block 12 담당자 행동."""
+
+    APPROVE = "approve"
+    OVERRIDE = "override"  # 최종 찬반 변경 및/또는 Tier 하향
+    REQUEST_REINVESTIGATION = "request_reinvestigation"  # 해당 안건만 Block 6 재계획
+
+
+class HumanDecision(BaseModel):
+    """Block 12 담당자 승인/수정/재조사 지시 기록."""
+
+    agenda_id: str
+    reviewer: str
+    action: HumanAction
+    final_vote: VoteChoice | None = None
+    final_tier: Tier | None = None  # 하향은 오직 사람 승인 단계에서만 허용
+    engagement_flag: bool = False
+    rationale: str = ""  # 이유를 쓴 승인만 선례로 확정
+    follow_up_instruction: str | None = None
+    decided_at: str = Field(
+        default_factory=lambda: datetime.now(timezone.utc).isoformat()
+    )
+
+
+class LessonMemory(BaseModel):
+    """교훈 메모리 (Auditor 실패 / 담당자 수정을 다음 Planner 계획에 반영)."""
+
+    lesson_id: str
+    agenda_type: AgendaType
+    trigger: str  # "auditor_failure" | "human_override"
+    lesson_text: str
+    recommended_query: str | None = None
+    confirmed_by_human: bool = False
+    created_at: str = Field(
+        default_factory=lambda: datetime.now(timezone.utc).isoformat()
+    )
+
+
+class AuditLogEntry(BaseModel):
+    """감사 로그 (모든 주요 노드 상태 전이 기록)."""
+
+    timestamp: str = Field(
+        default_factory=lambda: datetime.now(timezone.utc).isoformat()
+    )
+    meeting_id: str
+    agenda_id: str | None = None
+    block: str
+    event: str
+    detail: dict[str, Any] = Field(default_factory=dict)
+
+
+class VotingInstructionRow(BaseModel):
+    """Block 13: 기존 대행사 플랫폼 업로드용 투표 지시 행 (제출 금지, 파일 출력만)."""
+
+    meeting_id: str
+    company_name: str
+    ticker: str
+    meeting_date: str
+    proposal_number: str
+    agenda_title: str
+    final_vote: VoteChoice
+    engagement_flag: bool
+    final_tier: int
+    reviewer: str
+    rationale: str
+    evidence_ids: list[str]
+    rule_ids: list[str]
+
+
+class FinalDeliverable(BaseModel):
+    """Block 13 최종 산출물 패키지."""
+
+    meeting_id: str
+    company_name: str
+    executive_summary_md: str
+    voting_instructions: list[VotingInstructionRow] = Field(default_factory=list)
+    saved_precedent_ids: list[str] = Field(default_factory=list)
+    generated_at: str = Field(
+        default_factory=lambda: datetime.now(timezone.utc).isoformat()
+    )

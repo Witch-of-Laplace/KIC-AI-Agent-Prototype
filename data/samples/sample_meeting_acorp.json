@@ -1,0 +1,161 @@
+{
+  "meeting_id": "MTG-2026-ACORP-001",
+  "cik": "0001999999",
+  "company_name": "AlphaTech Corp (A사)",
+  "ticker": "ACRP",
+  "meeting_date": "2026-05-14",
+  "filing_type": "DEF 14A",
+  "filing_url": "https://www.sec.gov/Archives/edgar/data/1999999/000199999926000010/def14a.htm",
+  "filing_hash": "sha256:demo-acorp-2026-def14a-v1",
+  "collected_at": "2026-04-04T23:10:00Z",
+  "kic_holding_weight_bps": 24.5,
+  "is_proxy_contest": false,
+  "xbrl_reconciliation": {
+    "ceo_total_comp_sct_usd": 24800000,
+    "ceo_total_comp_xbrl_usd": 24800000,
+    "ceo_cap_xbrl_usd": 21500000,
+    "company_tsr_pct": 8.4,
+    "peer_median_tsr_pct": 14.2,
+    "status": "matched"
+  },
+  "documents": [
+    {
+      "doc_id": "SEC-COMP-TABLE-1",
+      "section": "Summary Compensation Table",
+      "page": 42,
+      "kind": "table",
+      "text": "FY2025 CEO Total Compensation increased from $16.5M to $24.8M (+50.3% YoY). Base Salary $1.5M, Stock Awards $17.8M (see Footnote 4), Non-Equity Incentive $4.5M, Other $1.0M."
+    },
+    {
+      "doc_id": "FN-COMP-4",
+      "section": "Summary Compensation Table — Footnote 4",
+      "page": 44,
+      "kind": "footnote",
+      "text": "Footnote 4: Includes a one-time special retention award of $7.5M granted upon completion of the CloudCore acquisition; 100% performance-vested over 3 years tied to integration synergies and relative TSR above 60th percentile. Excluding this one-time award, recurring CEO pay grew +4.8% YoY."
+    },
+    {
+      "doc_id": "SEC-COMP-RESP-1",
+      "section": "Shareholder Engagement & 2025 Say-on-Pay Response",
+      "page": 38,
+      "kind": "section",
+      "text": "Following the 2025 Say-on-Pay approval of 73.5%, the Compensation Committee eliminated excise tax gross-ups effective January 2026 and raised the performance-share ratio from 50% to 65%."
+    },
+    {
+      "doc_id": "SEC-DIR-01",
+      "section": "Proposal 1: Election of Directors — Jane Doe",
+      "page": 18,
+      "kind": "table",
+      "text": "Jane Doe (Chair of Compensation Committee): Independent director since 2019. Attended 100% of Board and Committee meetings in FY2025. Serves on 2 public company boards."
+    },
+    {
+      "doc_id": "SEC-DIR-02",
+      "section": "Proposal 1: Election of Directors — John Smith",
+      "page": 21,
+      "kind": "table",
+      "text": "John Smith (Audit Committee Member): Attended 67% of Board meetings in FY2025 (4 of 6). Serves on 5 public company boards."
+    },
+    {
+      "doc_id": "FN-DIR-02",
+      "section": "Board Attendance — Footnote 2",
+      "page": 22,
+      "kind": "footnote",
+      "text": "Footnote 2: Mr. Smith missed two meetings due to scheduled surgery; however, he concurrently serves on 5 public company boards (including AlphaTech)."
+    },
+    {
+      "doc_id": "SEC-AUD-01",
+      "section": "Proposal 3: Ratification of Independent Auditor",
+      "page": 61,
+      "kind": "table",
+      "text": "Ratification of Deloitte & Touche LLP for FY2026. Audit fees $8.2M, Audit-related $0.4M, Tax & Other $0.6M (non-audit fee ratio 10.9%)."
+    }
+  ],
+  "agendas": [
+    {
+      "agenda_id": "AG-01",
+      "proposal_number": "1A",
+      "title": "이사 선임 — Jane Doe (보수위원회 위원장)",
+      "agenda_type": "director_election",
+      "management_rec": "for",
+      "mock_agency_rec": "for",
+      "extracted_facts": {
+        "director_name": "Jane Doe",
+        "is_comp_committee_member": true,
+        "is_comp_committee_chair": true,
+        "attendance_pct": 100.0,
+        "outside_boards": 2,
+        "is_active_ceo": false
+      },
+      "prior_year_support_pct": 91.2,
+      "detected_red_flags": [],
+      "source_doc_ids": ["SEC-DIR-01"]
+    },
+    {
+      "agenda_id": "AG-02",
+      "proposal_number": "1B",
+      "title": "이사 선임 — John Smith (과다 겸직·출석률 미달)",
+      "agenda_type": "director_election",
+      "management_rec": "for",
+      "mock_agency_rec": "against",
+      "extracted_facts": {
+        "director_name": "John Smith",
+        "is_comp_committee_member": false,
+        "is_comp_committee_chair": false,
+        "attendance_pct": 67.0,
+        "outside_boards": 5,
+        "is_active_ceo": false
+      },
+      "prior_year_support_pct": 88.5,
+      "detected_red_flags": [],
+      "source_doc_ids": ["SEC-DIR-02"]
+    },
+    {
+      "agenda_id": "AG-03",
+      "proposal_number": "2",
+      "title": "임원 보수 승인 (Say-on-Pay)",
+      "agenda_type": "say_on_pay",
+      "management_rec": "for",
+      "mock_agency_rec": "against",
+      "extracted_facts": {
+        "ceo_pay_prev_usd": 16500000,
+        "ceo_pay_curr_usd": 24800000,
+        "ceo_pay_yoy_pct": 50.3,
+        "company_tsr_pct": 8.4,
+        "peer_median_tsr_pct": 14.2,
+        "has_one_off_award_claim": true
+      },
+      "prior_year_support_pct": 73.5,
+      "detected_red_flags": ["RF-COMP-03"],
+      "source_doc_ids": ["SEC-COMP-TABLE-1"]
+    },
+    {
+      "agenda_id": "AG-04",
+      "proposal_number": "3",
+      "title": "외부감사인 선임 (Deloitte & Touche LLP)",
+      "agenda_type": "auditor_ratification",
+      "management_rec": "for",
+      "mock_agency_rec": "for",
+      "extracted_facts": {
+        "auditor_name": "Deloitte & Touche LLP",
+        "audit_fees_usd": 8200000,
+        "non_audit_fees_usd": 1000000,
+        "non_audit_fee_ratio": 0.109
+      },
+      "prior_year_support_pct": 98.4,
+      "detected_red_flags": [],
+      "source_doc_ids": ["SEC-AUD-01"]
+    }
+  ],
+  "prior_kic_votes": [
+    {
+      "precedent_id": "PREC-2025-ACORP-SOP",
+      "company_cik": "0001999999",
+      "company_name": "AlphaTech Corp (A사)",
+      "year": 2025,
+      "agenda_type": "say_on_pay",
+      "vote": "against",
+      "status": "confirmed",
+      "rationale": "2025년 N-PX: 세금 대납(Excise Tax Gross-up) 조항 존재 및 성과연동 비중 50% 미흡으로 반대",
+      "rule_ids": ["L1-COMP-01", "RF-COMP-02"]
+    }
+  ]
+}

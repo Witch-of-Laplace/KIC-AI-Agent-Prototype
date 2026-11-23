@@ -1,0 +1,168 @@
+version: "0.1.0-mvp"
+description: "KIC 의결권 직접 행사 규칙집 (3계층: L1 KIC 사례 > L2 KIC 투표 역추정 > L3 해외 보조)"
+
+# 무조건 Tier 1 승격 조건 (OR 구조, 기획서 p.6)
+unconditional_tier1:
+  - rule_id: "GATE-001"
+    source_id: "ARCH-P6-GATE"
+    description: "품질 게이트 실패(파싱 누락 또는 XBRL 숫자 대조 실패)"
+  - rule_id: "RISK-001"
+    source_id: "KIC-SI2025-P31-CONTEST"
+    description: "위임장 경쟁(Proxy Contest) 발생 주총"
+  - rule_id: "RISK-002"
+    source_id: "KIC-NPX-SAYONPAY-LOW"
+    description: "전년 보수 안건(Say-on-Pay) 지지율 70% 미만"
+    threshold_pct: 70.0
+
+# 사전 Tier 기준 (기획서 p.6)
+pre_tier_policy:
+  prior_support_tier2_range:
+    min_pct: 70.0
+    max_pct: 80.0
+    rule_id: "RISK-003"
+    source_id: "KIC-NPX-SAYONPAY-WATCH"
+    description: "전년 보수 지지율 70~80% 구간은 최소 Tier 2"
+  high_exposure_weight_bps: 15.0  # 13F 보유 비중 기준(근사치, 시차 경계 종목 상향)
+
+# 보수 레드 플래그 6종 (기획서 p.6)
+compensation_red_flags:
+  - flag_id: "RF-COMP-01"
+    name: "황금낙하산(Golden Parachute)"
+    severity: "high"
+    min_tier: 1
+    source_id: "KIC-SI2025-P31-COMP"
+  - flag_id: "RF-COMP-02"
+    name: "세금 대납(Excise Tax Gross-up)"
+    severity: "high"
+    min_tier: 1
+    source_id: "KIC-SI2025-P31-COMP"
+  - flag_id: "RF-COMP-03"
+    name: "재량 성과급(Discretionary Bonus / One-off Special Award)"
+    severity: "medium"
+    min_tier: 2
+    source_id: "KIC-SI2025-P31-COMP"
+  - flag_id: "RF-COMP-04"
+    name: "옵션 리프라이싱(Option Repricing)"
+    severity: "high"
+    min_tier: 1
+    source_id: "KIC-SI2025-P31-COMP"
+  - flag_id: "RF-COMP-05"
+    name: "비교군 왜곡(Peer Group Distortion)"
+    severity: "medium"
+    min_tier: 2
+    source_id: "KIC-NPX-2024-2025"
+  - flag_id: "RF-COMP-06"
+    name: "Non-GAAP 성과지표 왜곡"
+    severity: "medium"
+    min_tier: 2
+    source_id: "KIC-NPX-2024-2025"
+
+# 3계층 규칙집 (L1 -> L2 -> L3 우선순위 매핑, 기획서 p.7)
+rules:
+  # L1: KIC 지속가능투자보고서 2025 원칙·행사 사례 (최우선)
+  - rule_id: "L1-DIR-01"
+    level: "L1"
+    agenda_type: "director_election"
+    title: "이사 반대 5대 사유 — 부적절 보상 책임(보수위원)"
+    source_id: "KIC-SI2025-P31"
+    condition: "보수 안건 반대 시 보수위원회 위원장/위원 선임과의 일관성 검토"
+    default_action: "flag_synthesis_check"
+    min_tier: 2
+
+  - rule_id: "L1-DIR-02"
+    level: "L1"
+    agenda_type: "director_election"
+    title: "이사 반대 5대 사유 — 과도한 겸직(Overboarding)"
+    source_id: "KIC-SI2025-P31"
+    condition: "상장사 사외이사 겸직 수 기준 초과(구체 수치는 L3 보조)"
+    default_action: "against"
+    min_tier: 2
+
+  - rule_id: "L1-DIR-03"
+    level: "L1"
+    agenda_type: "director_election"
+    title: "이사 반대 5대 사유 — 낮은 이사회 참석률"
+    source_id: "KIC-SI2025-P31"
+    condition: "이사회 참석률 미달(단, 질병 등 예외 사정 각주 확인 필수)"
+    default_action: "against"
+    min_tier: 2
+
+  - rule_id: "L1-COMP-01"
+    level: "L1"
+    agenda_type: "say_on_pay"
+    title: "성과-보수 연계성 및 주주권리 부합 여부"
+    source_id: "KIC-SI2025-P29-31"
+    condition: "보수 급증 시 성과(TSR/실지급 보수) 연계 및 예외 각주(일회성 보상 등) 확인"
+    default_action: "review"
+    min_tier: 2
+
+  - rule_id: "L1-GOV-01"
+    level: "L1"
+    agenda_type: "shareholder_proposal"
+    title: "시차임기제 폐지·단순과반 등 주주권리 강화 찬성"
+    source_id: "KIC-SI2025-P31"
+    condition: "주주제안·정관 변경은 MVP 범위 밖 분류만 수행하되 최소 Tier 2 배정"
+    default_action: "review"
+    min_tier: 2
+
+  # L2: 2024~25 N-PX 투표 x 보수-성과 XBRL 역추정 (추후 실측 보정)
+  - rule_id: "L2-COMP-01"
+    level: "L2"
+    agenda_type: "say_on_pay"
+    title: "CEO 보수 YoY 급증 대비 TSR 부진 임계값"
+    source_id: "KIC-NPX-XBRL-2024-2025"
+    condition: "ceo_pay_yoy_pct >= 30.0 and company_tsr_pct < peer_median_tsr_pct"
+    thresholds:
+      ceo_pay_yoy_pct: 30.0
+    default_action: "against"
+    min_tier: 1
+
+  # L3: 해외 보조 지침 (NBIM / CalPERS, L1·L2가 빈 수치 기준)
+  - rule_id: "L3-DIR-01"
+    level: "L3"
+    agenda_type: "director_election"
+    title: "이사회 최소 참석률 75% 기준"
+    source_id: "CALPERS-2026.4-ATTENDANCE"
+    condition: "attendance_pct < 75.0"
+    thresholds:
+      min_attendance_pct: 75.0
+    default_action: "against"
+    min_tier: 2
+
+  - rule_id: "L3-DIR-02"
+    level: "L3"
+    agenda_type: "director_election"
+    title: "과도한 겸직 수치 기준 (일반 이사 4개 초과 / 현직 CEO 2개 초과)"
+    source_id: "NBIM-CALPERS-OVERBOARDING"
+    condition: "outside_boards > 4 or (is_active_ceo and outside_boards > 2)"
+    thresholds:
+      max_boards_non_ceo: 4
+      max_boards_active_ceo: 2
+    default_action: "against"
+    min_tier: 2
+
+  - rule_id: "L3-AUD-01"
+    level: "L3"
+    agenda_type: "auditor_ratification"
+    title: "외부감사인 선임 기본 정책"
+    source_id: "NBIM-AUDITOR-ROUTINE"
+    condition: "non_audit_fee_ratio <= 0.50"
+    thresholds:
+      max_non_audit_fee_ratio: 0.50
+    default_action: "for"
+    min_tier: 3
+
+# Planner 탐색 예산 정책 (기획서 p.5)
+search_budget_by_tier:
+  1:
+    max_search_turns: 5
+    draft_samples: 3
+    skip_investigation: false
+  2:
+    max_search_turns: 2
+    draft_samples: 3
+    skip_investigation: false
+  3:
+    max_search_turns: 0
+    draft_samples: 1
+    skip_investigation: true
