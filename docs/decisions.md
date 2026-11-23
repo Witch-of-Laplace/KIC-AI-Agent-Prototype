@@ -9,3 +9,4 @@
 - 2026-11-23 · Claude 리뷰봇은 Ready for review·@claude 호출 때만 돈다 · 김영건 구독 사용량 절약
 - 2026-11-23 · CIK는 10자리(앞자리 0) 문자열로 정규화해 저장한다 (`normalize_cik`) · EDGAR URL·N-PX·13F 매칭 키를 통일
 - 2026-11-23 · 주총 찬성률은 기본 찬성/(찬성+반대), 기권 포함 여부는 `support_pct(include_abstentions=)`로 호출부가 정한다 · L1 "지지율 70%" 규칙의 분모 정의를 출처에서 확인 전까지 열어 둠 (#16에서 확정)
+- 2026-11-23 · Postgres 저장소는 모델을 JSONB payload로 두고 조회 컬럼은 generated column으로 만든다. DATABASE_URL이 있으면 Postgres/PostgresSaver, 없으면 로컬 JSON/MemorySaver · 스키마 변경 때 컬럼 동기화가 필요 없고, Mock 데모·테스트는 DB 없이 돈다

@@ -23,22 +23,23 @@ sys.path.insert(0, str(ROOT / "src"))
 import streamlit as st
 from langgraph.types import Command
 
+from kic_proxy_agent.db import make_checkpointer, make_memory_store
 from kic_proxy_agent.engine.tier_engine import RuleEngine
 from kic_proxy_agent.graph.meeting_graph import build_meeting_graph
 from kic_proxy_agent.llm.client import MockAgentLLMClient
 from kic_proxy_agent.schemas import HumanAction, HumanDecision, Tier, VoteChoice
-from kic_proxy_agent.tools.memory import LocalJsonMemoryStore
 from kic_proxy_agent.tools.sec_ingest import SampleSecProvider
 
 
 def get_graph():
     if "graph" not in st.session_state:
-        st.session_state.memory = LocalJsonMemoryStore()
+        st.session_state.memory = make_memory_store()
         st.session_state.graph = build_meeting_graph(
             sec_provider=SampleSecProvider(),
             rule_engine=RuleEngine(),
             llm=MockAgentLLMClient(),
             memory=st.session_state.memory,
+            checkpointer=make_checkpointer(),
         )
         st.session_state.session_seq = 1
         st.session_state.thread_cfg = {"configurable": {"thread_id": "ui-session-1"}}
