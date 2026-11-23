@@ -1,12 +1,7 @@
 """추가 공시(DEFA14A·8-K) → 재계획 대상 안건 연결 (Block 1 재계획 신호 · 이슈 #26).
 
-결정적 규칙만 쓴다 (LLM 없음). 신호:
-1. "Proposal N" / "Proposal No. N" / "Item N" 언급 ↔ agenda.proposal_number
-   ("Proposal 1"은 1A·1B처럼 번호가 같은 하위 안건 전체에 걸린다. 8-K의 "Item 5.07"은 제외)
-2. 안건 유형 키워드 (say-on-pay·executive compensation → SAY_ON_PAY 등)
-3. 안건 제목의 영문 고유명사 (이사 후보 이름·감사인 이름) 언급
-위임장 관련 공시인데 아무것도 안 맞으면 전체 안건을 보수적으로 재계획하고,
-위임장과 무관한 8-K면 빈 목록을 돌려준다.
+결정적 규칙(LLM 없음): Proposal 번호("Proposal 1"은 1A·1B 포함) · 안건 유형 키워드 ·
+제목의 고유명사(이사 후보·감사인). 위임장 관련인데 안 맞으면 전체 재계획, 무관한 8-K는 제외.
 """
 
 from __future__ import annotations
@@ -26,6 +21,7 @@ from kic_proxy_agent.schemas import (
 
 CONSERVATIVE_REASON = "안건 특정 실패 — 보수적으로 전체 재계획"
 UNRELATED_REASON = "위임장·주총 관련 내용 없음 — 재계획 대상 아님"
+AGENDAS_UNKNOWN_REASON = "안건 미확정 — 전체 재계획 필요"
 
 # 위임장·주총·보수·이사·투표 관련 여부 (8-K 필터)
 _PROXY_RE = re.compile(
@@ -33,11 +29,13 @@ _PROXY_RE = re.compile(
     r"|compensation|executive officer|\bdirectors?\b|nominee|item\s*5\.07|say[- ]on[- ]pay|ratif",
     re.IGNORECASE,
 )
-# "Proposal 2", "Proposal No. 1A", "Item 3" — 뒤에 ".02"가 붙은 8-K Item 번호는 제외
+# "Proposal 2", "Proposal No. 1A", "Proposals 2 and 3" — "Item 5.02" 같은 8-K Item 번호는 제외
+_NUM = r"\d+[A-Za-z]?(?!\.\d)\b"
 _NUMBER_RE = re.compile(
-    r"\b(?:proposals?|items?)\s*(?:no\.?|number|#)?\s*(\d+)([A-Za-z])?(?![.\d]*\.\d)\b",
+    rf"\b(?:proposals?|items?)\s*(?:nos?\.?|numbers?|#)?\s*({_NUM}(?:\s*(?:,|and|&)\s*{_NUM})*)",
     re.IGNORECASE,
 )
+_ONE_NUM_RE = re.compile(r"(\d+)([A-Za-z]?)")
 _TYPE_KEYWORDS: dict[AgendaType, tuple[str, ...]] = {
     AgendaType.SAY_ON_PAY: (
         "say-on-pay",
@@ -56,8 +54,15 @@ _TYPE_KEYWORDS: dict[AgendaType, tuple[str, ...]] = {
 }
 # 제목 속 영문 고유명사 (예: "Jane Doe", "Deloitte & Touche LLP")
 _NAME_RE = re.compile(r"[A-Z][A-Za-z.'\-]*(?:\s+&?\s*[A-Z][A-Za-z.'\-]*)*")
-_NAME_SUFFIXES = (" LLP", " LLC", " Inc.", " Inc")
-_MIN_NAME_LEN = 4
+_FIRM_SUFFIXES = (" LLP", " LLC", " & Co.", " & Co")
+_KNOWN_AUDITORS = {"PwC", "KPMG", "EY", "BDO", "RSM", "Deloitte"}
+# 직함·안건 일반어 (고유명사로 쓰지 않음)
+_STOPWORDS_TEXT = (
+    "mr. ms. mrs. dr. director directors nominee chair chairman chairperson ceo cfo election "
+    "elect ratification ratify appointment approval approve advisory vote proposal amendment "
+    "plan independent auditor auditors executive compensation say-on-pay the of"
+)
+_STOPWORDS = set(_STOPWORDS_TEXT.split())
 
 
 class _TextExtractor(HTMLParser):
@@ -88,14 +93,26 @@ def html_to_text(raw: bytes) -> str:
 
 
 def _title_names(title: str) -> list[str]:
+    """사람 이름(2단어 이상)·감사인 회사명(LLP 등 접미사 또는 알려진 약칭)만 고른다."""
     names = []
     for m in _NAME_RE.findall(title):
-        name = m.strip()
-        for suffix in _NAME_SUFFIXES:
-            name = name.removesuffix(suffix)
-        if len(name) >= _MIN_NAME_LEN:
+        phrase = m.strip()
+        firm = phrase.endswith(_FIRM_SUFFIXES)
+        for suffix in _FIRM_SUFFIXES:
+            phrase = phrase.removesuffix(suffix)
+        words = phrase.split()
+        while words and words[0].lower() in _STOPWORDS:
+            words.pop(0)
+        while words and words[-1].lower() in _STOPWORDS:
+            words.pop()
+        name = " ".join(words)
+        if name and (firm or name in _KNOWN_AUDITORS or len(words) >= 2):
             names.append(name)
     return names
+
+
+def _mentions(name: str, text: str) -> bool:
+    return re.search(rf"(?<!\w){re.escape(name)}(?!\w)", text, re.IGNORECASE) is not None
 
 
 def match_affected_agendas(text: str, agendas: list[AgendaItem]) -> tuple[list[str], str]:
@@ -108,7 +125,10 @@ def match_affected_agendas(text: str, agendas: list[AgendaItem]) -> tuple[list[s
     def hit(agenda: AgendaItem, signal: str) -> None:
         hits.setdefault(agenda.agenda_id, []).append(signal)
 
-    for num, letter in {(n, (s or "").upper()) for n, s in _NUMBER_RE.findall(text)}:
+    numbers = {
+        (n, s.upper()) for group in _NUMBER_RE.findall(text) for n, s in _ONE_NUM_RE.findall(group)
+    }
+    for num, letter in numbers:
         for a in agendas:
             pn = a.proposal_number.strip().upper()
             if pn == num + letter or (not letter and pn.removeprefix(num).isalpha()):
@@ -118,7 +138,7 @@ def match_affected_agendas(text: str, agendas: list[AgendaItem]) -> tuple[list[s
             if kw in lower:
                 hit(a, f"'{kw}' 키워드")
         for name in _title_names(a.title):
-            if name.lower() in lower:
+            if _mentions(name, text):
                 hit(a, f"'{name}' 언급")
 
     if not hits:
@@ -131,18 +151,24 @@ def match_affected_agendas(text: str, agendas: list[AgendaItem]) -> tuple[list[s
 def build_additional_filing_event(
     filing: FilingMetadata, raw: bytes, meeting: MeetingBundle
 ) -> AdditionalFilingEvent | None:
-    """추가 공시 1건 → 그래프가 받는 AdditionalFilingEvent (재계획 대상이 없으면 None)."""
+    """추가 공시 1건 → 그래프가 받는 AdditionalFilingEvent (위임장과 무관하면 None).
+
+    meeting.agendas가 비어 있으면(파서 전) 버리지 않고 affected_agenda_ids=[]와
+    "안건 미확정 — 전체 재계획 필요" 사유를 담아 돌려준다.
+    """
     text = html_to_text(raw)
     ids, reason = match_affected_agendas(text, meeting.agendas)
-    if not ids and filing.form_type is FormType.DEFA14A:
-        # DEFA14A는 정의상 추가 위임장 자료이므로 버리지 않는다
-        ids, reason = [a.agenda_id for a in meeting.agendas], CONSERVATIVE_REASON
-    if not ids:
+    is_defa = filing.form_type is FormType.DEFA14A
+    if not ids and reason == UNRELATED_REASON and not is_defa:
         return None
+    if not meeting.agendas:
+        reason = AGENDAS_UNKNOWN_REASON
+    elif not ids:  # DEFA14A는 정의상 추가 위임장 자료이므로 버리지 않는다
+        ids, reason = [a.agenda_id for a in meeting.agendas], CONSERVATIVE_REASON
     doc = DocumentChunk(
         doc_id=f"{filing.form_type.value.replace(' ', '')}-{filing.accession_number}",
         section=f"{filing.form_type.value} {filing.primary_document} ({filing.source_url})",
-        page=1,
+        page=0,  # 원문에 페이지 번호 없음 (decisions.md)
         kind="section",
         text=text,
     )

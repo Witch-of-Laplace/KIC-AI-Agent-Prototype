@@ -5,21 +5,29 @@
 
 from pathlib import Path
 
+import pytest
 from langgraph.types import Command
 
 from kic_proxy_agent.engine.tier_engine import RuleEngine
 from kic_proxy_agent.graph.meeting_graph import build_meeting_graph
 from kic_proxy_agent.ingest.additional_filings import (
+    AGENDAS_UNKNOWN_REASON,
     CONSERVATIVE_REASON,
     UNRELATED_REASON,
     build_additional_filing_event,
     html_to_text,
     match_affected_agendas,
 )
+from kic_proxy_agent.ingest.edgar_client import HttpResponse
+from kic_proxy_agent.ingest.edgar_filings import archive_url
 from kic_proxy_agent.llm.client import MockAgentLLMClient
 from kic_proxy_agent.schemas import FilingMetadata, FormType
 from kic_proxy_agent.tools.memory import LocalJsonMemoryStore
-from kic_proxy_agent.tools.sec_ingest import EdgarSecProvider, SampleSecProvider
+from kic_proxy_agent.tools.sec_ingest import (
+    AgendasUnknownError,
+    EdgarSecProvider,
+    SampleSecProvider,
+)
 from tests.edgar_fakes import FakeTransport, make_client
 from tests.test_edgar_filings import CIK, _routes
 
@@ -46,47 +54,43 @@ def test_html_to_text_drops_script_and_collapses_whitespace() -> None:
     assert html_to_text(raw) == "Deloitte & Touche"
 
 
-def test_proposal_number_hits_only_that_agenda() -> None:
-    ids, reason = _match("<p>Supplement to the proxy statement regarding Proposal No. 3.</p>")
-    assert ids == ["AG-04"]
-    assert "Proposal 3" in reason
+ALL = [a.agenda_id for a in MEETING.agendas]
 
 
-def test_proposal_parent_number_covers_sub_items() -> None:
-    ids, _ = _match("<p>Proxy supplement: Proposal 1 is amended.</p>")
-    assert ids == ["AG-01", "AG-02"]
+@pytest.mark.parametrize(
+    ("html", "expected", "reason_part"),
+    [
+        ("Proxy statement supplement regarding Proposal No. 3.", ["AG-04"], "Proposal 3"),
+        ("Proxy supplement: Proposal 1 is amended.", ["AG-01", "AG-02"], "Proposal 1"),
+        ("Proxy supplement on Proposals 2 and 3.", ["AG-03", "AG-04"], "Proposal 2"),
+        ("Proxy supplement on Proposal Nos. 1B, 2 & 3.", ["AG-02", "AG-03", "AG-04"], "1B"),
+        ("Proxy supplement: Proposal 1B only.", ["AG-02"], "Proposal 1B"),
+        ("Proxy supplement: Proposal 10 is withdrawn.", ALL, CONSERVATIVE_REASON),
+        ("Clawback for our named executive officers.", ["AG-03"], "named executive officer"),
+        ("Director John Smith withdrew from the annual meeting.", ["AG-02"], "John Smith"),
+        ("Item 5.02 Departure of Directors. Item 9.01 Exhibits.", ALL, CONSERVATIVE_REASON),
+        ("Additional proxy soliciting materials. Please vote.", ALL, CONSERVATIVE_REASON),
+        ("Item 2.02 Results of Operations. Revenue rose 5%.", [], UNRELATED_REASON),
+    ],
+)
+def test_match_rules(html: str, expected: list[str], reason_part: str) -> None:
+    ids, reason = _match(f"<p>{html}</p>")
+    assert ids == expected
+    assert reason_part in reason
 
 
-def test_say_on_pay_keyword() -> None:
-    ids, reason = _match("<p>We amended the clawback policy for our named executive officers.</p>")
-    assert ids == ["AG-03"]
-    assert "named executive officer" in reason
+def test_unrelated_8k_builds_no_event() -> None:
+    event = build_additional_filing_event(_filing(FormType.FORM_8K), b"<p>Revenue</p>", MEETING)
+    assert event is None
 
 
-def test_director_name_match() -> None:
-    ids, reason = _match("<p>Director John Smith has withdrawn from the annual meeting.</p>")
-    assert ids == ["AG-02"]
-    assert "John Smith" in reason
-
-
-def test_8k_item_number_is_not_a_proposal_number() -> None:
-    ids, _ = _match("<p>Item 5.02 Departure of Directors. Item 9.01 Exhibits.</p>")
-    assert ids == [a.agenda_id for a in MEETING.agendas]  # 이사 관련이지만 안건 특정 실패
-
-
-def test_unrelated_8k_returns_empty() -> None:
-    ids, reason = _match("<p>Item 2.02 Results of Operations. Revenue rose 5%.</p>")
-    assert ids == []
-    assert reason == UNRELATED_REASON
-    assert (
-        build_additional_filing_event(_filing(FormType.FORM_8K), b"<p>Revenue</p>", MEETING) is None
-    )
-
-
-def test_proxy_related_but_unmatched_returns_all() -> None:
-    ids, reason = _match("<p>Additional proxy soliciting materials. Please vote today.</p>")
-    assert ids == ["AG-01", "AG-02", "AG-03", "AG-04"]
-    assert reason == CONSERVATIVE_REASON
+def test_auditor_abbreviation_and_name_boundaries() -> None:
+    agendas = SampleSecProvider().fetch_meeting("bcorp").agendas  # BG-01 Robert Park, BG-03 PwC
+    assert match_affected_agendas("PwC will attend the annual meeting.", agendas)[0] == ["BG-03"]
+    # "Robert Park"가 "Robert Parker"에 부분 일치하지 않음 → 특정 실패(전체)
+    assert len(match_affected_agendas("Robert Parker joined the proxy team.", agendas)[0]) == 3
+    titled = [MEETING.agendas[0].model_copy(update={"title": "Election of Director Jane Doe"})]
+    assert match_affected_agendas("Jane Doe resigned before the vote.", titled)[0] == ["AG-01"]
 
 
 def test_build_event_fills_only_from_filing() -> None:
@@ -134,14 +138,28 @@ def test_end_to_end_only_affected_agenda_replans(tmp_path: Path) -> None:
         assert s2["agenda_results"][aid] == s1["agenda_results"][aid]
 
 
-def test_edgar_provider_events_need_agendas(tmp_path: Path) -> None:
-    provider = EdgarSecProvider(make_client(tmp_path, FakeTransport(_routes(CIK, "TEST CORP"))))
-    bundle = provider.fetch_meeting(CIK)
-    assert provider.check_additional_filings(bundle.meeting_id) == []  # 파서 전: agendas 없음
+def _provider(tmp_path: Path, defa_html: bytes) -> EdgarSecProvider:
+    routes = _routes(CIK, "TEST CORP")
+    routes[archive_url(CIK, "0000000004-26-000004", "defa.htm")] = [HttpResponse(200, defa_html)]
+    return EdgarSecProvider(make_client(tmp_path, FakeTransport(routes)))
 
-    provider.bundles[bundle.meeting_id] = bundle.model_copy(update={"agendas": MEETING.agendas})
-    (event,) = provider.build_events(bundle.meeting_id)  # 가짜 8-K 본문은 무관 → 빠짐
+
+def test_edgar_provider_with_agendas_replans_only_affected(tmp_path: Path) -> None:
+    provider = _provider(tmp_path, b"<p>Supplement: Proposal 1B nominee update.</p>")
+    bundle = provider.fetch_meeting(CIK)
+    meeting = bundle.model_copy(update={"agendas": MEETING.agendas})  # 그래프가 가진 안건
+    (event,) = provider.build_events(bundle.meeting_id, meeting)  # 가짜 8-K 본문은 무관 → 빠짐
     assert event.filing_type == "DEFA14A"
-    assert event.summary.endswith(CONSERVATIVE_REASON)
-    expected = [a.agenda_id for a in MEETING.agendas]
-    assert provider.check_additional_filings(bundle.meeting_id) == expected
+    assert event.affected_agenda_ids == ["AG-02"]
+    assert event.new_documents[0].page == 0  # 페이지 없음
+    assert provider.check_additional_filings(bundle.meeting_id, meeting) == ["AG-02"]
+
+
+def test_edgar_provider_without_agendas_flags_unknown(tmp_path: Path) -> None:
+    provider = _provider(tmp_path, b"<p>Supplement: Proposal 1B nominee update.</p>")
+    bundle = provider.fetch_meeting(CIK)  # 파서(#12) 전: agendas 없음
+    (event,) = provider.build_events(bundle.meeting_id)
+    assert event.affected_agenda_ids == []
+    assert event.summary.endswith(AGENDAS_UNKNOWN_REASON)
+    with pytest.raises(AgendasUnknownError):
+        provider.check_additional_filings(bundle.meeting_id)

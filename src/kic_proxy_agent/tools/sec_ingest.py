@@ -39,6 +39,10 @@ SAMPLE_REGISTRY = {
 }
 
 
+class AgendasUnknownError(LookupError):
+    """추가 공시가 있으나 안건이 미확정이라 재계획 대상을 정할 수 없음 (전체 재계획 필요)."""
+
+
 class SecIngestionProvider(Protocol):
     """Block 1~3 수집·파싱·추출 프로바이더 인터페이스."""
 
@@ -128,13 +132,15 @@ class EdgarSecProvider:
         """DEF 14A 이후 나온 DEFA14A·8-K 목록 (원문도 캐시에 받아 둠)."""
         return [meta for meta, _ in self._download_additional(meeting_id)]
 
-    def build_events(self, meeting_id: str) -> list[AdditionalFilingEvent]:
-        """추가 공시마다 재계획 이벤트를 만든다 (위임장과 무관한 8-K는 빠짐).
+    def build_events(
+        self, meeting_id: str, meeting: MeetingBundle | None = None
+    ) -> list[AdditionalFilingEvent]:
+        """추가 공시마다 재계획 이벤트를 만든다 (위임장과 무관한 8-K만 빠짐).
 
-        파서(#12) 전에는 bundle.agendas가 비어 있어 보수적 전체 재계획도 빈 목록이 되므로
-        이벤트가 만들어지지 않는다. agendas가 채워지면 그대로 동작한다.
+        `meeting`: 안건이 채워진 MeetingBundle(그래프가 가진 것). 없으면 fetch_meeting의 bundle.
+        안건을 모르면(파서 #12 전) 이벤트는 affected_agenda_ids=[]·"안건 미확정" 사유로 남는다.
         """
-        bundle = self.bundles.get(meeting_id)
+        bundle = meeting or self.bundles.get(meeting_id)
         if bundle is None:
             return []
         events = (
@@ -143,8 +149,17 @@ class EdgarSecProvider:
         )
         return [e for e in events if e is not None]
 
-    def check_additional_filings(self, meeting_id: str) -> list[str]:
-        """추가 공시로 재계획할 agenda_id (여러 공시의 합집합, 안건 순서 유지)."""
-        affected = {aid for e in self.build_events(meeting_id) for aid in e.affected_agenda_ids}
-        bundle = self.bundles.get(meeting_id)
+    def check_additional_filings(
+        self, meeting_id: str, meeting: MeetingBundle | None = None
+    ) -> list[str]:
+        """추가 공시로 재계획할 agenda_id (여러 공시의 합집합, 안건 순서 유지).
+
+        안건을 몰라 대상을 정할 수 없는 공시가 있으면 조용히 버리지 않고 AgendasUnknownError.
+        """
+        events = self.build_events(meeting_id, meeting)
+        unknown = [e.summary for e in events if not e.affected_agenda_ids]
+        if unknown:
+            raise AgendasUnknownError("; ".join(unknown))
+        affected = {aid for e in events for aid in e.affected_agenda_ids}
+        bundle = meeting or self.bundles.get(meeting_id)
         return [a.agenda_id for a in bundle.agendas if a.agenda_id in affected] if bundle else []
