@@ -377,3 +377,153 @@ class FinalDeliverable(BaseModel):
     excluded_precedent_ids: list[str] = Field(default_factory=list)
     confirmed_lesson_ids: list[str] = Field(default_factory=list)
     generated_at: str = Field(default_factory=lambda: datetime.now(UTC).isoformat())
+
+
+# ---------------------------------------------------------------------------
+# 실데이터 수집 모델 (Phase 1 · 이슈 #4)
+# SEC EDGAR 13F-HR · N-PX · DEF 14A · DEFA14A · 8-K(Item 5.07)를 표현한다.
+# 기존 모델은 바꾸지 않고 새 모델만 추가한다 (기존 Mock 경로·테스트 호환).
+# ---------------------------------------------------------------------------
+
+_CIK_DIGITS = 10
+_CUSIP_LEN = 9
+_SHA256_HEX_LEN = 64
+
+
+def normalize_cik(value: str) -> str:
+    """CIK를 SEC 표준 10자리(앞자리 0 채움) 문자열로 정규화한다."""
+    digits = value.strip().removeprefix("CIK").strip()
+    if not digits.isdigit() or len(digits) > _CIK_DIGITS:
+        raise ValueError(f"CIK는 최대 10자리 숫자여야 합니다: {value!r}")
+    return digits.zfill(_CIK_DIGITS)
+
+
+def _check_cusip(value: str) -> str:
+    cusip = value.strip().upper()
+    if len(cusip) != _CUSIP_LEN or not cusip.isalnum():
+        raise ValueError(f"CUSIP은 영문·숫자 9자리여야 합니다: {value!r}")
+    return cusip
+
+
+def _check_iso_date(value: str) -> str:
+    datetime.strptime(value, "%Y-%m-%d")  # 형식이 틀리면 ValueError
+    return value
+
+
+class FormType(StrEnum):
+    """수집 대상 SEC 공시 서식."""
+
+    DEF_14A = "DEF 14A"
+    DEFA14A = "DEFA14A"
+    FORM_8K = "8-K"
+    FORM_13F_HR = "13F-HR"
+    N_PX = "N-PX"
+
+
+class FilingMetadata(BaseModel):
+    """SEC EDGAR 개별 공시 메타데이터 + 원문 해시 (Block 1)."""
+
+    cik: str
+    accession_number: str  # 예: "0001193125-26-012345"
+    form_type: FormType
+    filing_date: str  # YYYY-MM-DD
+    primary_document: str
+    source_url: str
+    sha256_hash: str | None = None  # 원문 바이트의 sha256 (재요청 방지·출처 고정)
+
+    @model_validator(mode="after")
+    def _validate(self) -> FilingMetadata:
+        self.cik = normalize_cik(self.cik)
+        _check_iso_date(self.filing_date)
+        parts = self.accession_number.split("-")
+        if [len(p) for p in parts] != [10, 2, 6] or not all(p.isdigit() for p in parts):
+            raise ValueError(f"accession number 형식 오류: {self.accession_number!r}")
+        if not self.source_url.startswith("https://www.sec.gov/"):
+            raise ValueError(f"source_url은 sec.gov 원문이어야 합니다: {self.source_url!r}")
+        if self.sha256_hash is not None:
+            h = self.sha256_hash.lower()
+            if len(h) != _SHA256_HEX_LEN or any(c not in "0123456789abcdef" for c in h):
+                raise ValueError("sha256_hash는 16진수 64자여야 합니다")
+            self.sha256_hash = h
+        return self
+
+
+class HoldingRecord(BaseModel):
+    """KIC 13F-HR 보유 종목 레코드 (Block 5 `유형 × 보유 비중` 입력)."""
+
+    cusip: str
+    issuer_name: str
+    ticker: str | None = None
+    cik: str | None = None  # CUSIP → OpenFIGI → CIK 매핑 결과
+    value_usd_thousands: float = Field(ge=0)
+    weight_bps: float = Field(ge=0, le=10_000)  # 포트폴리오 내 비중 (1bp = 0.01%)
+    report_period: str  # 13F 기준일 YYYY-MM-DD (공시는 45일 시차)
+
+    @model_validator(mode="after")
+    def _validate(self) -> HoldingRecord:
+        self.cusip = _check_cusip(self.cusip)
+        if self.cik is not None:
+            self.cik = normalize_cik(self.cik)
+        _check_iso_date(self.report_period)
+        return self
+
+
+class NpxVoteRecord(BaseModel):
+    """KIC N-PX 실제 의결권 행사 기록 (선례 조회·L2 보정·평가 정답)."""
+
+    issuer_name: str
+    cusip: str | None = None
+    cik: str | None = None
+    meeting_date: str  # YYYY-MM-DD
+    proposal_desc: str
+    agenda_type: AgendaType
+    management_rec: VoteChoice | None = None
+    kic_vote: VoteChoice
+    filing_year: int = Field(ge=2000, le=2100)
+
+    @model_validator(mode="after")
+    def _validate(self) -> NpxVoteRecord:
+        if self.cusip is not None:
+            self.cusip = _check_cusip(self.cusip)
+        if self.cik is not None:
+            self.cik = normalize_cik(self.cik)
+        _check_iso_date(self.meeting_date)
+        return self
+
+    @property
+    def against_management(self) -> bool:
+        """경영진 권고와 다르게 투표했는지 (평가 표본: KIC 반대 전수 추출에 사용)."""
+        return self.management_rec is not None and self.kic_vote != self.management_rec
+
+
+class MeetingVoteResult(BaseModel):
+    """8-K Item 5.07 주총 결과 — 안건별 찬성률 (전년 Say-on-Pay 지지율 등)."""
+
+    cik: str
+    meeting_date: str  # YYYY-MM-DD
+    agenda_type: AgendaType
+    proposal_desc: str
+    votes_for: int = Field(ge=0)
+    votes_against: int = Field(ge=0)
+    abstentions: int = Field(default=0, ge=0)
+    broker_non_votes: int = Field(default=0, ge=0)
+    source_accession_number: str | None = None
+
+    @model_validator(mode="after")
+    def _validate(self) -> MeetingVoteResult:
+        self.cik = normalize_cik(self.cik)
+        _check_iso_date(self.meeting_date)
+        return self
+
+    def support_pct(self, *, include_abstentions: bool = False) -> float | None:
+        """찬성률(%). 기본은 찬성 / (찬성 + 반대), 브로커 미투표는 항상 제외.
+
+        기권을 분모에 넣을지는 규칙 출처(L1 70% 기준)의 정의에 맞춰 호출부에서 정한다
+        (docs/decisions.md 참고).
+        """
+        cast = self.votes_for + self.votes_against
+        if include_abstentions:
+            cast += self.abstentions
+        if cast == 0:
+            return None
+        return round(self.votes_for / cast * 100.0, 2)
