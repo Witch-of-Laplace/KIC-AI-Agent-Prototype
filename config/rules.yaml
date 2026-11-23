@@ -1,16 +1,19 @@
-version: "0.2.0-mvp"
+version: "0.3.0-mvp"
 description: "KIC 의결권 직접 행사 규칙집 (3계층: L1 KIC 사례 > L2 KIC 투표 역추정 > L3 해외 보조)"
 
 # 무조건 Tier 1 승격 조건 (OR 구조, 기획서 p.6)
 unconditional_tier1:
   - rule_id: "GATE-001"
     source_id: "ARCH-P6-GATE"
+    version: "0.2.0"
     description: "품질 게이트 실패(파싱 누락 또는 XBRL 숫자 대조 실패)"
   - rule_id: "RISK-001"
     source_id: "KIC-SI2025-P31-CONTEST"
+    version: "0.2.0"
     description: "위임장 경쟁(Proxy Contest) 발생 주총"
   - rule_id: "RISK-002"
     source_id: "KIC-NPX-SAYONPAY-LOW"
+    version: "0.2.0"
     description: "전년 보수 안건(Say-on-Pay) 지지율 70% 미만"
     threshold_pct: 70.0
 
@@ -21,12 +24,14 @@ pre_tier_policy:
     max_pct: 80.0
     rule_id: "RISK-003"
     source_id: "KIC-NPX-SAYONPAY-WATCH"
+    version: "0.2.0"
     description: "전년 보수 지지율 70~80% 구간은 최소 Tier 2"
   # 13F 45일 시차 대응: 경계 구간(12~15bps)도 보수적으로 상향 처리 (기획서 p.7)
   high_exposure_weight_bps: 15.0
   borderline_exposure_weight_bps: 12.0
   exposure_rule_id: "RISK-004"
   exposure_source_id: "KIC-13F-EXPOSURE-LAG"
+  exposure_version: "0.2.0"
   exposure_type_matrix:
     # 고비중 또는 13F 시차 경계 종목에서 핵심 안건 유형별 최소 사전 Tier
     say_on_pay:
@@ -48,31 +53,43 @@ compensation_red_flags:
     severity: "high"
     min_tier: 1
     source_id: "KIC-SI2025-P31-COMP"
+    version: "0.3.0"
+    ref_source_ids: ["NBIM-GVG-2024", "CALPERS-2026.4-COMP", "SEC-14A-21"]
   - flag_id: "RF-COMP-02"
     name: "세금 대납(Excise Tax Gross-up)"
     severity: "high"
     min_tier: 1
     source_id: "KIC-SI2025-P31-COMP"
+    version: "0.3.0"
+    ref_source_ids: ["CALPERS-2026.4-COMP"]
   - flag_id: "RF-COMP-03"
     name: "재량 성과급(Discretionary Bonus / One-off Special Award)"
     severity: "medium"
     min_tier: 2
     source_id: "KIC-SI2025-P31-COMP"
+    version: "0.3.0"
+    ref_source_ids: ["CALPERS-2026.4-COMP"]
   - flag_id: "RF-COMP-04"
     name: "옵션 리프라이싱(Option Repricing)"
     severity: "high"
     min_tier: 1
     source_id: "KIC-SI2025-P31-COMP"
+    version: "0.3.0"
+    ref_source_ids: ["CALPERS-2026.4-COMP", "SEC-REGSK-402"]
   - flag_id: "RF-COMP-05"
     name: "비교군 왜곡(Peer Group Distortion)"
     severity: "medium"
     min_tier: 2
     source_id: "KIC-NPX-2024-2025"
+    version: "0.3.0"
+    ref_source_ids: ["CALPERS-2026.4-COMP", "SEC-REGSK-402"]
   - flag_id: "RF-COMP-06"
     name: "Non-GAAP 성과지표 왜곡"
     severity: "medium"
     min_tier: 2
     source_id: "KIC-NPX-2024-2025"
+    version: "0.3.0"
+    ref_source_ids: ["SEC-REGSK-402"]
 
 # 3계층 규칙집 (L1 -> L2 -> L3 우선순위 매핑, 기획서 p.7)
 rules:
@@ -82,6 +99,7 @@ rules:
     agenda_type: "director_election"
     title: "이사 반대 5대 사유(1) — 부적절 보상 책임(보수위원)"
     source_id: "KIC-SI2025-P31"
+    version: "0.2.0"
     condition: "보수 안건 반대 또는 관여 이슈 시 보수위원회 위원장/위원 선임과의 일관성 검토"
     default_action: "flag_synthesis_check"
     min_tier: 2
@@ -91,6 +109,7 @@ rules:
     agenda_type: "director_election"
     title: "이사 반대 5대 사유(2) — 과도한 겸직(Overboarding)"
     source_id: "KIC-SI2025-P31"
+    version: "0.2.0"
     condition: "상장사 사외이사 겸직 수 기준 초과(구체 수치는 L3 보조)"
     default_action: "against"
     min_tier: 2
@@ -100,6 +119,7 @@ rules:
     agenda_type: "director_election"
     title: "이사 반대 5대 사유(3) — 낮은 이사회 참석률"
     source_id: "KIC-SI2025-P31"
+    version: "0.2.0"
     condition: "이사회 참석률 미달(단, 질병 등 예외 사정 각주 확인 필수)"
     default_action: "against"
     min_tier: 2
@@ -109,6 +129,7 @@ rules:
     agenda_type: "director_election"
     title: "이사 반대 5대 사유(4) — 주주권리 보호 미흡"
     source_id: "KIC-SI2025-P31"
+    version: "0.2.0"
     condition: "시차임기제·포이즌필·초다수결 등 주주권리 침해 사안에 책임 있는 이사 반대 검토"
     default_action: "against"
     min_tier: 1
@@ -118,6 +139,7 @@ rules:
     agenda_type: "director_election"
     title: "이사 반대 5대 사유(5) — 비효율 자본 배분"
     source_id: "KIC-SI2025-P31"
+    version: "0.2.0"
     condition: "장기 주주가치 훼손 및 비효율적 자본 배분 책임 이사 반대 검토"
     default_action: "against"
     min_tier: 2
@@ -127,6 +149,7 @@ rules:
     agenda_type: "say_on_pay"
     title: "성과-보수 연계성 및 주주권리 부합 여부"
     source_id: "KIC-SI2025-P29-31"
+    version: "0.2.0"
     condition: "보수 급증 시 성과(TSR/실지급 보수) 연계 및 예외 각주(일회성 보상 등) 확인"
     default_action: "review"
     min_tier: 2
@@ -136,6 +159,7 @@ rules:
     agenda_type: "shareholder_proposal"
     title: "시차임기제 폐지 찬성 (주주권리 강화)"
     source_id: "KIC-SI2025-P31"
+    version: "0.2.0"
     condition: "주주제안·정관 변경은 MVP 범위 밖 분류만 수행하되 최소 Tier 2 배정"
     default_action: "for"
     min_tier: 2
@@ -145,6 +169,7 @@ rules:
     agenda_type: "charter_amendment"
     title: "단순과반 의결 기준 찬성 (초다수결 폐지)"
     source_id: "KIC-SI2025-P31"
+    version: "0.2.0"
     condition: "정관 변경은 MVP 분류 대상(최소 Tier 2), 단순과반 도입 찬성 원칙"
     default_action: "for"
     min_tier: 2
@@ -154,6 +179,7 @@ rules:
     agenda_type: "director_election"
     title: "위임장 경쟁(Proxy Contest) 우선 심층 검토"
     source_id: "KIC-SI2025-P31"
+    version: "0.2.0"
     condition: "위임장 경쟁 발생 시 무조건 Tier 1 심층 검토"
     default_action: "review"
     min_tier: 1
@@ -164,6 +190,7 @@ rules:
     agenda_type: "say_on_pay"
     title: "CEO 보수 YoY 급증 대비 TSR 부진 임계값"
     source_id: "KIC-NPX-XBRL-2024-2025"
+    version: "0.2.0"
     condition: "ceo_pay_yoy_pct >= 30.0 and company_tsr_pct < peer_median_tsr_pct"
     thresholds:
       ceo_pay_yoy_pct: 30.0
@@ -176,6 +203,7 @@ rules:
     agenda_type: "director_election"
     title: "이사회 최소 참석률 75% 기준"
     source_id: "CALPERS-2026.4-ATTENDANCE"
+    version: "0.2.0"
     condition: "attendance_pct < 75.0"
     thresholds:
       min_attendance_pct: 75.0
@@ -186,7 +214,8 @@ rules:
     level: "L3"
     agenda_type: "director_election"
     title: "과도한 겸직 수치 기준 (일반 이사 4개 초과 / 현직 CEO 2개 초과)"
-    source_id: "NBIM-CALPERS-OVERBOARDING"
+    source_id: "CALPERS-2026.4-OVERBOARDING"
+    version: "0.3.0"
     condition: "outside_boards > 4 or (is_active_ceo and outside_boards > 2)"
     thresholds:
       max_boards_non_ceo: 4
@@ -199,6 +228,7 @@ rules:
     agenda_type: "auditor_ratification"
     title: "외부감사인 선임 기본 정책"
     source_id: "NBIM-AUDITOR-ROUTINE"
+    version: "0.2.0"
     condition: "non_audit_fee_ratio <= 0.50"
     thresholds:
       max_non_audit_fee_ratio: 0.50
@@ -219,3 +249,68 @@ search_budget_by_tier:
     max_search_turns: 0
     draft_samples: 1
     skip_investigation: true
+
+# 출처 목록 (source_id -> 원문). source_verified: 2026-11-23 원문을 웹에서 직접 확인했는지.
+# false인 출처는 기획서 인용만 있는 상태다. 수치·문구를 원문과 대조한 뒤 true로 바꾼다.
+sources:
+  KIC-SI2025-P31: &kic_si2025
+    title: "KIC 지속가능투자보고서 2025 p.31 의결권 행사 사례"
+    version: "2025"
+    url: null
+    source_verified: false
+    note: "기획서 인용만 있음. 보고서 원문 PDF를 확보하지 못해 페이지·문구 미확인"
+  KIC-SI2025-P29-31: *kic_si2025
+  KIC-SI2025-P31-CONTEST: *kic_si2025
+  KIC-SI2025-P31-COMP: *kic_si2025
+  KIC-NPX-SAYONPAY-LOW: &kic_npx
+    title: "KIC Form N-PX 의결권 기록(17 CFR 240.14Ad-1) 기반 팀 기준"
+    version: "2024-2025"
+    url: "https://www.law.cornell.edu/cfr/text/17/240.14Ad-1"
+    source_verified: false
+    note: "N-PX 공시 의무(Rule 14Ad-1)는 확인. 임계값(70%·80%)과 레드 플래그 지정은 기획서 팀 기준"
+  KIC-NPX-SAYONPAY-WATCH: *kic_npx
+  KIC-NPX-2024-2025: *kic_npx
+  KIC-NPX-XBRL-2024-2025: *kic_npx # L2 임계값은 박승호 #17에서 실측 보정
+  KIC-13F-EXPOSURE-LAG:
+    title: "KIC 13F 보유 비중 x 45일 시차 경계 (기획서 p.6~7)"
+    version: "0.2.0"
+    url: null
+    source_verified: false
+    note: "12·15bps 경계값은 기획서 팀 기준. 13F 45일 제출 기한 원문은 미대조"
+  ARCH-P6-GATE:
+    title: "기획서 p.6 품질 게이트 설계 (내부 규칙)"
+    version: "0.2.0"
+    url: null
+    source_verified: false
+    note: "외부 출처가 아닌 팀 설계 규칙"
+  CALPERS-2026.4-ATTENDANCE: &calpers
+    title: "CalPERS Proxy Voting Guidelines (Updated April 2026)"
+    version: "2026.4"
+    url: "https://www.calpers.ca.gov/docs/proxy-voting-guidelines.pdf"
+    source_verified: true
+    note: "출석률 75% 미만, 사외이사 4곳 초과·집행이사 2곳 초과 겸직, 비감사 보수 50% 기준 확인"
+  CALPERS-2026.4-OVERBOARDING: *calpers # 원문은 'CEO'가 아니라 집행이사(executive director) 기준
+  CALPERS-2026.4-COMP:
+    <<: *calpers
+    note: "single-trigger CIC, excise tax gross-ups, upward discretion, repriced options, peer median 초과 목표 보수 확인. Non-GAAP 항목은 없음"
+  NBIM-AUDITOR-ROUTINE: &nbim
+    title: "NBIM Global voting guidelines (최종 수정 2024-03-06)"
+    version: "2024-03-06"
+    url: "https://www.nbim.no/en/responsible-investment/voting/global-voting-guidelines/"
+    source_verified: true
+    note: "원문은 비감사 보수가 총보수의 50%를 2년 연속 초과할 때 반대. 현 엔진은 단년 비율만 비교"
+  NBIM-GVG-2024:
+    <<: *nbim
+    note: "golden parachutes·severance 등 일회성 지급 우려 시 보수 안건 반대 확인. 겸직 기준은 5곳(CalPERS와 다름)"
+  SEC-14A-21:
+    title: "17 CFR 240.14a-21 Shareholder approval of executive compensation"
+    version: "eCFR 2026-11"
+    url: "https://www.law.cornell.edu/cfr/text/17/240.14a-21"
+    source_verified: true
+    note: "(a) Say-on-Pay, (c) 합병 시 golden parachute 별도 자문 투표 확인"
+  SEC-REGSK-402:
+    title: "17 CFR 229.402 (Regulation S-K Item 402) Executive compensation"
+    version: "eCFR 2026-11"
+    url: "https://www.law.cornell.edu/cfr/text/17/229.402"
+    source_verified: true
+    note: "402(b) Instruction 5 non-GAAP 목표 공시, 402(b)(2)(xiv) 벤치마킹·비교군, 402(c) 옵션 행사가 조정, 402(j) CIC 지급 확인"
