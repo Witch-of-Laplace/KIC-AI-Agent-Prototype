@@ -1,6 +1,6 @@
 """Block 5 보조 — 보수 레드 플래그 6종 원문 탐지기 (기획서 p.6, 결정론적, LLM·네트워크 없음).
 
-위임장 설명서 섹션 원문(str)에서 문장 단위로 패턴을 찾고, 같은 문장 안에서 매치 앞에
+위임장 설명서 섹션 원문(str)에서 문장 단위로 패턴을 찾고, 매치와 같은 절의 앞뒤 40자 안에
 부정 표현(no/not/prohibit/eliminated 등)이 있으면 제외한다. 결과는 원문 위치(문자 오프셋)와
 규칙집의 source_id를 함께 돌려준다. 구조화된 사실(facts)의 참 값도 탐지로 인정한다.
 """
@@ -18,7 +18,16 @@ import yaml
 from kic_proxy_agent.engine.tier_engine import DEFAULT_RULES_PATH
 
 _I = re.IGNORECASE
-_COMP_CONTEXT = r"(?:bonus|incentive|award|payout|vesting|PSU|performance share|compensation)"
+_COMP = r"bonus|incentive|award|payout|vesting|PSU|performance share|compensation"
+_ADJ = r"non[- ]GAAP|adjusted (?:EBITDA|EPS|earnings|operating income|net income)"
+_PEER_CHG = r"added|removed|replaced|changed|revised|75th percentile|90th percentile"
+
+
+def _near(a: str, b: str, gap: int = 80) -> re.Pattern[str]:
+    """a와 b가 같은 문장 안에서 gap자 이내로 (순서 무관) 함께 나오는 패턴."""
+    w = rf"[^.;]{{0,{gap}}}?"
+    return re.compile(rf"\b(?:{a})\w*{w}\b(?:{b})\w*|\b(?:{b})\w*{w}\b(?:{a})\w*", _I)
+
 
 # flag_id -> 원문 패턴 (문장 안에서 검색)
 FLAG_PATTERNS: dict[str, list[re.Pattern[str]]] = {
@@ -27,10 +36,7 @@ FLAG_PATTERNS: dict[str, list[re.Pattern[str]]] = {
         re.compile(r"\b(?:modified )?single[- ]trigger\b", _I),
         re.compile(r"\bwalk[- ]away (?:right|provision)s?\b", _I),
     ],
-    "RF-COMP-02": [
-        re.compile(r"\b(?:excise[- ]tax|280G|4999)\b[^.;]{0,60}?\bgross[- ]?ups?\b", _I),
-        re.compile(r"\bgross[- ]?ups?\b[^.;]{0,60}?\b(?:excise[- ]tax|280G|4999)\b", _I),
-    ],
+    "RF-COMP-02": [_near(r"excise[- ]tax|280G|4999", r"gross[- ]?ups?", gap=60)],
     "RF-COMP-03": [
         re.compile(r"\bdiscretionary (?:cash )?(?:bonus|award|payment)(?:es|s)?\b", _I),
         re.compile(
@@ -45,26 +51,8 @@ FLAG_PATTERNS: dict[str, list[re.Pattern[str]]] = {
         re.compile(r"\b(?:option|underwater option)s? exchange (?:program|offer)\b", _I),
         re.compile(r"\bexchange of underwater (?:stock )?options\b", _I),
     ],
-    "RF-COMP-05": [
-        re.compile(r"\b(?:added|removed|replaced|changed|revised)\b[^.;]{0,80}?\bpeer group\b", _I),
-        re.compile(r"\bpeer group\b[^.;]{0,80}?\b(?:added|removed|replaced|changed|revised)\b", _I),
-        re.compile(r"\b(?:75th|90th) percentile\b[^.;]{0,80}?\bpeer", _I),
-        re.compile(r"\bpeer[^.;]{0,80}?\b(?:75th|90th) percentile\b", _I),
-    ],
-    "RF-COMP-06": [
-        re.compile(rf"\bnon[- ]GAAP\b[^.;]{{0,80}}?\b{_COMP_CONTEXT}", _I),
-        re.compile(rf"\b{_COMP_CONTEXT}[^.;]{{0,80}}?\bnon[- ]GAAP\b", _I),
-        re.compile(
-            rf"\badjusted (?:EBITDA|EPS|earnings|operating income|net income)\b"
-            rf"[^.;]{{0,80}}?\b{_COMP_CONTEXT}",
-            _I,
-        ),
-        re.compile(
-            rf"\b{_COMP_CONTEXT}[^.;]{{0,80}}?"
-            rf"\badjusted (?:EBITDA|EPS|earnings|operating income|net income)\b",
-            _I,
-        ),
-    ],
+    "RF-COMP-05": [_near(_PEER_CHG, r"peer")],
+    "RF-COMP-06": [_near(_ADJ, _COMP)],
 }
 
 # flag_id -> 구조화 사실 키 (값이 참이면 탐지)
@@ -82,8 +70,12 @@ _NEGATION = re.compile(
     r"does not|do not|did not|will not|may not)\b",
     _I,
 )
-# 문장 = 공백·줄끝 앞의 마침표까지 ("2.1 million"·"U.S."의 점은 문장 경계가 아님)
+# 문장 경계 = 뒤에 공백·줄끝이 오는 . ; ! ? 와 줄바꿈. "2.1"처럼 점 바로 뒤에 글자가 오면 경계가
+# 아니다. 약어 예외는 없어서 "U.S. "·"Inc. " 뒤에서도 문장이 끊긴다(문장이 짧아질 뿐 오탐은 늘지 않음).
 _SENTENCE = re.compile(r"(?:[^.;!?\n]|[.;!?](?=[^\s]))+[.;!?]?")
+# 부정 검사 범위 = 매치 앞뒤 40자, 단 쉼표·콜론·but/however 등 절 경계를 넘지 않는다.
+_CLAUSE_BREAK = re.compile(r"[,:]|\b(?:but|however|although|though|whereas|while|except)\b", _I)
+_WINDOW = 40
 _SNIPPET_MAX = 200
 
 
@@ -124,6 +116,18 @@ def _make_hit(
     )
 
 
+def _negated(sentence: str, start: int, end: int) -> bool:
+    """매치 [start, end) 주변 같은 절 안(앞뒤 _WINDOW자)에 부정 표현이 있는지."""
+    lo, hi = max(0, start - _WINDOW), min(len(sentence), end + _WINDOW)
+    for b in _CLAUSE_BREAK.finditer(sentence):
+        if b.end() <= start:
+            lo = max(lo, b.end())
+        elif b.start() >= end:
+            hi = min(hi, b.start())
+            break
+    return _NEGATION.search(sentence[lo:hi]) is not None
+
+
 def detect_red_flags(
     text: str,
     facts: dict[str, Any] | None = None,
@@ -143,16 +147,19 @@ def detect_red_flags(
         for flag_id, patterns in FLAG_PATTERNS.items():
             if flag_id not in rules:
                 continue
-            for pattern in patterns:
-                m = pattern.search(sentence)
-                if m and not _NEGATION.search(sentence[: m.start()]):
-                    snippet = sentence.strip()[:_SNIPPET_MAX]
-                    hits.append(
-                        _make_hit(
-                            rules[flag_id], snippet, sent.start() + m.start(), doc_id, section
-                        )
-                    )
-                    break
+            m = next(
+                (
+                    m
+                    for p in patterns
+                    for m in p.finditer(sentence)
+                    if not _negated(sentence, m.start(), m.end())
+                ),
+                None,
+            )
+            if m:
+                snippet = sentence.strip()[:_SNIPPET_MAX]
+                offset = sent.start() + m.start()
+                hits.append(_make_hit(rules[flag_id], snippet, offset, doc_id, section))
     for flag_id, key in FACT_KEYS.items():
         if flag_id in rules and (facts or {}).get(key):
             hits.append(_make_hit(rules[flag_id], f"facts[{key!r}]=True", None, doc_id, section))

@@ -288,29 +288,31 @@ sources:
     version: "2026.4"
     url: "https://www.calpers.ca.gov/docs/proxy-voting-guidelines.pdf"
     source_verified: true
-    note: "출석률 75% 미만, 사외이사 4곳 초과·집행이사 2곳 초과 겸직, 비감사 보수 50% 기준 확인"
-  CALPERS-2026.4-OVERBOARDING: *calpers # 원문은 'CEO'가 아니라 집행이사(executive director) 기준
+    note: "p.1 'Updated April 2026'. p.3 Director Elections 3 Poor Attendance: 'fail to attend at least 75% of the aggregate board'"
+  CALPERS-2026.4-OVERBOARDING:
+    <<: *calpers
+    note: "p.3 Director Elections 4 Overboarded: 'serves on more than four public boards' / 'more than two public boards'(집행이사 기준, 원문에 'CEO' 표현 없음)"
   CALPERS-2026.4-COMP:
     <<: *calpers
-    note: "single-trigger CIC, excise tax gross-ups, upward discretion, repriced options, peer median 초과 목표 보수 확인. Non-GAAP 항목은 없음"
+    note: "p.7 Compensation 1: 'Single-trigger, change-in-control equity benefits', 'Excise tax gross-ups', 'Upward discretion applied to incentive awards', 'Repriced stock options in last year', 'CEO target pay is set above peer group median'. Non-GAAP 항목 없음"
   NBIM-AUDITOR-ROUTINE: &nbim
     title: "NBIM Global voting guidelines (최종 수정 2024-03-06)"
     version: "2024-03-06"
     url: "https://www.nbim.no/en/responsible-investment/voting/global-voting-guidelines/"
     source_verified: true
-    note: "원문은 비감사 보수가 총보수의 50%를 2년 연속 초과할 때 반대. 현 엔진은 단년 비율만 비교"
+    note: "Shareholder protection > 5 Company reporting > 1 Auditor: 'exceed 50 percent of the total fees paid in two consecutive years'. 현 엔진은 단년 비율만 비교"
   NBIM-GVG-2024:
     <<: *nbim
-    note: "golden parachutes·severance 등 일회성 지급 우려 시 보수 안건 반대 확인. 겸직 기준은 5곳(CalPERS와 다름)"
+    note: "Effective boards > 3 Board accountability > 3 CEO remuneration: 'golden hellos, golden parachutes and severance payments'. 2 Board composition > 1 Time commitment: 'sits on more than five boards'(CalPERS 4곳과 다름)"
   SEC-14A-21:
     title: "17 CFR 240.14a-21 Shareholder approval of executive compensation"
     version: "eCFR 2026-11"
     url: "https://www.law.cornell.edu/cfr/text/17/240.14a-21"
     source_verified: true
-    note: "(a) Say-on-Pay, (c) 합병 시 golden parachute 별도 자문 투표 확인"
+    note: "(a) 'separate resolution subject to shareholder advisory vote to approve the compensation of'. (c)·Instruction 2: 'golden parachute compensation arrangements pursuant to Item 402(t)'"
   SEC-REGSK-402:
     title: "17 CFR 229.402 (Regulation S-K Item 402) Executive compensation"
     version: "eCFR 2026-11"
     url: "https://www.law.cornell.edu/cfr/text/17/229.402"
     source_verified: true
-    note: "402(b) Instruction 5 non-GAAP 목표 공시, 402(b)(2)(xiv) 벤치마킹·비교군, 402(c) 옵션 행사가 조정, 402(j) CIC 지급 확인"
+    note: "402(b) Instr.5: 'target levels that are non-GAAP financial measures'. 402(b)(2)(xiv): 'engaged in any benchmarking of total compensation'. 402(c) Instr.2 to (v)(vi): 'adjusted or amended the exercise price of options'. 402(j): 'Potential payments upon termination or change-in-control'"
