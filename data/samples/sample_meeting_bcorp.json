@@ -1,0 +1,111 @@
+{
+  "meeting_id": "MTG-2026-BCORP-002",
+  "cik": "0001888888",
+  "company_name": "BetaSemi Inc (B사)",
+  "ticker": "BSMI",
+  "meeting_date": "2026-05-21",
+  "filing_type": "DEF 14A",
+  "filing_url": "https://www.sec.gov/Archives/edgar/data/1888888/000188888826000012/def14a.htm",
+  "filing_hash": "sha256:demo-bcorp-2026-def14a-v1",
+  "collected_at": "2026-04-11T22:40:00Z",
+  "kic_holding_weight_bps": 13.2,
+  "is_proxy_contest": false,
+  "xbrl_reconciliation": {
+    "ceo_total_comp_sct_usd": 19200000,
+    "ceo_total_comp_xbrl_usd": 19200000,
+    "ceo_cap_xbrl_usd": 20100000,
+    "company_tsr_pct": 3.1,
+    "peer_median_tsr_pct": 16.5,
+    "status": "matched"
+  },
+  "documents": [
+    {
+      "doc_id": "B-COMP-TABLE-1",
+      "section": "Summary Compensation Table",
+      "page": 39,
+      "kind": "table",
+      "text": "FY2025 CEO Total Compensation increased from $12.8M to $19.2M (+50.0% YoY). Includes a $6.0M special bonus (see Footnote 3)."
+    },
+    {
+      "doc_id": "B-FN-COMP-3",
+      "section": "Summary Compensation Table — Footnote 3",
+      "page": 41,
+      "kind": "footnote",
+      "text": "Footnote 3: Represents a one-time discretionary special award of $6.0M granted with no performance vesting conditions."
+    },
+    {
+      "doc_id": "B-DIR-01",
+      "section": "Proposal 1: Election of Directors — Robert Park",
+      "page": 16,
+      "kind": "table",
+      "text": "Robert Park (Chair of Compensation Committee): Independent director since 2020. Attended 100% of Board meetings. Serves on 2 public company boards."
+    },
+    {
+      "doc_id": "B-AUD-01",
+      "section": "Proposal 3: Ratification of Independent Auditor",
+      "page": 58,
+      "kind": "table",
+      "text": "Ratification of PwC LLP for FY2026. Audit fees $6.0M, Non-audit fees $0.5M (non-audit fee ratio 7.7%)."
+    }
+  ],
+  "agendas": [
+    {
+      "agenda_id": "BG-01",
+      "proposal_number": "1A",
+      "title": "이사 선임 — Robert Park (보수위원회 위원장)",
+      "agenda_type": "director_election",
+      "management_rec": "for",
+      "mock_agency_rec": "for",
+      "extracted_facts": {
+        "director_name": "Robert Park",
+        "is_comp_committee_member": true,
+        "is_comp_committee_chair": true,
+        "attendance_pct": 100.0,
+        "outside_boards": 2,
+        "is_active_ceo": false
+      },
+      "prior_year_support_pct": 93.0,
+      "detected_red_flags": [],
+      "source_doc_ids": ["B-DIR-01"]
+    },
+    {
+      "agenda_id": "BG-02",
+      "proposal_number": "2",
+      "title": "임원 보수 승인 (Say-on-Pay)",
+      "agenda_type": "say_on_pay",
+      "management_rec": "for",
+      "mock_agency_rec": "for",
+      "extracted_facts": {
+        "ceo_pay_prev_usd": 12800000,
+        "ceo_pay_curr_usd": 19200000,
+        "ceo_pay_yoy_pct": 50.0,
+        "company_tsr_pct": 3.1,
+        "peer_median_tsr_pct": 16.5
+      },
+      "prior_year_support_pct": 76.2,
+      "detected_red_flags": ["RF-COMP-03"],
+      "source_doc_ids": ["B-COMP-TABLE-1"]
+    },
+    {
+      "agenda_id": "BG-03",
+      "proposal_number": "3",
+      "title": "외부감사인 선임 (PwC LLP)",
+      "agenda_type": "auditor_ratification",
+      "management_rec": "for",
+      "mock_agency_rec": "for",
+      "extracted_facts": {
+        "auditor_name": "PwC LLP",
+        "audit_fees_usd": 6000000,
+        "non_audit_fees_usd": 500000,
+        "non_audit_fee_ratio": 0.077
+      },
+      "prior_year_support_pct": 99.1,
+      "detected_red_flags": [],
+      "source_doc_ids": ["B-AUD-01"]
+    }
+  ],
+  "prior_kic_votes": [],
+  "ground_truth_npx_votes": {
+    "BG-02": "against"
+  }
+}

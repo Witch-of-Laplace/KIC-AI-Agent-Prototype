@@ -157,5 +157,8 @@
       "rationale": "2025년 N-PX: 세금 대납(Excise Tax Gross-up) 조항 존재 및 성과연동 비중 50% 미흡으로 반대",
       "rule_ids": ["L1-COMP-01", "RF-COMP-02"]
     }
-  ]
+  ],
+  "ground_truth_npx_votes": {
+    "AG-03": "for"
+  }
 }
