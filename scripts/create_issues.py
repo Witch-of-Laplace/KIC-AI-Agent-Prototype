@@ -78,14 +78,14 @@ while True:
 
 created = {}
 for it in ISSUES:
-    title = f"[{it['key']}] {it['t']}"
+    title = it["t"]
     if title in existing:
         created[it["key"]] = existing[title]
         continue
     deps = ", ".join(f"[{d}]" for d in it["d"]) or "없음"
     todo = "".join(f"- [ ] {t}\n" for t in it.get("todo", []))
     body = (
-        f"**담당:** {it['o']} · **주차:** {it['w']} · **선행(계획 번호):** {deps}\n\n"
+        f"**담당:** {it['o']} · **주차:** {it['w']} · **선행(계획 키):** {deps}\n\n"
         + (f"## 할 일\n{todo}\n" if todo else "")
         + f"## 완료 기준 (명령으로 확인)\n- [ ] {it['c']}\n\n"
         f"## 폴더\n{FOLDERS[it['o']]}\n\n"
