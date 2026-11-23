@@ -104,9 +104,7 @@ class LocalJsonMemoryStore:
         existing[precedent.precedent_id] = precedent
         self._write_precedents(list(existing.values()))
 
-    def transition_precedent_status(
-        self, precedent_id: str, new_status: PrecedentStatus
-    ) -> bool:
+    def transition_precedent_status(self, precedent_id: str, new_status: PrecedentStatus) -> bool:
         """선례 상태 전이 (candidate -> confirmed -> excluded)."""
         items = self._load_precedents()
         updated = False

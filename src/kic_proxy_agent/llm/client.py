@@ -164,10 +164,7 @@ class MockAgentLLMClient:
 
         # 공개 자료로 판단 불가한 내부 확인 필요 플래그 -> 담당자 질문 도구 발동 (기획서 p.5~6)
         question_for_human: str | None = None
-        if (
-            agenda.extracted_facts.get("requires_human_clarification")
-            and not human_question_answer
-        ):
+        if agenda.extracted_facts.get("requires_human_clarification") and not human_question_answer:
             question_for_human = str(
                 agenda.extracted_facts.get(
                     "clarification_question",
@@ -197,7 +194,10 @@ class MockAgentLLMClient:
             return InvestigationPlan(
                 agenda_id=agenda.agenda_id,
                 hypothesis=f"담당자 지시('{human_instruction}')에 따라 작년 반대 사유 해소 여부를 원문에서 검증한다.",
-                required_evidence=["전년 주주 관여 및 제도 개선 공시 원문", "작년 KIC N-PX 반대 사유 대조"],
+                required_evidence=[
+                    "전년 주주 관여 및 제도 개선 공시 원문",
+                    "작년 KIC N-PX 반대 사유 대조",
+                ],
                 planned_queries=queries,
                 mapped_rule_ids=mapped_rule_ids,
                 budget=budget,
@@ -211,7 +211,10 @@ class MockAgentLLMClient:
             return InvestigationPlan(
                 agenda_id=agenda.agenda_id,
                 hypothesis="1차 조사에서 누락된 각주/예외 사정 원문을 추가 탐색하여 판단을 보정한다.",
-                required_evidence=["Summary Compensation Table 각주 원문", "예외 보상 성과연동 조건"],
+                required_evidence=[
+                    "Summary Compensation Table 각주 원문",
+                    "예외 보상 성과연동 조건",
+                ],
                 planned_queries=missing_queries,
                 mapped_rule_ids=mapped_rule_ids,
                 budget=budget,
@@ -235,7 +238,10 @@ class MockAgentLLMClient:
 
         # 초기 계획 (안건 유형별)
         if agenda.agenda_type == AgendaType.SAY_ON_PAY:
-            queries = ["Summary Compensation Table CEO Total Compensation"]
+            # 1차 계획은 보수 표(source_doc_ids로 이미 로드됨)만 본다. 예외 보상 각주는
+            # Auditor가 누락을 잡아 재탐색하거나(데모 시나리오 2), 교훈 메모리가 쌓이면
+            # 다음 기업부터 1차 계획에 자동 반영된다(학습 루프).
+            queries: list[str] = []
             # 교훈 메모리가 축적되어 있으면 1차 계획부터 각주/예외 쿼리를 자동 반영 (학습 루프)
             for lesson in lessons:
                 if lesson.recommended_query and lesson.recommended_query not in queries:
@@ -520,9 +526,7 @@ class MockAgentLLMClient:
                 cited_precedent_ids=all_prec_ids,
             )
 
-        return [
-            base.model_copy(update={"sample_index": i + 1}) for i in range(num_samples)
-        ]
+        return [base.model_copy(update={"sample_index": i + 1}) for i in range(num_samples)]
 
     def audit_draft(
         self,

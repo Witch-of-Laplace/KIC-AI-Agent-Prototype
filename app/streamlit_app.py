@@ -90,7 +90,9 @@ def main() -> None:
         sample_choice = st.selectbox(
             "대상 주총 샘플",
             options=["acorp", "bcorp"],
-            format_func=lambda k: "A사 (AlphaTech Corp)" if k == "acorp" else "B사 (BetaSemi Inc — 후속 기업)",
+            format_func=lambda k: (
+                "A사 (AlphaTech Corp)" if k == "acorp" else "B사 (BetaSemi Inc — 후속 기업)"
+            ),
         )
         user_goal = st.text_input(
             "담당자 목표", value="이번 주 마감 주총의 반대 후보와 근거를 정리해줘"
@@ -161,8 +163,7 @@ def main() -> None:
                 st.markdown("**근거 인용 주장**:")
                 for claim in res.selected_draft.claims:
                     st.write(
-                        f"- {claim.statement} "
-                        f"`근거: {claim.evidence_ids}` `조항: {claim.rule_ids}`"
+                        f"- {claim.statement} `근거: {claim.evidence_ids}` `조항: {claim.rule_ids}`"
                     )
                 st.markdown("**확보된 원문 조각**:")
                 for ev in res.evidences:

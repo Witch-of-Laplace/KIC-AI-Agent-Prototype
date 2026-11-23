@@ -42,7 +42,11 @@ def build_agenda_graph(
         state: AgendaGraphState,
     ) -> Literal["pre_classify", "planner", "auditor"]:
         # Block 11 Synthesis 모순 시 Block 9 Auditor 재검증 직행 (기획서 p.5)
-        if state.get("is_synthesis_recheck") and state.get("selected_draft") and state.get("pre_tier"):
+        if (
+            state.get("is_synthesis_recheck")
+            and state.get("selected_draft")
+            and state.get("pre_tier")
+        ):
             return "auditor"
         # 추가 공시 · 담당자 지시 재계획 시 Block 5 생략하고 Block 6 Planner 직행 (기획서 p.5)
         if state.get("is_replan") and state.get("pre_tier"):
@@ -159,14 +163,10 @@ def build_agenda_graph(
 
         # 2. Tier 3가 아니고 탐색 예산이 있을 때만 추가 쿼리 실행 (비용 -45% 핵심)
         if not plan.budget.skip_investigation:
-            turns = 0
-            for query in plan.planned_queries:
-                if turns >= plan.budget.max_search_turns:
-                    break
+            for query in plan.planned_queries[: plan.budget.max_search_turns]:
                 hits = toolkit.search_sections_and_footnotes(query, prefer_footnotes=True, top_k=2)
                 for hit in hits:
                     existing_map.setdefault(hit.doc_id, hit)
-                turns += 1
 
         evidences = list(existing_map.values())
         memory.append_audit_log(
@@ -287,9 +287,7 @@ def build_agenda_graph(
                     agenda_type=agenda.agenda_type,
                     trigger="auditor_failure",
                     lesson_text=f"Auditor 탐지 교훈: {audit.notes}",
-                    recommended_query=(
-                        audit.missing_queries[0] if audit.missing_queries else None
-                    ),
+                    recommended_query=(audit.missing_queries[0] if audit.missing_queries else None),
                     confirmed_by_human=False,
                 )
             )

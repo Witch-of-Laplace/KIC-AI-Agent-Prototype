@@ -75,7 +75,9 @@ def build_meeting_graph(
                     update={"documents": list(meeting.documents) + new_docs}
                 )
             for aid in add_event.affected_agenda_ids:
-                add_notes[aid] = f"{add_event.filing_type} ({add_event.filing_date}): {add_event.summary}"
+                add_notes[aid] = (
+                    f"{add_event.filing_type} ({add_event.filing_date}): {add_event.summary}"
+                )
 
         qg = run_quality_gate(meeting)
         memory.append_audit_log(
@@ -357,9 +359,7 @@ def build_meeting_graph(
 
         raw_list = incoming if isinstance(incoming, list) else [incoming]
         for raw in raw_list:
-            decision = (
-                raw if isinstance(raw, HumanDecision) else HumanDecision.model_validate(raw)
-            )
+            decision = raw if isinstance(raw, HumanDecision) else HumanDecision.model_validate(raw)
             if decision.action == HumanAction.REQUEST_REINVESTIGATION:
                 reinvestigate_ids.append(decision.agenda_id)
                 new_instructions[decision.agenda_id] = (
