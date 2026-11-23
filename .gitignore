@@ -10,3 +10,4 @@ build/
 *.egg-info/
 data/runtime/
 outputs/
+data/cache/
