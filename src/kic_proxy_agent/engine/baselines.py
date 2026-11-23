@@ -126,13 +126,18 @@ def build_whole_proxy_prompt(meeting: MeetingBundle) -> str:
 
 def predict_b2(meetings: list[MeetingBundle], llm: WholeProxyLLM) -> list[BaselinePrediction]:
     """B2: 주총당 LLM 1회. 응답에 없거나 해석할 수 없는 안건은 None."""
+    from eval.benchmark import anonymize_meeting_for_eval
+
     preds: list[BaselinePrediction] = []
     for m in meetings:
-        raw = llm(build_whole_proxy_prompt(m))
+        # 평가와 같은 입력: 기업명·티커·연도를 가려 사전 학습 지식 누수를 막는다
+        raw = llm(build_whole_proxy_prompt(anonymize_meeting_for_eval(m)))
+        if not isinstance(raw, dict):
+            raw = {}
         for a in m.agendas:
             try:
                 vote: VoteChoice | None = VoteChoice(str(raw[a.agenda_id]).strip().lower())
-            except (KeyError, ValueError):
+            except (KeyError, ValueError, TypeError):
                 vote = None
             # 안건 판정 1건이 기댄 호출 수 (주총 단위 실제 호출은 주총당 1회)
             preds.append(
@@ -165,7 +170,12 @@ class MockWholeProxyLLM:
 def to_eval_cases(
     predictions: list[BaselinePrediction], labels: dict[str, VoteChoice]
 ) -> list[EvalCase]:
-    """라벨이 있고 예측이 None이 아닌 안건만 `EvalCase`로 바꾼다."""
+    """라벨이 있는 모든 안건을 `EvalCase`로 바꾼다.
+
+    예측이 None(답 없음·권고 없음)이어도 빼지 않는다. 빼면 기준선마다 분모가 달라지고,
+    실제 반대 안건에 답하지 못한 경우가 포착률을 오히려 올린다. `compute_metrics`는
+    None을 반대가 아닌 것으로 보므로 "포착 실패"로 집계된다.
+    """
     from eval.benchmark import EvalCase
 
     return [
@@ -173,14 +183,19 @@ def to_eval_cases(
             case_id=p.case_id,
             ground_truth_kic_vote=labels[p.case_id],
             predicted_tier=p.tier,
-            predicted_vote=p.vote,
+            predicted_vote=p.vote,  # type: ignore[arg-type]  # None = 답 없음 → 포착 실패
             supported_claims=0,
             total_claims=0,
             llm_calls=p.llm_calls,
         )
         for p in predictions
-        if p.case_id in labels and p.vote is not None
+        if p.case_id in labels
     ]
+
+
+def count_unanswered(predictions: list[BaselinePrediction], labels: dict[str, VoteChoice]) -> int:
+    """라벨이 있는데 예측이 None인 안건 수 (스크립트가 기준선별로 함께 보고)."""
+    return sum(1 for p in predictions if p.case_id in labels and p.vote is None)
 
 
 def predict_all(

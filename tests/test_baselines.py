@@ -48,7 +48,9 @@ def test_b0_unknown_management_rec_is_none(meetings):
     del raw["agendas"][0]["management_rec"]
     preds = predict_b0([MeetingBundle.model_validate(raw)])
     assert preds[0].vote is None
-    assert to_eval_cases(preds, {preds[0].case_id: VoteChoice.FOR}) == []
+    # 빼지 않고 포함한다 (답 없음 = 포착 실패로 집계)
+    cases = to_eval_cases(preds, {preds[0].case_id: VoteChoice.FOR})
+    assert len(cases) == 1 and cases[0].predicted_vote is None
 
 
 def test_b1_deterministic_and_no_llm(meetings):
@@ -106,3 +108,36 @@ def test_run_baselines_feeds_compute_metrics(meetings):
     assert results["B0"].against_recall_pct == 0.0
     assert results["B1"].against_recall_pct == 100.0
     assert "B2" not in run_baselines(meetings, labels)
+
+
+def test_unanswered_prediction_counts_as_miss_not_excluded() -> None:
+    """답 없음(None)을 빼지 않고 포착 실패로 센다 (기준선 간 분모 동일)."""
+    from eval.benchmark import compute_metrics
+    from kic_proxy_agent.engine.baselines import (
+        BaselinePrediction,
+        count_unanswered,
+        to_eval_cases,
+    )
+    from kic_proxy_agent.schemas import VoteChoice
+
+    preds = [BaselinePrediction("M:A1", "M", "A1", None, llm_calls=1)]
+    labels = {"M:A1": VoteChoice.AGAINST}
+    cases = to_eval_cases(preds, labels)
+    assert len(cases) == 1
+    assert compute_metrics("B2", cases).against_recall_pct == 0.0
+    assert count_unanswered(preds, labels) == 1
+
+
+def test_b2_prompt_is_anonymized_and_tolerates_bad_llm_output(meetings) -> None:
+    from kic_proxy_agent.engine.baselines import predict_b2
+
+    prompts: list[str] = []
+
+    def bad_llm(prompt: str):  # dict가 아닌 응답
+        prompts.append(prompt)
+
+    preds = predict_b2(meetings, bad_llm)
+    assert all(p.vote is None for p in preds)
+    for m, prompt in zip(meetings, prompts, strict=True):
+        assert m.company_name not in prompt
+        assert "[COMPANY_MASKED]" in prompt

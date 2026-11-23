@@ -16,6 +16,7 @@ sys.path.insert(0, str(ROOT))
 
 from kic_proxy_agent.engine.baselines import (
     MockWholeProxyLLM,
+    count_unanswered,
     labels_from_meetings,
     predict_all,
     run_baselines,
@@ -53,7 +54,8 @@ def main(argv: list[str]) -> int:
         print(
             f"  {name}: 사례 {m.total_cases} · 실제 반대 {m.actual_against_count} · "
             f"포착 {m.against_recall_pct}% · 사람 검토 {m.human_review_rate_pct}% · "
-            f"Tier1 {m.tier1_rate_pct}% · 평균 LLM 호출 {m.avg_llm_calls}"
+            f"Tier1 {m.tier1_rate_pct}% · 평균 LLM 호출 {m.avg_llm_calls} · "
+            f"답 없음 {count_unanswered(preds[name], labels)}건(포착 실패로 집계)"
         )
     print(f"  B2 LLM 호출: 주총 {len(meetings)}건에 {llm.calls}회 (Mock)")
     return 0
