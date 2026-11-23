@@ -66,9 +66,7 @@ class RuleEngine:
         self._red_flags = {
             rf["flag_id"]: rf for rf in self.config.get("compensation_red_flags", [])
         }
-        self._rules_by_id = {
-            r["rule_id"]: r for r in self.config.get("rules", [])
-        }
+        self._rules_by_id = {r["rule_id"]: r for r in self.config.get("rules", [])}
         self._source_by_rule_id: dict[str, str] = {}
         for r in self.config.get("rules", []):
             self._source_by_rule_id[r["rule_id"]] = r.get("source_id", "")
@@ -128,7 +126,7 @@ class RuleEngine:
             return False
         if rate >= 1.0:
             return True
-        digest = hashlib.sha256(f"{meeting_id}:{agenda_id}".encode("utf-8")).hexdigest()
+        digest = hashlib.sha256(f"{meeting_id}:{agenda_id}".encode()).hexdigest()
         bucket = int(digest[:8], 16) / 0xFFFFFFFF
         return bucket < rate
 
@@ -235,9 +233,7 @@ class RuleEngine:
             if boards is not None and boards > max_boards:
                 tier = escalate_tier(tier, Tier.TIER_2)
                 rule_ids.extend(["L1-DIR-02", "L3-DIR-02"])
-                reasons.append(
-                    f"상장사 겸직 {boards}곳 (기준 {max_boards}곳 초과) -> 최소 Tier 2"
-                )
+                reasons.append(f"상장사 겸직 {boards}곳 (기준 {max_boards}곳 초과) -> 최소 Tier 2")
 
             if facts.get("shareholder_rights_issue"):
                 tier = escalate_tier(tier, Tier.TIER_1)
@@ -346,7 +342,9 @@ class RuleEngine:
                     f"(관여플래그={selected.engagement_flag})"
                 )
                 new_tier = escalate_tier(final_tier, Tier.TIER_2)
-                reasons.append(f"대행사 권고와 초안 상이({agency_rec_diff}) -> 2차 검증 최소 Tier 2")
+                reasons.append(
+                    f"대행사 권고와 초안 상이({agency_rec_diff}) -> 2차 검증 최소 Tier 2"
+                )
                 final_tier = new_tier
             else:
                 agency_rec_diff = (
@@ -354,12 +352,13 @@ class RuleEngine:
                 )
 
         # 4. 선례 상충 (작년 KIC 반대였는데 올해 찬성 초안 등) -> Tier 1 상향
-        if selected and prior_precedents:
-            if any(p.vote != selected.recommended_vote for p in prior_precedents):
-                final_tier = escalate_tier(final_tier, Tier.TIER_1)
-                reasons.append(
-                    "작년 KIC 투표 선례와 초안 방향 상충 -> Tier 1 상향 (담당자 원문 확인)"
-                )
+        if (
+            selected
+            and prior_precedents
+            and any(p.vote != selected.recommended_vote for p in prior_precedents)
+        ):
+            final_tier = escalate_tier(final_tier, Tier.TIER_1)
+            reasons.append("작년 KIC 투표 선례와 초안 방향 상충 -> Tier 1 상향 (담당자 원문 확인)")
 
         # 5. Auditor 실패 / 규칙 충돌 / 확신도 낮음 / 되돌림 초과 -> 판단 보류 & Tier 1
         if not audit.passed and audit.failure_type in (

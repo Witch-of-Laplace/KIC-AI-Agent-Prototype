@@ -32,7 +32,6 @@ from kic_proxy_agent.llm.client import (
 )
 from kic_proxy_agent.schemas import (
     AdditionalFilingEvent,
-    AgendaItem,
     AgendaType,
     AuditFailureType,
     AuditResult,
@@ -40,7 +39,6 @@ from kic_proxy_agent.schemas import (
     DocumentChunk,
     HumanAction,
     HumanDecision,
-    PrecedentStatus,
     RepairAction,
     Tier,
     VoteChoice,
@@ -92,9 +90,7 @@ def test_exposure_and_13f_borderline_escalation() -> None:
 
 def test_quality_gate_forces_tier1_on_xbrl_mismatch() -> None:
     meeting = SampleSecProvider().fetch_meeting("acorp")
-    bad_xbrl = meeting.xbrl_reconciliation.model_copy(
-        update={"ceo_total_comp_xbrl_usd": 1000000.0}
-    )
+    bad_xbrl = meeting.xbrl_reconciliation.model_copy(update={"ceo_total_comp_xbrl_usd": 1000000.0})
     bad_meeting = meeting.model_copy(update={"xbrl_reconciliation": bad_xbrl})
     qg = run_quality_gate(bad_meeting)
     assert not qg.passed
@@ -142,9 +138,7 @@ def test_zero_uncited_claims_security_and_retry() -> None:
 def test_auditor_numeric_error_triggers_recalculate(tmp_path: Path) -> None:
     memory = LocalJsonMemoryStore(base_dir=tmp_path)
     engine = RuleEngine()
-    subgraph = build_agenda_graph(
-        rule_engine=engine, llm=MockAgentLLMClient(), memory=memory
-    )
+    subgraph = build_agenda_graph(rule_engine=engine, llm=MockAgentLLMClient(), memory=memory)
     meeting = SampleSecProvider().fetch_meeting("acorp")
     qg = run_quality_gate(meeting)
     sop = next(a for a in meeting.agendas if a.agenda_id == "AG-03")
@@ -171,9 +165,7 @@ def test_replan_cap_2_defers_judgment_and_escalates_tier1(tmp_path: Path) -> Non
             )
 
     memory = LocalJsonMemoryStore(base_dir=tmp_path)
-    subgraph = build_agenda_graph(
-        rule_engine=RuleEngine(), llm=AlwaysMissingLLM(), memory=memory
-    )
+    subgraph = build_agenda_graph(rule_engine=RuleEngine(), llm=AlwaysMissingLLM(), memory=memory)
     meeting = SampleSecProvider().fetch_meeting("acorp")
     qg = run_quality_gate(meeting)
     auditor_agenda = next(a for a in meeting.agendas if a.agenda_id == "AG-04")
@@ -400,6 +392,10 @@ def test_benchmark_metrics_and_leakage_prevention() -> None:
     assert "2025" not in masked.documents[0].text
 
     perturbed = perturb_compensation_yoy(meeting, delta_yoy_pct=20.0)
-    orig_yoy = next(a for a in meeting.agendas if a.agenda_id == "AG-03").extracted_facts["ceo_pay_yoy_pct"]
-    new_yoy = next(a for a in perturbed.agendas if a.agenda_id == "AG-03").extracted_facts["ceo_pay_yoy_pct"]
+    orig_yoy = next(a for a in meeting.agendas if a.agenda_id == "AG-03").extracted_facts[
+        "ceo_pay_yoy_pct"
+    ]
+    new_yoy = next(a for a in perturbed.agendas if a.agenda_id == "AG-03").extracted_facts[
+        "ceo_pay_yoy_pct"
+    ]
     assert new_yoy == pytest.approx(orig_yoy + 20.0)

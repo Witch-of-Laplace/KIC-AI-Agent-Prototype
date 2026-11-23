@@ -108,6 +108,7 @@ flowchart LR
 ```python
 class HoldingRecord(BaseModel):
     """KIC 13F-HR 보유 종목 레코드."""
+
     cusip: str
     issuer_name: str
     ticker: str | None = None
@@ -116,8 +117,10 @@ class HoldingRecord(BaseModel):
     weight_bps: float
     report_period: str
 
+
 class NpxVoteRecord(BaseModel):
     """KIC N-PX 실제 의결권 행사 기록 (2024~2026)."""
+
     issuer_name: str
     cusip: str | None = None
     cik: str | None = None
@@ -128,8 +131,10 @@ class NpxVoteRecord(BaseModel):
     kic_vote: VoteChoice
     filing_year: int
 
+
 class FilingMetadata(BaseModel):
     """SEC EDGAR 개별 공시 메타데이터 + 출처 해시."""
+
     cik: str
     accession_number: str
     form_type: str  # "DEF 14A" | "DEFA14A" | "8-K" | "13F-HR" | "N-PX"

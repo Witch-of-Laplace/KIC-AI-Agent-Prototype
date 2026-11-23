@@ -9,7 +9,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from enum import IntEnum, StrEnum
 from typing import Any
 
@@ -100,9 +100,7 @@ class Precedent(BaseModel):
     rationale: str
     rule_ids: list[str] = Field(default_factory=list)
     evidence_ids: list[str] = Field(default_factory=list)
-    created_at: str = Field(
-        default_factory=lambda: datetime.now(timezone.utc).isoformat()
-    )
+    created_at: str = Field(default_factory=lambda: datetime.now(UTC).isoformat())
 
 
 class AdditionalFilingEvent(BaseModel):
@@ -212,7 +210,7 @@ class VoteDraft(BaseModel):
     cited_precedent_ids: list[str] = Field(default_factory=list)
 
     @model_validator(mode="after")
-    def validate_engagement_flag(self) -> "VoteDraft":
+    def validate_engagement_flag(self) -> VoteDraft:
         # 기획서 p.4: 관여 플래그 = 찬성하되 다음 기업 관여 대상으로 표시
         if self.engagement_flag and self.recommended_vote != VoteChoice.FOR:
             self.engagement_flag = False
@@ -320,9 +318,7 @@ class HumanDecision(BaseModel):
     exclude_from_precedent: bool = False
     confirm_lessons: bool = False
     tier3_sample_error_found: bool = False
-    decided_at: str = Field(
-        default_factory=lambda: datetime.now(timezone.utc).isoformat()
-    )
+    decided_at: str = Field(default_factory=lambda: datetime.now(UTC).isoformat())
 
 
 class LessonMemory(BaseModel):
@@ -334,17 +330,13 @@ class LessonMemory(BaseModel):
     lesson_text: str
     recommended_query: str | None = None
     confirmed_by_human: bool = False
-    created_at: str = Field(
-        default_factory=lambda: datetime.now(timezone.utc).isoformat()
-    )
+    created_at: str = Field(default_factory=lambda: datetime.now(UTC).isoformat())
 
 
 class AuditLogEntry(BaseModel):
     """감사 로그 (모든 주요 노드 상태 전이 기록)."""
 
-    timestamp: str = Field(
-        default_factory=lambda: datetime.now(timezone.utc).isoformat()
-    )
+    timestamp: str = Field(default_factory=lambda: datetime.now(UTC).isoformat())
     meeting_id: str
     agenda_id: str | None = None
     block: str
@@ -384,6 +376,4 @@ class FinalDeliverable(BaseModel):
     candidate_precedent_ids: list[str] = Field(default_factory=list)
     excluded_precedent_ids: list[str] = Field(default_factory=list)
     confirmed_lesson_ids: list[str] = Field(default_factory=list)
-    generated_at: str = Field(
-        default_factory=lambda: datetime.now(timezone.utc).isoformat()
-    )
+    generated_at: str = Field(default_factory=lambda: datetime.now(UTC).isoformat())

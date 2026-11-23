@@ -81,7 +81,9 @@ def main() -> None:
     cfg_a = {"configurable": {"thread_id": "demo-acorp-2026"}}
 
     print("=" * 76)
-    print("[Step 1~3] A사 위임장 입력 -> 사전 Tier · 탐색 예산 -> Auditor 재탐색 -> Synthesis 재검증")
+    print(
+        "[Step 1~3] A사 위임장 입력 -> 사전 Tier · 탐색 예산 -> Auditor 재탐색 -> Synthesis 재검증"
+    )
     print("=" * 76)
     state_a = graph.invoke(
         {
@@ -128,7 +130,9 @@ def main() -> None:
     )
     ag03 = state_a["agenda_results"]["AG-03"]
     print(f"- AG-03 재조사 완료 | 확보근거: {[e.doc_id for e in ag03.evidences]}")
-    print(f"  갱신 초안: {ag03.selected_draft.recommended_vote.value.upper()} (관여={ag03.selected_draft.engagement_flag})")
+    print(
+        f"  갱신 초안: {ag03.selected_draft.recommended_vote.value.upper()} (관여={ag03.selected_draft.engagement_flag})"
+    )
     print(f"  대행사 2차 검증: {ag03.agency_rec_diff}")
     print(f"  요약: {ag03.selected_draft.summary}")
 
@@ -186,7 +190,9 @@ def main() -> None:
     )
 
     print("\n" + "=" * 76)
-    print("[Step 5B] 다음 기업(B사) 실행 -> A사 선례·교훈 자동 반영 + Synthesis 모순 재검증 + N-PX 비교")
+    print(
+        "[Step 5B] 다음 기업(B사) 실행 -> A사 선례·교훈 자동 반영 + Synthesis 모순 재검증 + N-PX 비교"
+    )
     print("=" * 76)
     cfg_b = {"configurable": {"thread_id": "demo-bcorp-2026"}}
     state_b = graph.invoke(

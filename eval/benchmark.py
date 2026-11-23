@@ -82,8 +82,7 @@ def compute_metrics(baseline_name: str, cases: list[EvalCase]) -> EvalMetrics:
     caught = [
         c
         for c in actual_against
-        if c.predicted_tier in (Tier.TIER_1, Tier.TIER_2)
-        or c.predicted_vote == VoteChoice.AGAINST
+        if c.predicted_tier in (Tier.TIER_1, Tier.TIER_2) or c.predicted_vote == VoteChoice.AGAINST
     ]
     human_reviewed = [c for c in cases if c.predicted_tier in (Tier.TIER_1, Tier.TIER_2)]
     tier1_only = [c for c in cases if c.predicted_tier == Tier.TIER_1]
@@ -120,7 +119,8 @@ def anonymize_meeting_for_eval(meeting: MeetingBundle) -> MeetingBundle:
     """누수 방지(기획서 p.9): 기업명·티커·연도를 마스킹하여 사전 학습 지식 누수를 차단한다."""
     masked_name = "[COMPANY_MASKED]"
     masked_ticker = "[TICKER]"
-    year_pat = re.compile(r"\b20(2[0-9])\b")
+    # "FY2025"처럼 글자에 붙은 연도도 가린다 (\b는 FY와 2 사이를 경계로 보지 않음)
+    year_pat = re.compile(r"(?<!\d)20(2[0-9])(?!\d)")
 
     def _mask(text: str) -> str:
         out = text.replace(meeting.company_name, masked_name).replace(meeting.ticker, masked_ticker)
