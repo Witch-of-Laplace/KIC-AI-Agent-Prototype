@@ -1,0 +1,71 @@
+name: Claude
+# 준비: (1) 박승호가 github.com/apps/claude 앱을 이 레포에 설치
+#       (2) 김영건이 `claude setup-token`으로 만든 토큰을
+#           `gh secret set CLAUDE_CODE_OAUTH_TOKEN`으로 직접 등록
+# 사용량은 토큰을 만든 김영건의 Claude 구독에서 나간다. 그래서 push마다 돌지 않게 했다.
+
+on:
+  pull_request:
+    types: [ready_for_review]      # draft PR을 "Ready for review"로 바꿀 때 한 번 리뷰
+  issue_comment:
+    types: [created]               # 이슈·PR 댓글에 @claude 를 쓰면 응답
+  pull_request_review_comment:
+    types: [created]
+
+concurrency:
+  group: claude-${{ github.event.pull_request.number || github.event.issue.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          prompt: |
+            REPO: ${{ github.repository }}
+            PR NUMBER: ${{ github.event.pull_request.number }}
+
+            이 PR을 AGENTS.md와 연결된 이슈의 완료 기준으로 한국어로 리뷰해 줘.
+            다음만 지적한다:
+            - 버그, 에러 처리 누락
+            - contracts/ 형식과 맞지 않는 데이터
+            - 원문·fixture에 없는 값을 지어낸 곳
+            - 완료 기준을 확인하는 테스트가 없는 곳
+            스타일·비밀값·폴더 위반은 CI가 보므로 지적하지 않는다. 문제가 없으면 "문제 없음" 한 줄만 쓴다.
+            결과는 `gh pr comment`와 inline comment로만 남겨라.
+          claude_args: |
+            --max-turns 8
+            --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh issue view:*)"
+
+  mention:
+    if: >-
+      (github.event_name == 'issue_comment' || github.event_name == 'pull_request_review_comment') &&
+      contains(github.event.comment.body, '@claude')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          claude_args: |
+            --max-turns 15

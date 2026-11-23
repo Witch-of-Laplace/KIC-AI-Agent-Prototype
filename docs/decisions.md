@@ -1,0 +1,9 @@
+# 설계 결정 기록
+
+에이전트는 작업 전에 이 파일을 읽는다. 결정 하나에 한 줄: 날짜 · 결정 · 이유.
+
+- 2026-11-23 · 박승호의 Walking Skeleton(13개 블록 Mock 관통)을 기준 코드로 쓴다 · 이미 끝까지 돌고 기획서와 맞아 새로 짜는 것보다 빠름
+- 2026-11-23 · 남은 일은 Protocol을 유지한 Stub → Real 교체로 진행한다 (SecIngestionProvider, AgentLLMClient, MemoryStore) · 두 사람이 서로 기다리지 않고 교체 가능
+- 2026-11-23 · 팀 규칙은 AGENTS.md 하나에만 둔다 · Claude Code와 agy가 같은 규칙을 읽게
+- 2026-11-23 · 본인 담당 파일 PR은 CI 통과 시 본인 머지, 상대는 사후 리뷰 · 2인·4주에서 승인 대기가 가장 큰 병목
+- 2026-11-23 · Claude 리뷰봇은 Ready for review·@claude 호출 때만 돈다 · 김영건 구독 사용량 절약
