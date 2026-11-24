@@ -226,36 +226,84 @@ class JsonExtractor(Protocol):
 
 _SYSTEM = (
     "You extract a Summary Compensation Table. Reply JSON only: "
-    '{"rows":[{"name":str,"year":int,"values":{"<column key>":[amount,row,col]}}]}. '
+    '{"rows":[{"name":[row,col],"year":[row,col],"values":{"<column key>":[amount,row,col]}}]}. '
     f"Column keys: {', '.join(k for k, _ in COLUMNS[2:])}. "
-    "row/col are the [r][c] indexes of the cell that shows the amount. Never invent values."
+    "row/col are the [r][c] indexes of the source cell (name, year, amount). Never invent values."
 )
+
+_Head = tuple[int, list[tuple[int, str | None]]]
+
+
+def _row_keys(table: ParsedTable, head: _Head, r: int) -> dict[int, tuple[int, str | None]]:
+    """행 r의 칸 번호 → (머리말 칸 번호, 열 KEY). _parse_table과 같은 위치 맞춤, 안 맞으면 빈 dict."""
+    hr, cols = head
+    if not hr < r < len(table.rows):
+        return {}
+    cells = [c for c, t in enumerate(table.rows[r]) if t and t != "$"]
+    if len(cells) == len(cols) - 1 and cols[0][1] == "name":
+        cols = cols[1:]  # 이름 칸이 빈 다음 연도 행
+    if len(cells) != len(cols):
+        return {}
+    return dict(zip(cells, cols, strict=True))
+
+
+def _cell(table: ParsedTable, rc: Any) -> tuple[int, int, str]:
+    r, c = int(rc[0]), int(rc[1])
+    if not (0 <= r < len(table.rows) and 0 <= c < len(table.rows[r])):
+        raise ValueError(f"원문에 없는 칸 [{r}][{c}]")
+    return r, c, table.rows[r][c]
 
 
 class MiniJsonFallback:
-    """mini LLM 폴백. 답의 값마다 [r][c] 원문 칸을 다시 읽어 같은 숫자일 때만 받는다."""
+    """mini LLM 폴백. 이름·연도·값마다 [r][c] 원문 칸과 그 칸의 머리말 열을 다시 확인해 받는다.
+
+    숫자가 원문 칸과 다르거나, 칸의 머리말 열 KEY가 답의 KEY와 다르면 None(파서 결과 유지).
+    머리행을 못 찾아 열 KEY를 확인할 수 없으면 결과를 low confidence로 둔다.
+    """
 
     def __init__(self, client: JsonExtractor) -> None:
         self.client = client
 
     def extract(self, table: ParsedTable) -> CompExtraction | None:
         grid = json.dumps(table.rows, ensure_ascii=False)
-        data = self.client.extract_json(_SYSTEM, f"table_doc_id={table.doc_id}\ncells={grid}")
+        try:
+            data = self.client.extract_json(_SYSTEM, f"table_doc_id={table.doc_id}\ncells={grid}")
+        except Exception:  # noqa: BLE001 — LLM·네트워크·JSON 오류 → 파서 결과(low) 유지
+            return None
         ex = CompExtraction(table_doc_id=table.doc_id, section=table.section, source="mini")
+        head = _header(table)
+        if head is None:
+            ex.issues.append(f"{table.doc_id}: 머리행 없음 — 열 KEY 확인 불가")
+
+        def key_of(r: int, c: int) -> tuple[int, str | None] | None:
+            return _row_keys(table, head, r).get(c) if head else None
+
+        def key_ok(r: int, c: int, key: str) -> bool:
+            return head is None or (key_of(r, c) or (-1, None))[1] == key
+
         try:
             for item in data["rows"]:
+                nr, nc, raw_name = _cell(table, item["name"])
+                yr, yc, raw_year = _cell(table, item["year"])
+                name = _MARKERS.sub("", raw_name).strip()
+                year = parse_number(raw_year)
+                if not name or year is None or year != int(year) or not 1990 <= year <= 2100:
+                    return None  # 원문 칸이 이름·연도가 아님
+                if not (key_ok(nr, nc, "name") and key_ok(yr, yc, "year")):
+                    return None
                 vals = {}
                 for key, (amount, r, c) in item["values"].items():
-                    if key not in _VALUE_KEYS or not (
-                        0 <= r < len(table.rows) and 0 <= c < len(table.rows[r])
-                    ):
-                        return None
-                    v = _value(table, r, c)
+                    r, c, _ = _cell(table, (r, c))
+                    if key not in _VALUE_KEYS or r != yr or not key_ok(r, c, key):
+                        return None  # 다른 행이거나, 숫자는 같아도 다른 열(라벨 틀림)
+                    hk = key_of(r, c)
+                    v = _value(table, r, c, (head[0], hk[0]) if head and hk else (-1, -1))
                     if v.amount is None or abs(v.amount - float(amount)) > _SUM_TOLERANCE:
                         return None  # 원문 칸에 없는 값
                     vals[key] = v
-                ex.rows.append(SctRow(name=str(item["name"]), year=int(item["year"]), values=vals))
-        except (KeyError, TypeError, ValueError):
+                fns = _fns(table, (nr, nc))
+                ex.rows.append(SctRow(name=name, year=int(year), values=vals, footnote_doc_ids=fns))
+        except (KeyError, TypeError, ValueError, IndexError):
             return None
         for row in ex.rows:
             _check(row, ex.issues)

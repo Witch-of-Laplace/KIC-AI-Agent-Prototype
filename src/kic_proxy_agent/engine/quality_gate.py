@@ -40,7 +40,8 @@ def reconcile_xbrl(parsed: ParsedDef14A, ex: CompExtraction) -> XBRLReconciliati
     cap = _fact_for_year(parsed, "ecd:PeoActuallyPaidCompAmt", year)
     sct = peo.amount if peo else None
     xbrl = total.value if total else None
-    if sct is None or xbrl is None:
+    if sct is None or xbrl is None or ex.confidence != "high":
+        # 추출 신뢰도가 낮으면 대조 결과를 믿지 않는다 → 게이트 1번 검사가 보수 안건을 Tier 1로
         status = "missing"
     else:
         status = "mismatch" if abs(sct - xbrl) > XBRL_TOLERANCE_USD else "matched"

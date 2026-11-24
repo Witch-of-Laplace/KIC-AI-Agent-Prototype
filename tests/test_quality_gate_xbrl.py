@@ -146,3 +146,31 @@ def test_edgar_provider_fills_xbrl_reconciliation(tmp_path: Path) -> None:
         10_800_000,
         10_700_000,
     )
+
+
+def test_edgar_provider_low_confidence_table_forces_tier1(tmp_path: Path) -> None:
+    """실데이터 경로(enrich_say_on_pay 없이): John 행이 밀려 low면 Jane Total이 XBRL과 같아도 Tier 1."""
+    from kic_proxy_agent.ingest.edgar_client import HttpResponse
+    from kic_proxy_agent.ingest.edgar_filings import archive_url
+    from kic_proxy_agent.tools.sec_ingest import EdgarSecProvider
+    from tests.edgar_fakes import FakeTransport, make_client
+    from tests.test_edgar_filings import CIK, _routes
+
+    routes = _routes(CIK, "TEST CORP")
+    body = HTML.replace("<td>&#8212;</td><td>500,000</td>", "<td>500,000</td>").encode()
+    routes[archive_url(CIK, "0000000003-26-000003", "def14a.htm")] = [HttpResponse(200, body)]
+    provider = EdgarSecProvider(make_client(tmp_path, FakeTransport(routes)))
+    bundle = provider.fetch_meeting(CIK)
+    assert provider.comp_extractions[bundle.meeting_id].confidence == "low"
+    x = bundle.xbrl_reconciliation
+    assert x.status == "missing" and x.ceo_total_comp_xbrl_usd == 10_800_000
+    sop = AgendaItem(
+        agenda_id="PROP-2",
+        proposal_number="2",
+        title="Say on Pay",
+        agenda_type=AgendaType.SAY_ON_PAY,
+        source_doc_ids=[bundle.documents[0].doc_id],
+    )
+    m = bundle.model_copy(update={"agendas": [sop]})
+    assert "PROP-2" in run_quality_gate(m).forced_tier1_agenda_ids
+    assert _pre_tier(m) == Tier.TIER_1

@@ -99,8 +99,55 @@ def _shifted(full_html: str):
     return parse_def14a(full_html.replace("<td>&#8212;</td><td>500,000</td>", "<td>500,000</td>"))
 
 
-def _cell(amount: float, row: int = 1, col: int = 11) -> dict:
-    return {"rows": [{"name": "Jane Roe", "year": 2025, "values": {"total": [amount, row, col]}}]}
+def _cell(
+    amount: float, row: int = 1, col: int = 11, key: str = "total", name=(1, 0), year=(1, 1)
+) -> dict:
+    item = {"name": list(name), "year": list(year), "values": {key: [amount, row, col]}}
+    return {"rows": [item]}
+
+
+class RaisingMini:
+    """extract_json이 JSON 파싱·API 오류를 던지는 가짜."""
+
+    def extract_json(self, system_prompt: str, user_prompt: str, **_: object) -> dict:
+        raise ValueError("Expecting value: line 1 column 1 (char 0)")
+
+
+def test_mini_exception_keeps_parser_low_result() -> None:
+    parsed = _shifted((FIXTURES / "def14a_sct_full.htm").read_text(encoding="utf-8"))
+    ex = extract_sct(parsed, fallback=MiniJsonFallback(RaisingMini()))
+    assert ex.confidence == "low" and ex.source == "parser"
+
+
+def test_mini_name_and_year_are_read_back_from_source_cells() -> None:
+    parsed = _shifted((FIXTURES / "def14a_sct_full.htm").read_text(encoding="utf-8"))
+    ex = extract_sct(parsed, fallback=MiniJsonFallback(FakeMini(_cell(10_800_000))))
+    assert ex.source == "mini"
+    assert (ex.rows[0].name, ex.rows[0].year) == ("Jane Roe, Chief Executive Officer", 2025)
+    # 다음 연도 행(이름 칸 빈 행)도 위 행의 이름 칸을 가리키면 받는다
+    nxt = _cell(9_000_000, row=2, name=(1, 0), year=(2, 1))
+    ex2 = extract_sct(parsed, fallback=MiniJsonFallback(FakeMini(nxt)))
+    assert ex2.source == "mini" and ex2.rows[0].year == 2024
+    bad = [
+        _cell(10_800_000, name=(1, 3)),  # 이름 칸이 아닌 숫자 칸
+        _cell(10_800_000, year=(1, 3)),  # 연도 칸이 아닌 금액 칸
+        _cell(10_800_000, year=(2, 1)),  # 값과 다른 행의 연도
+    ]
+    for payload in bad:
+        out = extract_sct(parsed, fallback=MiniJsonFallback(FakeMini(payload)))
+        assert out.source == "parser" and out.confidence == "low"
+
+
+def test_mini_value_key_must_match_header_column() -> None:
+    parsed = _shifted((FIXTURES / "def14a_sct_full.htm").read_text(encoding="utf-8"))
+    ok = _cell(6_000_000, col=5, key="stock_awards")
+    ex = extract_sct(parsed, fallback=MiniJsonFallback(FakeMini(ok)))
+    assert ex.source == "mini" and ex.rows[0].values["stock_awards"].footnote_doc_ids == [
+        "FN-SEC-SCT-TABLE-1-1"
+    ]
+    swapped = _cell(6_000_000, col=5, key="option_awards")  # 금액은 원문 그대로, 라벨만 틀림
+    out = extract_sct(parsed, fallback=MiniJsonFallback(FakeMini(swapped)))
+    assert out.source == "parser" and out.confidence == "low"
 
 
 def test_mini_fallback_called_only_when_low_and_values_verified() -> None:
