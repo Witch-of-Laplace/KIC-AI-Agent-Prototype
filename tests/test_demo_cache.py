@@ -69,6 +69,18 @@ def test_rejects_missing_meeting_and_broken_json(tmp_path):
         demo_cache.load_cache(broken)
 
 
+def test_rejects_state_without_agenda_results(tmp_path, acorp_state):
+    """Block 1~4에서 멈춘(또는 손상된) 캐시는 화면 KeyError 대신 DemoCacheError로 거부."""
+    path = demo_cache.save_cache(
+        tmp_path / "partial.json", acorp_state, source="mock-sample", meeting_ref="acorp"
+    )
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    del payload["state"]["agenda_results"]
+    path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    with pytest.raises(demo_cache.DemoCacheError, match="agenda_results"):
+        demo_cache.load_cache(path)
+
+
 def test_run_mock_sample_rejects_unknown_ref():
     with pytest.raises(ValueError):
         demo_cache.run_mock_sample("ZZZZ")

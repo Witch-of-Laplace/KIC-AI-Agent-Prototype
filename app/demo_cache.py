@@ -35,6 +35,8 @@ DEFAULT_CACHE_DIR = ROOT / "data" / "cache" / "demo"
 CACHE_DIR_ENV = "KIC_DEMO_CACHE_DIR"
 SAMPLE_REFS = ("acorp", "bcorp")
 DEFAULT_GOAL = "이번 주 마감 주총의 반대 후보와 근거를 정리해줘"
+# 캐시 화면이 안건 카드를 그리는 데 꼭 필요한 키 (Block 1~4에서 멈춘 상태는 거부)
+REQUIRED_STATE_KEYS = ("meeting", "agenda_results")
 
 # 키별 어댑터: typing.TypedDict 전체를 TypeAdapter에 넣으면 Python 3.11에서 실패한다
 _ADAPTERS = {k: TypeAdapter(t) for k, t in get_type_hints(MeetingGraphState).items()}
@@ -69,8 +71,10 @@ def payload_to_state(payload: dict[str, Any]) -> dict[str, Any]:
         raise DemoCacheError(
             f"지원하지 않는 캐시 버전: {payload.get('cache_version')!r} (기대 {CACHE_VERSION})"
         )
-    if not isinstance(payload.get("state"), dict) or "meeting" not in payload["state"]:
-        raise DemoCacheError("캐시에 그래프 상태(meeting 포함)가 없습니다")
+    raw = payload.get("state")
+    missing = [k for k in REQUIRED_STATE_KEYS if not isinstance(raw, dict) or k not in raw]
+    if missing:
+        raise DemoCacheError(f"캐시 그래프 상태에 필수 키가 없습니다: {', '.join(missing)}")
     try:
         return {
             k: _ADAPTERS[k].validate_python(v)

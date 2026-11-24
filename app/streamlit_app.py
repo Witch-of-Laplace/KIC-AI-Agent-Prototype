@@ -161,13 +161,17 @@ def _run_live_sidebar(graph):
         if st.session_state.state and st.button("현재 결과를 데모 캐시로 저장"):
             ref = st.session_state.get("meeting_ref", "run")
             name = f"{ref}-{st.session_state.state['meeting'].meeting_id}.json"
-            path = save_cache(
-                cache_dir() / name,
-                st.session_state.state,
-                source="ui-run",
-                meeting_ref=ref,
-            )
-            st.success(f"저장: {path}")
+            try:
+                path = save_cache(
+                    cache_dir() / name,
+                    st.session_state.state,
+                    source="ui-run",
+                    meeting_ref=ref,
+                )
+            except OSError as exc:  # 읽기 전용 배포 환경 등: 화면은 계속 그린다
+                st.error(f"데모 캐시 저장 실패: {exc}")
+            else:
+                st.success(f"저장: {path}")
     return st.session_state.state
 
 
