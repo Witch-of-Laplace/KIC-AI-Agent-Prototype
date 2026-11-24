@@ -172,12 +172,23 @@ class RuleEngine:
         bucket = int(digest[:8], 16) / 0xFFFFFFFF
         return bucket < rate
 
+    @staticmethod
+    def non_audit_fee_ratio(agenda: AgendaItem) -> float | None:
+        """추출된 비감사 보수 비율을 숫자로 돌려준다. 없거나 숫자가 아니면('45%'·'') None."""
+        ratio = agenda.extracted_facts.get("non_audit_fee_ratio")
+        if ratio is None or isinstance(ratio, bool):
+            return None
+        try:
+            return float(ratio)
+        except (TypeError, ValueError):
+            return None
+
     def non_audit_fee_exceeded(self, agenda: AgendaItem) -> bool:
-        """감사인 안건의 비감사 보수 비율이 L3-AUD-01 임계값을 넘는가. 값이 없으면(None) False."""
+        """감사인 안건의 비감사 보수 비율이 L3-AUD-01 임계값을 넘는가. 값이 없거나 숫자가 아니면 False."""
         if agenda.agenda_type != AgendaType.AUDITOR_RATIFICATION:
             return False
-        ratio = agenda.extracted_facts.get("non_audit_fee_ratio")
-        return ratio is not None and float(ratio) > self.thresholds.max_non_audit_fee_ratio
+        ratio = self.non_audit_fee_ratio(agenda)
+        return ratio is not None and ratio > self.thresholds.max_non_audit_fee_ratio
 
     def evaluate_pre_tier(
         self,
@@ -299,15 +310,15 @@ class RuleEngine:
 
         # 5. 외부감사인 선임 (비감사 보수 비율 <= 임계값이면 Tier 3 유지, 값이 없으면 판단 안 함)
         if agenda.agenda_type == AgendaType.AUDITOR_RATIFICATION:
+            ratio = self.non_audit_fee_ratio(agenda)
             if self.non_audit_fee_exceeded(agenda):
-                ratio = float(agenda.extracted_facts["non_audit_fee_ratio"])
                 limit = th.max_non_audit_fee_ratio
                 tier = escalate_tier(tier, Tier.TIER_2)
                 rule_ids.append("L3-AUD-01")
                 reasons.append(
                     f"비감사 보수 비율 {ratio * 100:.1f}% (> {limit * 100:g}%) -> Tier 2"
                 )
-            elif agenda.extracted_facts.get("non_audit_fee_ratio") is None:
+            elif ratio is None:  # 미추출이거나 숫자로 읽을 수 없는 값('45%'·'')
                 rule_ids.append("L3-AUD-01")
                 reasons.append(
                     "비감사 보수 비율 미추출 -> 임계값 판단 불가, Tier 3 유지 (원문 확인)"

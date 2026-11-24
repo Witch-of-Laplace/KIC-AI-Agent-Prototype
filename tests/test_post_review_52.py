@@ -174,3 +174,126 @@ def test_open_checkpointer_context_without_dsn(monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.delenv("DATABASE_URL", raising=False)
     with open_checkpointer() as saver:
         assert isinstance(saver, MemorySaver)
+
+
+def _install_fake_postgres(monkeypatch: pytest.MonkeyPatch, setup_error: Exception | None):
+    """psycopg·PostgresSaver를 가짜 모듈로 바꿔 네트워크 없이 make_checkpointer 경로를 탄다."""
+    import sys
+    import types
+
+    conn = _Conn()
+
+    class _Connection:
+        @staticmethod
+        def connect(dsn: str, **kw) -> _Conn:
+            return conn
+
+    class _PostgresSaver:
+        def __init__(self, c: _Conn) -> None:
+            self.conn = c
+
+        def setup(self) -> None:
+            if setup_error is not None:
+                raise setup_error
+
+    psycopg = types.ModuleType("psycopg")
+    psycopg.Connection = _Connection
+    rows = types.ModuleType("psycopg.rows")
+    rows.dict_row = object()
+    pg = types.ModuleType("langgraph.checkpoint.postgres")
+    pg.PostgresSaver = _PostgresSaver
+    monkeypatch.setitem(sys.modules, "psycopg", psycopg)
+    monkeypatch.setitem(sys.modules, "psycopg.rows", rows)
+    monkeypatch.setitem(sys.modules, "langgraph.checkpoint.postgres", pg)
+    return conn
+
+
+def test_make_checkpointer_closes_connection_when_setup_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from kic_proxy_agent.db import make_checkpointer
+
+    conn = _install_fake_postgres(monkeypatch, RuntimeError("setup 실패"))
+    with pytest.raises(RuntimeError, match="setup 실패"):
+        make_checkpointer(dsn="postgresql://fake/none")
+    assert conn.closed
+
+
+def test_open_checkpointer_postgres_closes_after_block(monkeypatch: pytest.MonkeyPatch) -> None:
+    conn = _install_fake_postgres(monkeypatch, None)
+    with open_checkpointer(dsn="postgresql://fake/none") as saver:
+        assert saver.conn is conn and not conn.closed
+    assert conn.closed
+
+
+# 2-1) 숫자가 아닌 비감사 보수 비율은 None과 같이 '미추출, 원문 확인' 경로
+@pytest.mark.parametrize("bad", ["45%", "", "n/a", True])
+def test_auditor_non_numeric_ratio_treated_as_unextracted(bad: object) -> None:
+    a = _agenda(
+        "AUD", "9", AgendaType.AUDITOR_RATIFICATION, extracted_facts={"non_audit_fee_ratio": bad}
+    )
+    eng = RuleEngine()
+    pre = eng.evaluate_pre_tier(MEETING, a, GATE_OK)
+    assert pre.pre_tier == Tier.TIER_3
+    assert "L3-AUD-01" in pre.triggered_rule_ids
+    assert any("미추출" in r for r in pre.reasons)
+    assert not eng.non_audit_fee_exceeded(a)
+
+
+def test_auditor_numeric_string_ratio_still_compared() -> None:
+    a = _agenda(
+        "AUD", "9", AgendaType.AUDITOR_RATIFICATION, extracted_facts={"non_audit_fee_ratio": "0.6"}
+    )
+    assert RuleEngine().evaluate_pre_tier(MEETING, a, GATE_OK).pre_tier == Tier.TIER_2
+
+
+# 6) deliverable이 생기면 재조사·승인 버튼을 잠근다
+def test_is_finished_depends_on_deliverable() -> None:
+    from kic_proxy_agent.engine.approval import is_finished
+
+    assert not is_finished({})
+    assert not is_finished({"deliverable": None})
+    assert is_finished({"deliverable": object()})
+
+
+def test_streamlit_buttons_disabled_after_deliverable(tmp_path: Path) -> None:
+    testing = pytest.importorskip("streamlit.testing.v1")
+    from langgraph.types import Command
+
+    from kic_proxy_agent.engine.approval import is_finished
+    from kic_proxy_agent.graph.meeting_graph import build_meeting_graph
+    from kic_proxy_agent.llm.client import MockAgentLLMClient
+    from kic_proxy_agent.schemas import HumanAction, HumanDecision
+    from kic_proxy_agent.tools.memory import LocalJsonMemoryStore
+
+    graph = build_meeting_graph(
+        sec_provider=SampleSecProvider(),
+        rule_engine=RuleEngine(),
+        llm=MockAgentLLMClient(),
+        memory=LocalJsonMemoryStore(base_dir=tmp_path),
+    )
+    cfg = {"configurable": {"thread_id": "test-ui-finished"}}
+    state = graph.invoke({"meeting_ref": "acorp", "user_goal": "테스트"}, config=cfg)
+    decisions = [
+        HumanDecision(
+            agenda_id=aid,
+            reviewer="담당자",
+            action=HumanAction.OVERRIDE,
+            final_vote=VoteChoice.FOR,
+            rationale="원문 확인 후 승인",
+        ).model_dump()
+        for aid in state["agenda_results"]
+    ]
+    state = graph.invoke(Command(resume=decisions), config=cfg)
+    assert is_finished(state)
+
+    root = Path(__file__).resolve().parents[1]
+    at = testing.AppTest.from_file(str(root / "app" / "streamlit_app.py"), default_timeout=30)
+    for k, v in {"graph": graph, "thread_cfg": cfg, "session_seq": 1, "state": state}.items():
+        at.session_state[k] = v
+    at.run()
+    assert not at.exception
+    aid = "AG-01"
+    at.text_area(f"rat_{aid}").input("원문 확인 후 승인").run()
+    assert at.button(f"approve_{aid}").disabled
+    assert at.button(f"reinv_{aid}").disabled

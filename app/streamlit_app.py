@@ -27,6 +27,7 @@ from kic_proxy_agent.engine.approval import (
     ApprovalError,
     evidence_locations,
     format_location_md,
+    is_finished,
     render_vote_instruction_csv,
     validate_approval,
 )
@@ -135,7 +136,7 @@ def main() -> None:
             st.warning(f"**[Block 11 Synthesis {issue.issue_id}]** {issue.description}")
 
     # 그래프가 END에 도달해 결재 요약이 나오면 종료된 thread로 resume하지 않도록 버튼을 잠근다
-    finished = bool(state.get("deliverable"))
+    finished = is_finished(state)
     if finished:
         st.info("이 주총은 승인이 끝났습니다. 다시 검토하려면 사이드바에서 분석을 새로 시작하세요.")
 
