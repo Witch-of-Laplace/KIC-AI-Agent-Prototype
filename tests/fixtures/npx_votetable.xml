@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- 합성 fixture — 실제 기업 수치 아님. 2024년 이후 N-PX proxyVoteTable 구조만 본뜸. -->
+<proxyVoteTable xmlns="http://www.sec.gov/edgar/document/npxproxy/informationtable">
+  <proxyTable>
+    <issuerName>ALPHA SYNTH CORP</issuerName>
+    <cusip>00000AA11</cusip>
+    <meetingDate>05/14/2025</meetingDate>
+    <voteDescription>Advisory vote to approve named executive officer compensation</voteDescription>
+    <voteCategories><voteCategory><categoryType>SECTION 14A SAY-ON-PAY VOTES</categoryType></voteCategory></voteCategories>
+    <voteSource>ISSUER</voteSource>
+    <sharesVoted>1000</sharesVoted>
+    <sharesOnLoan>0</sharesOnLoan>
+    <vote><voteRecord><howVoted>AGAINST</howVoted><sharesVoted>1000</sharesVoted><managementRecommendation>FOR</managementRecommendation></voteRecord></vote>
+  </proxyTable>
+  <proxyTable>
+    <issuerName>ALPHA SYNTH CORP</issuerName>
+    <cusip>00000AA11</cusip>
+    <meetingDate>05/14/2025</meetingDate>
+    <voteDescription>Election of Director: Jane Roe</voteDescription>
+    <voteCategories><voteCategory><categoryType>DIRECTOR ELECTIONS</categoryType></voteCategory></voteCategories>
+    <voteSource>ISSUER</voteSource>
+    <sharesVoted>1000</sharesVoted>
+    <vote><voteRecord><howVoted>WITHHOLD</howVoted><sharesVoted>1000</sharesVoted><managementRecommendation>FOR</managementRecommendation></voteRecord></vote>
+  </proxyTable>
+  <proxyTable>
+    <issuerName>ALPHA SYNTH CORP</issuerName>
+    <cusip>00000AA11</cusip>
+    <meetingDate>05/14/2025</meetingDate>
+    <voteDescription>Shareholder proposal regarding political spending report</voteDescription>
+    <voteCategories><voteCategory><categoryType>CORPORATE GOVERNANCE</categoryType></voteCategory></voteCategories>
+    <voteSource>SECURITY HOLDER</voteSource>
+    <sharesVoted>1000</sharesVoted>
+    <vote><voteRecord><howVoted>FOR</howVoted><sharesVoted>1000</sharesVoted><managementRecommendation>AGAINST</managementRecommendation></voteRecord></vote>
+  </proxyTable>
+  <proxyTable>
+    <issuerName>ALPHA SYNTH CORP</issuerName>
+    <cusip>00000AA11</cusip>
+    <meetingDate>05/14/2025</meetingDate>
+    <voteDescription>Advisory vote on frequency of say-on-pay votes</voteDescription>
+    <voteCategories><voteCategory><categoryType>SECTION 14A SAY-ON-PAY VOTES</categoryType></voteCategory></voteCategories>
+    <voteSource>ISSUER</voteSource>
+    <sharesVoted>1000</sharesVoted>
+    <vote><voteRecord><howVoted>1 YEAR</howVoted><sharesVoted>1000</sharesVoted><managementRecommendation>1 YEAR</managementRecommendation></voteRecord></vote>
+  </proxyTable>
+  <proxyTable>
+    <issuerName>GAMMA SYNTH PLC</issuerName>
+    <isin>XS0000000001</isin>
+    <meetingDate>06/02/2025</meetingDate>
+    <voteDescription>Ratify appointment of independent auditors</voteDescription>
+    <voteCategories><voteCategory><categoryType>AUDIT-RELATED</categoryType></voteCategory></voteCategories>
+    <voteSource>ISSUER</voteSource>
+    <sharesVoted>500</sharesVoted>
+    <vote>
+      <voteRecord><howVoted>FOR</howVoted><sharesVoted>300</sharesVoted><managementRecommendation>FOR</managementRecommendation></voteRecord>
+      <voteRecord><howVoted>AGAINST</howVoted><sharesVoted>200</sharesVoted><managementRecommendation>FOR</managementRecommendation></voteRecord>
+    </vote>
+  </proxyTable>
+  <proxyTable>
+    <issuerName>BETA SYNTH INC</issuerName>
+    <cusip>00000BB22</cusip>
+    <meetingDate>04/30/2025</meetingDate>
+    <voteDescription>Advisory vote to approve executive compensation</voteDescription>
+    <voteCategories>
+      <voteCategory><categoryType>COMPENSATION</categoryType></voteCategory>
+      <voteCategory><categoryType>SECTION 14A SAY-ON-PAY VOTES</categoryType></voteCategory>
+    </voteCategories>
+    <voteSource>ISSUER</voteSource>
+    <sharesVoted>800</sharesVoted>
+    <vote><voteRecord><howVoted>FOR</howVoted><sharesVoted>800</sharesVoted><managementRecommendation>FOR</managementRecommendation></voteRecord></vote>
+  </proxyTable>
+</proxyVoteTable>

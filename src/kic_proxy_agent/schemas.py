@@ -461,6 +461,8 @@ class HoldingRecord(BaseModel):
     value_usd_thousands: float = Field(ge=0)
     weight_bps: float = Field(ge=0, le=10_000)  # 포트폴리오 내 비중 (1bp = 0.01%)
     report_period: str  # 13F 기준일 YYYY-MM-DD (공시는 45일 시차)
+    source_accession_number: str | None = None  # 출처 공시 (원문 위치와 함께)
+    source_section: str | None = None  # 원문 안 위치 (예: "infoTable[3]")
 
     @model_validator(mode="after")
     def _validate(self) -> HoldingRecord:
@@ -483,6 +485,8 @@ class NpxVoteRecord(BaseModel):
     management_rec: VoteChoice | None = None
     kic_vote: VoteChoice
     filing_year: int = Field(ge=2000, le=2100)
+    source_accession_number: str | None = None  # 출처 공시 (원문 위치와 함께)
+    source_section: str | None = None  # 원문 안 위치 (예: "infoTable[3]")
 
     @model_validator(mode="after")
     def _validate(self) -> NpxVoteRecord:
@@ -511,6 +515,7 @@ class MeetingVoteResult(BaseModel):
     abstentions: int = Field(default=0, ge=0)
     broker_non_votes: int = Field(default=0, ge=0)
     source_accession_number: str | None = None
+    source_section: str | None = None  # 원문 안 위치 (예: "Item 5.07 table[1]")
 
     @model_validator(mode="after")
     def _validate(self) -> MeetingVoteResult:

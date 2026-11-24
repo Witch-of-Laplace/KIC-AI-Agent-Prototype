@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- 합성 fixture — 실제 기업 수치 아님. 13F-HR informationTable 구조만 본뜸 (value는 2023년 이후 규칙대로 달러 단위). -->
+<informationTable xmlns="http://www.sec.gov/edgar/document/thirteenf/informationtable">
+  <infoTable>
+    <nameOfIssuer>ALPHA SYNTH CORP</nameOfIssuer>
+    <titleOfClass>COM</titleOfClass>
+    <cusip>00000aa11</cusip>
+    <value>6000000</value>
+    <shrsOrPrnAmt><sshPrnamt>1000</sshPrnamt><sshPrnamtType>SH</sshPrnamtType></shrsOrPrnAmt>
+    <investmentDiscretion>SOLE</investmentDiscretion>
+    <votingAuthority><Sole>1000</Sole><Shared>0</Shared><None>0</None></votingAuthority>
+  </infoTable>
+  <infoTable>
+    <nameOfIssuer>ALPHA SYNTH CORP</nameOfIssuer>
+    <titleOfClass>COM</titleOfClass>
+    <cusip>00000AA11</cusip>
+    <value>1500000</value>
+    <shrsOrPrnAmt><sshPrnamt>250</sshPrnamt><sshPrnamtType>SH</sshPrnamtType></shrsOrPrnAmt>
+    <investmentDiscretion>DFND</investmentDiscretion>
+    <otherManager>1</otherManager>
+    <votingAuthority><Sole>0</Sole><Shared>250</Shared><None>0</None></votingAuthority>
+  </infoTable>
+  <infoTable>
+    <nameOfIssuer>BETA SYNTH INC</nameOfIssuer>
+    <titleOfClass>CL A</titleOfClass>
+    <cusip>00000BB22</cusip>
+    <value>2000000</value>
+    <shrsOrPrnAmt><sshPrnamt>400</sshPrnamt><sshPrnamtType>SH</sshPrnamtType></shrsOrPrnAmt>
+    <investmentDiscretion>SOLE</investmentDiscretion>
+    <votingAuthority><Sole>400</Sole><Shared>0</Shared><None>0</None></votingAuthority>
+  </infoTable>
+  <infoTable>
+    <nameOfIssuer>BETA SYNTH INC</nameOfIssuer>
+    <titleOfClass>CALL</titleOfClass>
+    <cusip>00000BB22</cusip>
+    <value>500000</value>
+    <shrsOrPrnAmt><sshPrnamt>100</sshPrnamt><sshPrnamtType>SH</sshPrnamtType></shrsOrPrnAmt>
+    <putCall>Call</putCall>
+    <investmentDiscretion>SOLE</investmentDiscretion>
+    <votingAuthority><Sole>0</Sole><Shared>0</Shared><None>0</None></votingAuthority>
+  </infoTable>
+</informationTable>
