@@ -9,3 +9,5 @@
 - 2026-11-23 · Claude 리뷰봇은 Ready for review·@claude 호출 때만 돈다 · 김영건 구독 사용량 절약
 - 2026-11-23 · CIK는 10자리(앞자리 0) 문자열로 정규화해 저장한다 (`normalize_cik`) · EDGAR URL·N-PX·13F 매칭 키를 통일
 - 2026-11-23 · 주총 찬성률은 기본 찬성/(찬성+반대), 기권 포함 여부는 `support_pct(include_abstentions=)`로 호출부가 정한다 · L1 "지지율 70%" 규칙의 분모 정의를 출처에서 확인 전까지 열어 둠 (#16에서 확정)
+- 2026-11-24 · 13F weight_bps 분모는 informationTable 전체 행 합계(put/call 포함), put/call 행은 의결권이 없어 HoldingRecord에서 제외하고 위치만 보고, 2023-01-03 이후 접수분 value는 달러→천 달러로 환산 · 보고서 합계 대비 비중 + 13F 단위 개정 반영 (#6)
+- 2026-11-24 · N-PX `WITHHOLD`는 AGAINST로, 빈도 투표(1 YEAR 등)·분할 투표는 레코드를 만들지 않고 skipped로 보고 · VoteChoice 3종에 없는 값을 지어내지 않음 (#6)

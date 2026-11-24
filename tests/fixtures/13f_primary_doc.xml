@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- 합성 fixture — 실제 기업 수치 아님. 13F-HR primary_doc.xml 구조만 본뜸. -->
+<edgarSubmission xmlns="http://www.sec.gov/edgar/thirteenffiler">
+  <headerData>
+    <submissionType>13F-HR</submissionType>
+    <filerInfo>
+      <periodOfReport>06-30-2025</periodOfReport>
+    </filerInfo>
+  </headerData>
+  <formData>
+    <summaryPage>
+      <tableEntryTotal>4</tableEntryTotal>
+      <tableValueTotal>10000000</tableValueTotal>
+    </summaryPage>
+  </formData>
+</edgarSubmission>
