@@ -256,7 +256,9 @@ def _render_state(graph, cfg, state, readonly: bool) -> None:
                 follow_up = st.text_input(
                     "추가 조사 지시 (해당 안건만 Block 6 재계획)", key=f"instr_{aid}"
                 )
-                if st.button("해당 안건만 재조사", key=f"reinv_{aid}", disabled=readonly or finished):
+                if st.button(
+                    "해당 안건만 재조사", key=f"reinv_{aid}", disabled=readonly or finished
+                ):
                     st.session_state.state = graph.invoke(
                         Command(
                             resume=[
