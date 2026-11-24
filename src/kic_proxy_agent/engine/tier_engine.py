@@ -285,12 +285,17 @@ class RuleEngine:
             is_ceo = bool(facts.get("is_active_ceo", False))
 
             min_att = th.min_attendance_pct
-            if attendance is not None and attendance < min_att:
+            # 수치 없이 "fewer than 75%"만 있는 원문은 attendance_below_75 플래그로 들어온다 (#14)
+            below_flag = attendance is None and facts.get("attendance_below_75") is True
+            if (attendance is not None and attendance < min_att) or below_flag:
                 tier = escalate_tier(tier, Tier.TIER_2)
                 rule_ids.extend(["L1-DIR-03", "L3-DIR-01"])
-                reasons.append(
-                    f"이사회 참석률 {attendance:.1f}% (< {min_att:g}%) -> 최소 Tier 2 (예외 각주 확인 필요)"
+                shown = (
+                    f"{min_att:g}% 미만(수치 미기재)"
+                    if below_flag
+                    else f"{attendance:.1f}% (< {min_att:g}%)"
                 )
+                reasons.append(f"이사회 참석률 {shown} -> 최소 Tier 2 (예외 각주 확인 필요)")
 
             max_boards = th.max_boards_active_ceo if is_ceo else th.max_boards_non_ceo
             if boards is not None and boards > max_boards:
