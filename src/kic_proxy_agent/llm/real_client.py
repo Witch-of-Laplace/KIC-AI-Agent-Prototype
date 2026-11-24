@@ -48,6 +48,7 @@ def _enforce_plan_budget(
     agenda: s.AgendaItem,
     budget: s.SearchBudget,
     mapped_rules: list[dict[str, Any]],
+    pre_tier: s.PreTierResult | None = None,
 ) -> s.InvestigationPlan:
     """Block 6 예산 강제: LLM이 Tier별 탐색 턴·샘플 수·생략 플래그를 초과하지 못하게 차단 (#20)."""
     if budget.skip_investigation:
@@ -56,7 +57,8 @@ def _enforce_plan_budget(
         deduped = list(dict.fromkeys(q.strip() for q in plan.planned_queries if q.strip()))
         queries = deduped[: max(0, budget.max_search_turns)]
     default_rules = [str(r["rule_id"]) for r in mapped_rules if r.get("rule_id")]
-    rule_ids = plan.mapped_rule_ids or default_rules
+    triggered = list(pre_tier.triggered_rule_ids) if pre_tier is not None else []
+    rule_ids = list(dict.fromkeys((plan.mapped_rule_ids or default_rules) + triggered))
     return plan.model_copy(
         update={
             "agenda_id": agenda.agenda_id,
@@ -159,12 +161,14 @@ def _enforce_synthesis_consistency(
         and r.agenda.extracted_facts.get("is_comp_committee_chair")
     ]
     for sop in sops:
-        if sop.selected_draft.recommended_vote != s.VoteChoice.AGAINST:
-            continue
+        sop_vote = sop.selected_draft.recommended_vote
+        sop_flagged = sop.selected_draft.engagement_flag
         for chair in chairs:
+            if chair.agenda.agenda_id in recheck:
+                continue
             if (
-                chair.selected_draft.recommended_vote == s.VoteChoice.FOR
-                and chair.agenda.agenda_id not in recheck
+                sop_vote == s.VoteChoice.AGAINST
+                and chair.selected_draft.recommended_vote == s.VoteChoice.FOR
             ):
                 recheck.append(chair.agenda.agenda_id)
                 issues.append(
@@ -176,6 +180,19 @@ def _enforce_synthesis_consistency(
                             f"보수위원장({chair.agenda.agenda_id}) 찬성(FOR) 모순 -> Block 9 재검증"
                         ),
                         suggested_action="보수위원장 안건 Block 9 재검증 및 Tier 상향",
+                    )
+                )
+            elif sop_flagged and chair.final_tier >= 2:
+                recheck.append(chair.agenda.agenda_id)
+                issues.append(
+                    s.SynthesisIssue(
+                        issue_id="SYN-COMP-CHAIR-02",
+                        related_agenda_ids=[sop.agenda.agenda_id, chair.agenda.agenda_id],
+                        description=(
+                            f"보수 안건({sop.agenda.agenda_id}) 관여 플래그 부여 -> "
+                            f"보수위원장({chair.agenda.agenda_id}) 연계 점검(Block 9 재검증)"
+                        ),
+                        suggested_action="보수위원장 안건 Block 9 재검증 및 최소 Tier 2 노출",
                     )
                 )
     dedup_recheck = sorted(set(recheck))
@@ -382,6 +399,35 @@ class RealAgentLLMClient:
         bgt: s.SearchBudget = args[3] if len(args) > 3 else kwargs["budget"]
         precs: list[s.Precedent] = args[4] if len(args) > 4 else kwargs["precedents"]
         lessons: list[s.LessonMemory] = args[5] if len(args) > 5 else kwargs["lessons"]
+        replan_reason = args[6] if len(args) > 6 else kwargs.get("replan_reason")
+        human_instruction = args[7] if len(args) > 7 else kwargs.get("human_instruction")
+        human_question_answer = args[8] if len(args) > 8 else kwargs.get("human_question_answer")
+        missing_queries = args[9] if len(args) > 9 else kwargs.get("missing_queries")
+        additional_filing_note = (
+            args[10] if len(args) > 10 else kwargs.get("additional_filing_note")
+        )
+        # 기획서 p.5·p.9 비용 절감(-45%): 일상 Tier 3(탐색 생략)는 불필요한 Planner LLM 호출을 생략
+        if (
+            bgt.skip_investigation
+            and not replan_reason
+            and not human_instruction
+            and not additional_filing_note
+            and not ag.extracted_facts.get("requires_human_clarification")
+        ):
+            return _enforce_plan_budget(
+                s.InvestigationPlan(
+                    agenda_id=ag.agenda_id,
+                    hypothesis="사전 Tier 3(기존 정책 충족) 안건으로 탐색 및 Planner LLM 호출 생략",
+                    required_evidence=["기본 추출 표 1건"],
+                    planned_queries=[],
+                    mapped_rule_ids=[],
+                    budget=bgt,
+                ),
+                ag,
+                bgt,
+                rules,
+                pre,
+            )
         data = {
             "agenda": ag.model_dump(mode="json"),
             "pre_tier": pre.model_dump(mode="json"),
@@ -389,15 +435,11 @@ class RealAgentLLMClient:
             "budget": bgt.model_dump(mode="json"),
             "precedents": [p.model_dump(mode="json") for p in precs],
             "lessons": [ls.model_dump(mode="json") for ls in lessons],
-            "replan_reason": args[6] if len(args) > 6 else kwargs.get("replan_reason"),
-            "human_instruction": args[7] if len(args) > 7 else kwargs.get("human_instruction"),
-            "human_question_answer": (
-                args[8] if len(args) > 8 else kwargs.get("human_question_answer")
-            ),
-            "missing_queries": args[9] if len(args) > 9 else kwargs.get("missing_queries"),
-            "additional_filing_note": (
-                args[10] if len(args) > 10 else kwargs.get("additional_filing_note")
-            ),
+            "replan_reason": replan_reason,
+            "human_instruction": human_instruction,
+            "human_question_answer": human_question_answer,
+            "missing_queries": missing_queries,
+            "additional_filing_note": additional_filing_note,
         }
         plan = self._model_call(
             ModelRole.CLAUDE,
@@ -406,7 +448,7 @@ class RealAgentLLMClient:
             data,
             system_prompt=pr.PLANNER_SYSTEM_PROMPT,
         )
-        return _enforce_plan_budget(plan, ag, bgt, rules)
+        return _enforce_plan_budget(plan, ag, bgt, rules, pre)
 
     def draft_votes(self, *args: Any, **kwargs: Any) -> list[s.VoteDraft]:
         ag: s.AgendaItem = args[0] if args else kwargs["agenda"]
@@ -425,8 +467,11 @@ class RealAgentLLMClient:
         n = max(1, plan.budget.draft_samples)
         valid_docs = sorted({e.doc_id for e in evs} | set(ag.source_doc_ids))
         valid_rules = sorted(
-            {str(r["rule_id"]) for r in rules if r.get("rule_id")} | set(ag.detected_red_flags)
+            {str(r["rule_id"]) for r in rules if r.get("rule_id")}
+            | set(ag.detected_red_flags)
+            | set(plan.mapped_rule_ids)
         )
+        audit_feedback = args[9] if len(args) > 9 else kwargs.get("audit_feedback")
         base = {
             "agenda": ag.model_dump(mode="json"),
             "plan": plan.model_dump(mode="json"),
@@ -443,6 +488,7 @@ class RealAgentLLMClient:
             "recalculated_metrics": (
                 args[8] if len(args) > 8 else kwargs.get("recalculated_metrics")
             ),
+            "audit_feedback": audit_feedback,
         }
         doc_set, rule_set = set(valid_docs), set(valid_rules)
         drafts: list[s.VoteDraft] = []
