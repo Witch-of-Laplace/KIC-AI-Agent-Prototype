@@ -36,13 +36,14 @@ _KINDS = [
             _T.AUDITOR_RATIFICATION,
             "auditor_ratification",
         ),
-        (r"elect\w*\b.*\bdirectors?\b", _T.DIRECTOR_ELECTION, "director_election"),
-        (r"(?:stock|equity|incentive|omnibus|share)\b.*\bplan\b", _T.OTHER, "equity_plan"),
+        # 정관·내규 변경을 이사 선임보다 먼저 본다 ("... Annual Election of Directors" 시차임기제 폐지)
         (
             r"amend\w*.*(?:certificate of incorporation|charter|articles|bylaws)",
             _T.CHARTER_AMENDMENT,
             "charter_amendment",
         ),
+        (r"elect\w*\b.*\bdirectors?\b", _T.DIRECTOR_ELECTION, "director_election"),
+        (r"(?:stock|equity|incentive|omnibus|share)\b.*\bplan\b", _T.OTHER, "equity_plan"),
     ]
 ]
 _SENT = re.compile(r"(?<=[.!?])\s+")
@@ -239,12 +240,13 @@ def build_agendas(
             why = "FOR/AGAINST 아님" if rec else "문장 없음"
             out.warnings.append(f"Proposal {num} ({sec.doc_id}) 이사회 권고 {why} — 기본값 유지")
         facts: dict[str, Any] = {"proposal_kind": pkind, "board_recommendation": rec}
-        base = {
+        base: dict[str, Any] = {
             "title": _title(sec),
             "agenda_type": kind,
-            "management_rec": vote or VoteChoice.FOR,
             "source_doc_ids": [sec.doc_id],
         }
+        if vote is not None:  # 원문 권고가 있을 때만 — 없으면 B0가 기본값을 쓰지 않는다
+            base["management_rec"] = vote
 
         if kind is AgendaType.DIRECTOR_ELECTION:
             noms = _nominees(sec, parsed, directors, n_dir == 1) if directors else []
