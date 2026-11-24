@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import re
 import threading
@@ -20,6 +21,7 @@ from typing import Any
 DEFAULT_CACHE_DIR = Path(__file__).resolve().parents[3] / "data" / "cache" / "llm"
 DEFAULT_USD_TO_KRW = 1400.0
 _FENCE_RE = re.compile(r"^```(?:json)?\s*\n?(.*?)\n?```$", re.DOTALL | re.IGNORECASE)
+_LOG = logging.getLogger(__name__)
 
 
 class ModelRole(StrEnum):
@@ -43,9 +45,14 @@ MODEL_ENV_VARS: dict[ModelRole, str] = {
 DEFAULT_PRICING_USD_PER_1M: dict[str, tuple[float, float]] = {
     "claude-sonnet-4-5-20250929": (3.00, 15.00),
     "claude-sonnet": (3.00, 15.00),
+    "claude-3-7-sonnet": (3.00, 15.00),
+    "claude-3-5-sonnet": (3.00, 15.00),
     "claude-haiku": (0.80, 4.00),
     "gpt-4o": (2.50, 10.00),
     "gpt-4o-mini": (0.15, 0.60),
+    "gpt-4.1": (2.00, 8.00),
+    "gpt-4.1-mini": (0.40, 1.60),
+    "o3-mini": (1.10, 4.40),
     "mock": (0.0, 0.0),
 }
 
@@ -88,9 +95,21 @@ def estimate_cost(
     usd_to_krw: float = DEFAULT_USD_TO_KRW,
 ) -> tuple[float, float]:
     table = pricing or DEFAULT_PRICING_USD_PER_1M
-    rates = table.get(model) or next(
-        (v for k, v in table.items() if model.startswith(k)), (0.0, 0.0)
-    )
+    rates = table.get(model)
+    if rates is None:
+        # 긴 접두어 우선 매칭 (예: "gpt-4o-mini-2024"가 "gpt-4o"보다 "gpt-4o-mini"에 먼저 매칭)
+        matched = next(
+            (
+                v
+                for k, v in sorted(table.items(), key=lambda kv: -len(kv[0]))
+                if model.startswith(k)
+            ),
+            None,
+        )
+        if matched is None:
+            _LOG.warning("미등록 LLM 모델 단가(%s) — 비용을 0원으로 집계합니다", model)
+            return 0.0, 0.0
+        rates = matched
     usd = (input_tokens * rates[0] + output_tokens * rates[1]) / 1_000_000.0
     return round(usd, 8), round(usd * usd_to_krw, 4)
 
@@ -142,9 +161,13 @@ class ResponseCache:
         }
         with self._lock:
             path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = path.with_suffix(".tmp")
-            tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-            tmp.replace(path)
+            tmp = path.with_suffix(f".{os.getpid()}.{threading.get_ident()}.tmp")
+            try:
+                tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+                tmp.replace(path)
+            except OSError:
+                tmp.unlink(missing_ok=True)
+                raise
 
 
 class CostTracker:
@@ -156,8 +179,12 @@ class CostTracker:
         usd_to_krw: float | None = None,
         pricing: dict[str, tuple[float, float]] | None = None,
     ) -> None:
-        rate = usd_to_krw if usd_to_krw is not None else os.environ.get("KIC_USD_KRW_RATE")
-        self.usd_to_krw = float(rate) if rate is not None else DEFAULT_USD_TO_KRW
+        env_raw = (os.environ.get("KIC_USD_KRW_RATE") or "").strip()
+        self.usd_to_krw = (
+            float(usd_to_krw)
+            if usd_to_krw is not None
+            else (float(env_raw) if env_raw else DEFAULT_USD_TO_KRW)
+        )
         self.pricing = pricing or DEFAULT_PRICING_USD_PER_1M
         self._lock = threading.Lock()
         self._records: list[LLMCallRecord] = []
@@ -251,18 +278,29 @@ class LangfuseTracer:
     def log_generation(self, *, system: str, user: str, output: str, rec: LLMCallRecord) -> None:
         if self._client is None:
             return
+        meta = {"cost_usd": rec.cost_usd, "cost_krw": rec.cost_krw, "cached": rec.cached}
+        usage = {"input": rec.input_tokens, "output": rec.output_tokens}
+        payload = {"system": system, "user": user}
         try:
-            tr = self._client.trace(name=rec.operation, metadata=rec.metadata)
-            meta = {"cost_usd": rec.cost_usd, "cost_krw": rec.cost_krw, "cached": rec.cached}
-            usage = {"input": rec.input_tokens, "output": rec.output_tokens}
-            tr.generation(
-                name=f"{rec.operation}:{rec.role}",
-                model=rec.model,
-                input={"system": system, "user": user},
-                output=output,
-                usage=usage,
-                metadata=meta,
-            )
+            if hasattr(self._client, "trace"):
+                tr = self._client.trace(name=rec.operation, metadata=rec.metadata)
+                tr.generation(
+                    name=f"{rec.operation}:{rec.role}",
+                    model=rec.model,
+                    input=payload,
+                    output=output,
+                    usage=usage,
+                    metadata=meta,
+                )
+            elif hasattr(self._client, "start_generation"):
+                gen = self._client.start_generation(
+                    name=f"{rec.operation}:{rec.role}",
+                    model=rec.model,
+                    input=payload,
+                    metadata={**rec.metadata, **meta},
+                )
+                gen.update(output=output, usage_details=usage)
+                gen.end()
         except Exception:  # noqa: BLE001
             return
 
