@@ -21,6 +21,11 @@ from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import interrupt
 
+from kic_proxy_agent.engine.approval import (
+    cited_ids,
+    final_vote_and_tier,
+    render_meeting_summary_md,
+)
 from kic_proxy_agent.engine.quality_gate import run_quality_gate
 from kic_proxy_agent.engine.tier_engine import RuleEngine, escalate_tier
 from kic_proxy_agent.graph.agenda_graph import build_agenda_graph
@@ -417,31 +422,12 @@ def build_meeting_graph(
         excluded_precedent_ids: list[str] = []
         confirmed_lesson_ids: list[str] = []
 
-        md_lines = [
-            f"# KIC 의결권 행사 결재 요약 — {meeting.company_name} ({meeting.ticker})",
-            f"- **주총일**: {meeting.meeting_date} | **공시**: {meeting.filing_type} (`{meeting.filing_hash}`)",
-            f"- **보유 비중(13F 근사)**: {meeting.kic_holding_weight_bps:.1f} bps | **규칙집 버전**: `{rule_engine.rules_version}`",
-            "",
-            "## 안건별 최종 결정 (대행사 가상 권고 2차 검증 포함)",
-            "| 안건 | 제목 | 최종 Tier | 대행사 권고(가상) | Agent 초안 | 최종 결정 | 관여 | 근거 ID | 승인 사유 |",
-            "|---|---|---|---|---|---|---|---|---|",
-        ]
-
         for agenda in meeting.agendas:
             res = results[agenda.agenda_id]
             dec = decisions[agenda.agenda_id]
 
-            final_vote = dec.final_vote or res.selected_draft.recommended_vote
-            final_tier = dec.final_tier or res.final_tier
-            evidence_ids = sorted(
-                {eid for c in res.selected_draft.claims for eid in c.evidence_ids}
-            )
-            rule_ids = sorted({rid for c in res.selected_draft.claims for rid in c.rule_ids})
-            agency_str = (
-                f"{agenda.mock_agency_rec.value.upper()}{' (차이)' if res.differs_from_agency else ''}"
-                if agenda.mock_agency_rec
-                else "-"
-            )
+            final_vote, final_tier = final_vote_and_tier(res, dec)
+            evidence_ids, rule_ids = cited_ids(res)
 
             rows.append(
                 VotingInstructionRow(
@@ -461,14 +447,9 @@ def build_meeting_graph(
                     evidence_ids=evidence_ids,
                     rule_ids=rule_ids,
                     rules_version=res.pre_tier.rules_version,
+                    agenda_id=agenda.agenda_id,
+                    agenda_type=agenda.agenda_type,
                 )
-            )
-
-            md_lines.append(
-                f"| {agenda.proposal_number} | {agenda.title} | Tier {int(final_tier)} | "
-                f"{agency_str} | {res.selected_draft.recommended_vote.value.upper()} | "
-                f"**{final_vote.value.upper()}** | {'YES' if dec.engagement_flag else '-'} | "
-                f"{', '.join(evidence_ids)} | {dec.rationale or '(사유 미기재 — 후보 보관)'} |"
             )
 
             # 1. 선례 생애주기 관리: 후보(candidate) -> 확정(confirmed) -> 제외(excluded)
@@ -549,30 +530,17 @@ def build_meeting_graph(
                         memory.confirm_lesson(lesson.lesson_id, confirmed=True)
                         confirmed_lesson_ids.append(lesson.lesson_id)
 
-        if state["synthesis"].issues:
-            md_lines.extend(["", "## 주총 단위 일관성 점검(Synthesis)"])
-            for issue in state["synthesis"].issues:
-                md_lines.append(f"- **[{issue.issue_id}]** {issue.description}")
-
-        # 사후 검증: 당해 N-PX 실제 투표(ground_truth_npx_votes) 비교 섹션 (데모 시나리오 5)
-        if meeting.ground_truth_npx_votes:
-            md_lines.extend(["", "## KIC 실제 N-PX 투표 비교 (사후 검증)"])
-            for agenda in meeting.agendas:
-                gt = meeting.ground_truth_npx_votes.get(agenda.agenda_id)
-                if gt is not None:
-                    res = results[agenda.agenda_id]
-                    dec = decisions[agenda.agenda_id]
-                    final_vote = dec.final_vote or res.selected_draft.recommended_vote
-                    matched = "일치" if final_vote == gt else "불일치"
-                    md_lines.append(
-                        f"- **{agenda.agenda_id} ({agenda.title})**: 최종 `{final_vote.value.upper()}` vs "
-                        f"KIC N-PX `{gt.value.upper()}` -> **{matched}** (Tier {int(res.final_tier)})"
-                    )
-
+        summary_md = render_meeting_summary_md(
+            meeting,
+            results,
+            decisions,
+            synthesis=state["synthesis"],
+            rules_version=rule_engine.rules_version,
+        )
         deliverable = FinalDeliverable(
             meeting_id=meeting.meeting_id,
             company_name=meeting.company_name,
-            executive_summary_md="\n".join(md_lines),
+            executive_summary_md=summary_md,
             voting_instructions=rows,
             saved_precedent_ids=saved_precedent_ids,
             candidate_precedent_ids=candidate_precedent_ids,

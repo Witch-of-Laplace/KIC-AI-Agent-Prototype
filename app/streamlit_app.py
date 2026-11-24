@@ -12,8 +12,6 @@
 
 from __future__ import annotations
 
-import csv
-import io
 import sys
 import uuid
 from pathlib import Path
@@ -25,6 +23,13 @@ import streamlit as st
 from langgraph.types import Command
 
 from kic_proxy_agent.db import make_checkpointer, make_memory_store
+from kic_proxy_agent.engine.approval import (
+    ApprovalError,
+    evidence_locations,
+    format_location_md,
+    render_vote_instruction_csv,
+    validate_approval,
+)
 from kic_proxy_agent.engine.tier_engine import RuleEngine
 from kic_proxy_agent.graph.meeting_graph import build_meeting_graph
 from kic_proxy_agent.llm.client import MockAgentLLMClient
@@ -60,36 +65,26 @@ def get_graph():
     return st.session_state.graph, st.session_state.thread_cfg
 
 
-def _deliverable_to_csv_bytes(deliverable) -> bytes:
-    buf = io.StringIO()
-    writer = csv.DictWriter(
-        buf,
-        fieldnames=[
-            "meeting_id",
-            "company_name",
-            "ticker",
-            "meeting_date",
-            "proposal_number",
-            "agenda_title",
-            "mock_agency_rec",
-            "differs_from_agency",
-            "final_vote",
-            "engagement_flag",
-            "final_tier",
-            "reviewer",
-            "rationale",
-            "evidence_ids",
-            "rule_ids",
-            "rules_version",
-        ],
-    )
-    writer.writeheader()
-    for row in deliverable.voting_instructions:
-        dumped = row.model_dump(mode="json")
-        dumped["evidence_ids"] = ";".join(row.evidence_ids)
-        dumped["rule_ids"] = ";".join(row.rule_ids)
-        writer.writerow(dumped)
-    return buf.getvalue().encode("utf-8-sig")
+def _render_card(meeting, res) -> None:
+    """Tier 2/3 요약 카드 (30초 검토): 요약·논거 한 줄·인용 원문 위치."""
+    with st.container(border=True):
+        st.markdown(f"**요약**: {res.selected_draft.summary}")
+        st.caption(f"반대/대안 논거: {res.selected_draft.counter_argument}")
+        locs = [loc for loc in evidence_locations(meeting, res) if loc["cited"]]
+        if locs:
+            st.markdown("원문 위치: " + " / ".join(format_location_md(loc) for loc in locs))
+
+
+def _render_questions(graph, cfg, state) -> None:
+    """Block 6·7 담당자 질문: 답변을 받아 해당 안건만 Block 6 재계획으로 재개."""
+    st.warning("공개 자료만으로 판단할 수 없는 안건이 있어 담당자 답변이 필요합니다.")
+    answers = {}
+    for aid, question in state["pending_human_questions"].items():
+        answers[aid] = st.text_area(f"[{aid}] 담당자 질문: {question}", key=f"qa_{aid}")
+    if st.button("답변 제출", disabled=not all(a.strip() for a in answers.values())):
+        resume = {aid: ans.strip() for aid, ans in answers.items()}
+        st.session_state.state = graph.invoke(Command(resume=resume), config=cfg)
+        st.rerun()
 
 
 def main() -> None:
@@ -126,6 +121,9 @@ def main() -> None:
         return
 
     meeting = state["meeting"]
+    if state.get("pending_human_questions"):
+        _render_questions(graph, cfg, state)
+        return
     st.subheader(
         f"{meeting.company_name} ({meeting.ticker}) — 주총일 {meeting.meeting_date} "
         f"| 13F 근사 비중 {meeting.kic_holding_weight_bps:.1f}bps"
@@ -157,7 +155,12 @@ def main() -> None:
             expanded=(res.final_tier == Tier.TIER_1),
         ):
             col1, col2 = st.columns([3, 2])
-            with col1:
+            tier1 = res.final_tier == Tier.TIER_1
+            if not tier1:
+                with col1:
+                    _render_card(meeting, res)
+            # Tier 1은 전체 근거를 바로, Tier 2·3은 요약 카드 아래 '상세 보기'로 접어 둔다
+            with col1 if tier1 else col1.popover("상세 보기 (근거 전체)"):
                 budget = res.plan.budget
                 st.caption(
                     f"Planner 가설: {res.plan.hypothesis} | "
@@ -177,9 +180,10 @@ def main() -> None:
                     st.write(
                         f"- {claim.statement} `근거: {claim.evidence_ids}` `조항: {claim.rule_ids}`"
                     )
-                st.markdown("**확보된 원문 조각**:")
-                for ev in res.evidences:
-                    st.caption(f"[{ev.doc_id} | p.{ev.page} | {ev.section}] {ev.snippet}")
+                st.markdown("**원문 위치 (직접 확인 필수)**:")
+                for loc in evidence_locations(meeting, res):
+                    st.markdown(f"- {format_location_md(loc)}")
+                    st.caption(loc["snippet"])
 
             with col2:
                 st.markdown("**담당자 판단 · 추가 조사 지시**")
@@ -239,9 +243,18 @@ def main() -> None:
                         key=f"err_{aid}",
                     )
                 rationale = st.text_area(
-                    "승인 사유 (기재 시 confirmed 선례 확정)", key=f"rat_{aid}"
+                    "승인 사유 (필수 — 사유를 쓴 승인만 선례로 확정)", key=f"rat_{aid}"
                 )
-                if st.button("이 안건 승인 저장", key=f"approve_{aid}"):
+                try:
+                    reason = validate_approval(HumanAction.APPROVE, rationale)
+                    reason_error = None
+                except ApprovalError as exc:
+                    reason, reason_error = "", str(exc)
+                if reason_error:
+                    (st.error if rationale.strip() else st.caption)(reason_error)
+                if st.button(
+                    "이 안건 승인 저장", key=f"approve_{aid}", disabled=reason_error is not None
+                ):
                     changed = (
                         VoteChoice(vote_choice) != res.selected_draft.recommended_vote
                         or Tier(tier_override) != res.final_tier
@@ -258,7 +271,7 @@ def main() -> None:
                                     final_vote=VoteChoice(vote_choice),
                                     final_tier=Tier(tier_override),
                                     engagement_flag=engagement,
-                                    rationale=rationale,
+                                    rationale=reason,
                                     exclude_from_precedent=exclude_prec,
                                     confirm_lessons=confirm_lessons,
                                     tier3_sample_error_found=sample_err,
@@ -273,9 +286,17 @@ def main() -> None:
         deliverable = state["deliverable"]
         st.success("전 안건 승인 완료! Block 13 결재 요약 및 투표 지시 파일이 생성되었습니다.")
         st.markdown(deliverable.executive_summary_md)
-        st.download_button(
-            label="투표 지시 CSV 다운로드 (기존 대행사 플랫폼 업로드용)",
-            data=_deliverable_to_csv_bytes(deliverable),
+        csv_text = render_vote_instruction_csv(deliverable)
+        col_md, col_csv = st.columns(2)
+        col_md.download_button(
+            label="결재 요약 Markdown 다운로드",
+            data=deliverable.executive_summary_md.encode("utf-8"),
+            file_name=f"{deliverable.meeting_id}_summary.md",
+            mime="text/markdown",
+        )
+        col_csv.download_button(
+            label="투표 지시 CSV 다운로드 (대행사 플랫폼 업로드용, 제출 아님)",
+            data=csv_text.encode("utf-8-sig"),
             file_name=f"{deliverable.meeting_id}_voting_instructions.csv",
             mime="text/csv",
         )
