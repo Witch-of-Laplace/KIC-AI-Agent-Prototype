@@ -1,0 +1,109 @@
+"""CUSIP → (OpenFIGI) → ticker → (SEC company_tickers.json) → CIK 매핑 (이슈 #6).
+
+- OpenFIGI: POST /v3/mapping, 키 없으면 요청당 10건·분당 25회 (키는 OPENFIGI_API_KEY, 선택)
+- 결과는 JSON 파일에 캐시해 같은 CUSIP을 다시 묻지 않는다 ("못 찾음"도 None으로 캐시)
+- 매칭 실패는 값을 만들지 않고 None으로 남겨 호출부가 보고한다.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import time
+from collections.abc import Callable, Iterable
+from pathlib import Path
+from typing import Any, TypeVar
+
+from pydantic import BaseModel
+
+from kic_proxy_agent.ingest.edgar_client import DEFAULT_CACHE_DIR, EdgarClient
+from kic_proxy_agent.schemas import normalize_cik
+
+OPENFIGI_URL = "https://api.openfigi.com/v3/mapping"
+COMPANY_TICKERS_URL = "https://www.sec.gov/files/company_tickers.json"
+DEFAULT_FIGI_CACHE = DEFAULT_CACHE_DIR.parent / "openfigi" / "cusip_ticker.json"
+
+Post = Callable[[str, list[dict[str, str]], dict[str, str]], list[dict[str, Any]]]
+R = TypeVar("R", bound=BaseModel)
+
+
+def httpx_post(url: str, jobs: list[dict[str, str]], headers: dict[str, str]) -> list[dict]:
+    import httpx  # sec 선택 의존성: 실제 호출 때만 필요
+
+    resp = httpx.post(url, json=jobs, headers=headers, timeout=30)
+    resp.raise_for_status()
+    return resp.json()
+
+
+def normalize_ticker(ticker: str) -> str:
+    """OpenFIGI 'BRK/B'·'BRK.B' → SEC 'BRK-B'."""
+    return ticker.strip().upper().replace("/", "-").replace(".", "-")
+
+
+def _pick_ticker(result: dict[str, Any]) -> str | None:
+    data = [d for d in result.get("data", []) if d.get("ticker")]
+    best = next((d for d in data if d.get("exchCode") == "US"), data[0] if data else None)
+    return normalize_ticker(best["ticker"]) if best else None
+
+
+class OpenFigiClient:
+    def __init__(
+        self,
+        cache_path: Path = DEFAULT_FIGI_CACHE,
+        post: Post = httpx_post,
+        api_key: str | None = None,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
+        self.cache_path = cache_path
+        self.post = post
+        self.api_key = api_key or os.environ.get("OPENFIGI_API_KEY")
+        self._sleep = sleep
+        self.batch = 100 if self.api_key else 10
+        self.interval = 60 / 250 if self.api_key else 60 / 25
+        self.cache: dict[str, str | None] = (
+            json.loads(cache_path.read_text(encoding="utf-8")) if cache_path.exists() else {}
+        )
+
+    def map_cusips(self, cusips: Iterable[str]) -> dict[str, str | None]:
+        wanted = list(dict.fromkeys(c.upper() for c in cusips))
+        todo = [c for c in wanted if c not in self.cache]
+        headers = {"Content-Type": "application/json"}
+        if self.api_key:
+            headers["X-OPENFIGI-APIKEY"] = self.api_key
+        for n, i in enumerate(range(0, len(todo), self.batch)):
+            if n:
+                self._sleep(self.interval)
+            chunk = todo[i : i + self.batch]
+            jobs = [{"idType": "ID_CUSIP", "idValue": c} for c in chunk]
+            for cusip, result in zip(chunk, self.post(OPENFIGI_URL, jobs, headers), strict=True):
+                self.cache[cusip] = _pick_ticker(result)
+        if todo:
+            self.cache_path.parent.mkdir(parents=True, exist_ok=True)
+            self.cache_path.write_text(json.dumps(self.cache, indent=1), encoding="utf-8")
+        return {c: self.cache[c] for c in wanted}
+
+
+def load_ticker_ciks(client: EdgarClient) -> dict[str, str]:
+    """SEC company_tickers.json → {ticker: 10자리 CIK} (원문은 EdgarClient 캐시)."""
+    raw = json.loads(client.get(COMPANY_TICKERS_URL))
+    return {normalize_ticker(r["ticker"]): normalize_cik(str(r["cik_str"])) for r in raw.values()}
+
+
+def resolve_ciks(
+    records: list[R], figi: OpenFigiClient, ticker_ciks: dict[str, str]
+) -> tuple[list[R], list[str]]:
+    """cusip이 있는 레코드에 ticker·cik를 채운다. CIK까지 못 찾은 CUSIP 목록을 함께 돌려준다."""
+    tickers = figi.map_cusips(r.cusip for r in records if getattr(r, "cusip", None))
+    out: list[R] = []
+    unmatched: list[str] = []
+    for r in records:
+        cusip = getattr(r, "cusip", None)
+        ticker = tickers.get(cusip) if cusip else None
+        cik = ticker_ciks.get(ticker) if ticker else None
+        if cusip and cik is None and cusip not in unmatched:
+            unmatched.append(cusip)
+        update: dict[str, str | None] = {"cik": cik or getattr(r, "cik", None)}
+        if "ticker" in type(r).model_fields:
+            update["ticker"] = ticker
+        out.append(r.model_copy(update=update))
+    return out, unmatched

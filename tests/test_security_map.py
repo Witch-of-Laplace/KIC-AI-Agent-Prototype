@@ -1,0 +1,79 @@
+"""이슈 #6: CUSIP → OpenFIGI → ticker → CIK 매핑 (가짜 전송, 네트워크 없음)."""
+
+import json
+from pathlib import Path
+
+import pytest
+
+from kic_proxy_agent.ingest.edgar_client import HttpResponse
+from kic_proxy_agent.ingest.security_map import (
+    COMPANY_TICKERS_URL,
+    OpenFigiClient,
+    load_ticker_ciks,
+    resolve_ciks,
+)
+from kic_proxy_agent.schemas import HoldingRecord
+from tests.edgar_fakes import FakeTransport, make_client
+
+# 합성 응답 — 실제 FIGI·티커 아님
+FIGI = {
+    "00000AA11": {
+        "data": [{"ticker": "ALSY", "exchCode": "GR"}, {"ticker": "ALSY", "exchCode": "US"}]
+    },
+    "00000BB22": {"data": [{"ticker": "BTA/B", "exchCode": "US"}]},
+    "00000CC33": {"warning": "No identifier found."},
+}
+
+
+class FakePost:
+    def __init__(self) -> None:
+        self.calls: list[tuple[list[dict], dict[str, str]]] = []
+
+    def __call__(self, url: str, jobs: list[dict], headers: dict[str, str]) -> list[dict]:
+        self.calls.append((jobs, headers))
+        return [FIGI[j["idValue"]] for j in jobs]
+
+
+def _holding(cusip: str) -> HoldingRecord:
+    return HoldingRecord(
+        cusip=cusip,
+        issuer_name="X",
+        value_usd_thousands=1,
+        weight_bps=1,
+        report_period="2025-06-30",
+    )
+
+
+def test_openfigi_batches_caches_and_prefers_us_listing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("OPENFIGI_API_KEY", raising=False)
+    post = FakePost()
+    figi = OpenFigiClient(cache_path=tmp_path / "figi.json", post=post, sleep=lambda _: None)
+    mapping = figi.map_cusips(["00000AA11", "00000BB22", "00000CC33"])
+    assert mapping == {"00000AA11": "ALSY", "00000BB22": "BTA-B", "00000CC33": None}
+    assert post.calls[0][0][0] == {"idType": "ID_CUSIP", "idValue": "00000AA11"}
+    assert "X-OPENFIGI-APIKEY" not in post.calls[0][1]
+
+    again = OpenFigiClient(cache_path=tmp_path / "figi.json", post=FakePost())
+    assert again.map_cusips(["00000AA11"]) == {"00000AA11": "ALSY"}  # 캐시, 재요청 없음
+
+
+def test_resolve_ciks_reports_unmatched(tmp_path: Path) -> None:
+    tickers = {
+        "0": {"cik_str": 1111, "ticker": "ALSY", "title": "ALPHA SYNTH"},
+        "1": {"cik_str": 2222, "ticker": "BTA-B", "title": "BETA SYNTH"},
+    }
+    transport = FakeTransport(
+        {COMPANY_TICKERS_URL: [HttpResponse(200, json.dumps(tickers).encode())]}
+    )
+    ciks = load_ticker_ciks(make_client(tmp_path / "edgar", transport))
+    figi = OpenFigiClient(cache_path=tmp_path / "figi.json", post=FakePost(), sleep=lambda _: None)
+    records = [_holding("00000AA11"), _holding("00000BB22"), _holding("00000CC33")]
+    resolved, unmatched = resolve_ciks(records, figi, ciks)
+    assert [(r.ticker, r.cik) for r in resolved] == [
+        ("ALSY", "0000001111"),
+        ("BTA-B", "0000002222"),
+        (None, None),
+    ]
+    assert unmatched == ["00000CC33"]
