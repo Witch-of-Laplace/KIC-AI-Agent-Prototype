@@ -33,7 +33,9 @@ CANONICAL_SECTIONS: list[tuple[str, str, re.Pattern[str]]] = [
     (
         "BOARD-MEETINGS",
         "Board Meetings and Attendance",
-        re.compile(r"board meetings|meetings of the board|attendance"),
+        re.compile(
+            r"board meetings|meetings of the board|board.*attendance|attendance.*(board|director)"
+        ),
     ),
     (
         "AUDIT-FEES",
@@ -52,7 +54,7 @@ _MEETING = re.compile(
     r"(?:will be|to be) held\s+(?:on\s+)?(?:[A-Z][a-z]+day,\s+)?([A-Z][a-z]+ \d{1,2}, \d{4})"
 )
 _MAX_HEADING = 150
-_BLOCK_TAGS = {"p", "div", "li", "h1", "h2", "h3", "h4", "h5", "h6", "br", "tr"}
+_BLOCK_TAGS = {"p", "div", "li", "h1", "h2", "h3", "h4", "h5", "h6", "tr"}
 _VOID = {"br", "hr", "img", "meta", "link", "input", "col"}
 _SKIP = {"head", "script", "style", "title", "ix:header"}
 _SYMBOLS = {"*": "STAR", "**": "STAR2", "***": "STAR3", "†": "DAGGER", "‡": "DDAGGER", "§": "S"}
@@ -241,7 +243,9 @@ class _Html(HTMLParser):
         self.table: _Table | None = None
         self.depth = 0  # 표 중첩 깊이 (안쪽 표는 바깥 셀 텍스트로)
         self.cell: _Para | None = None
-        self.facts: list[tuple[dict[str, str], list[str], object]] = []  # 열린 ix 사실
+        self._br = False  # 표 밖 <br> 뒤: 다음 글자가 굵은 헤딩의 연속이면 이어 붙인다
+        # 열린 ix 사실: (속성, 텍스트, 위치, 표 밖에서 시작했나, 시작 시 items 길이)
+        self.facts: list[tuple[dict[str, str], list[str], object, bool, int]] = []
         self.done_facts: list[tuple[dict[str, str], str, object]] = []
         self.contexts: dict[str, XbrlContext] = {}
         self._ctx: XbrlContext | None = None
@@ -252,10 +256,18 @@ class _Html(HTMLParser):
         return any(t in _SKIP for t, _, _ in self.stack)
 
     def _flush(self) -> None:
+        self._br = False
         if self.depth == 0 and self.para.text:
             self.items.append(self.para)
         if self.depth == 0:
             self.para = _Para(self.page)
+
+    def _boundary(self) -> None:
+        """블록 경계: 표 밖이면 문단을 끝내고, 표 안이면 셀 텍스트에 공백을 넣는다."""
+        if self.depth == 0:
+            self._flush()
+        elif self.cell is not None:
+            self.cell.runs.append((" ", True))
 
     def _page_break(self) -> None:
         self._flush()
@@ -268,8 +280,13 @@ class _Html(HTMLParser):
         if "page-break-before:always" in style or "break-before:page" in style:
             self._page_break()
         after = "page-break-after:always" in style or "break-after:page" in style
-        if tag in _BLOCK_TAGS:
-            self._flush()
+        if tag == "br":
+            if self.depth:
+                self._boundary()
+            else:
+                self._br = True
+        elif tag in _BLOCK_TAGS:
+            self._boundary()
         if tag == "table":
             self._flush()
             self.depth += 1
@@ -284,7 +301,8 @@ class _Html(HTMLParser):
             self.table.rows[-1].append(self.cell)
         elif tag in ("ix:nonfraction", "ix:nonnumeric"):
             where = None if self.skipping else (self.cell if self.depth else self.para)
-            self.facts.append(({"kind": tag[3:], **attrs}, [], where))
+            top = where is not None and self.depth == 0
+            self.facts.append(({"kind": tag[3:], **attrs}, [], where, top, len(self.items)))
         elif tag == "xbrli:context":
             self._ctx = self.contexts.setdefault(
                 attrs.get("id", ""), XbrlContext(id=attrs.get("id", ""))
@@ -302,13 +320,16 @@ class _Html(HTMLParser):
 
     def handle_endtag(self, tag: str) -> None:
         if tag in ("ix:nonfraction", "ix:nonnumeric") and self.facts:
-            attrs, buf, where = self.facts.pop()
+            attrs, buf, where, top, start = self.facts.pop()
+            if top and where is not self.para and not where.text:
+                # 문단·표를 감싼 텍스트 블록: 시작 문단은 비어 버려졌으니 그 안의 첫 item으로
+                where = self.items[start] if len(self.items) > start else self.para
             self.done_facts.append((attrs, "".join(buf), where))
         elif tag == "xbrli:context":
             self._ctx = None
         self._ctx_field = None
         if tag in _BLOCK_TAGS:
-            self._flush()
+            self._boundary()
         if tag in ("td", "th") and self.depth == 1:
             self.cell = None
         if tag == "table" and self.depth:
@@ -328,7 +349,7 @@ class _Html(HTMLParser):
                 break
 
     def handle_data(self, data: str) -> None:
-        for _, buf, _ in self.facts:
+        for _, buf, *_ in self.facts:
             buf.append(data)
         if self._ctx and self._ctx_field and data.strip():
             if self._ctx_field.startswith("dim:"):
@@ -338,6 +359,12 @@ class _Html(HTMLParser):
         if self.skipping:
             return
         bold = bool(self.stack and self.stack[-1][1])
+        if self._br and not self.depth and data.strip():
+            if bold and self.para.text and self.para.all_bold:
+                self._br = False
+                self.para.runs.append((" ", True))  # 굵은 헤딩 안 줄바꿈은 헤딩 하나로
+            else:
+                self._flush()
         target = self.cell if self.depth else self.para
         if target is not None:
             target.runs.append((data, bold))
@@ -351,7 +378,8 @@ class _RawSec:
         self.heading, self.key, self.name, self.page = heading, key, name, page
         self.paras: list[_Para] = []
         self.tables: list[tuple[_Table, list]] = []  # (표, 그 표의 각주)
-        self.fns: list[tuple[str, str, int, object]] = []  # (마커, 설명, 쪽, 원문 조각)
+        self.fns: list[tuple[str, str, int, list]] = []  # (마커, 설명, 쪽, 원문 조각들)
+        self.src: object = None  # 헤딩 원문 조각
 
 
 def _slug(s: str) -> str:
@@ -415,6 +443,17 @@ def _refs(
     return found
 
 
+def _fn_follows(items: list[_Para | _Table], start: int) -> bool:
+    """마커 없는 문단 뒤(표·헤딩 전)에 각주 정의가 또 나오면 각주 목록이 이어지는 중이다."""
+    for item in items[start:]:
+        if isinstance(item, _Table) or _heading_text(item):
+            return False
+        m = _FN_DEF.match(item.text)
+        if m and m.group(2):
+            return True
+    return False
+
+
 def parse_def14a(html: str | bytes, prefix: str = "SEC") -> ParsedDef14A:
     """DEF 14A HTML → 섹션·표·각주·XBRL 사실. 같은 입력이면 doc_id가 항상 같다."""
     if isinstance(html, bytes):
@@ -429,28 +468,36 @@ def parse_def14a(html: str | bytes, prefix: str = "SEC") -> ParsedDef14A:
 
     raw = [_RawSec("", "COVER", "Cover", 1)]
     last_fns: list | None = None  # 직전 표의 각주 목록 (표 바로 뒤 각주는 그 표에 붙는다)
-    for item in p.items:
+    fn_open = False  # 직전 item이 각주 정의였나 (여러 문단 각주 이어 붙이기)
+    for i, item in enumerate(p.items):
         title = _heading_text(item)
         if title:
             raw.append(_RawSec(title, *classify_heading(title), item.page))
-            last_fns = None
+            raw[-1].src = item
+            last_fns, fn_open = None, False
             continue
         sec = raw[-1]
         owner = sec.fns if last_fns is None else last_fns
         if isinstance(item, _Table):
             fn_rows = _footnote_rows(item)
             if fn_rows:
-                owner.extend((m, t, item.page, item) for m, t in fn_rows)
+                owner.extend((m, t, item.page, [item]) for m, t in fn_rows)
+                fn_open = True
                 continue
-            last_fns = []
+            last_fns, fn_open = [], False
             sec.tables.append((item, last_fns))
             continue
         m = _FN_DEF.match(item.text)
         if m and m.group(2):
-            owner.append((m.group(1), m.group(2).strip(), item.page, item))
+            owner.append((m.group(1), m.group(2).strip(), item.page, [item]))
+            fn_open = True
+            continue
+        if fn_open and owner and _fn_follows(p.items, i + 1):
+            mk, text, page, srcs = owner[-1]
+            owner[-1] = (mk, f"{text} {item.text}", page, [*srcs, item])
             continue
         sec.paras.append(item)
-        last_fns = None
+        last_fns, fn_open = None, False
 
     out = ParsedDef14A(contexts=p.contexts)
     where_map: dict[int, tuple[str, str, int | None, int | None]] = {}
@@ -458,10 +505,11 @@ def parse_def14a(html: str | bytes, prefix: str = "SEC") -> ParsedDef14A:
 
     def add_fns(owner_id: str, sec: _RawSec, fns: list) -> dict[str, str]:
         ids: dict[str, str] = {}
-        for marker, text, page, src in fns:
+        for marker, text, page, srcs in fns:
             mid = _marker_id(marker)
             fid = ids.setdefault(mid, f"FN-{owner_id}-{mid}")
-            where_map.setdefault(id(src), (fid, sec.name, None, None))
+            for src in srcs:
+                where_map.setdefault(id(src), (fid, sec.name, None, None))
             if not any(f.doc_id == fid for f in out.footnotes):
                 label = f"{sec.name} — Footnote {marker.strip('()')}"
                 out.footnotes.append(
@@ -489,12 +537,13 @@ def parse_def14a(html: str | bytes, prefix: str = "SEC") -> ParsedDef14A:
         )
         s.footnote_refs = _refs(body, add_fns(sid, sec, sec.fns))
         out.sections.append(s)
-        for para in sec.paras:
+        for para in [sec.src, *sec.paras]:
             where_map[id(para)] = (sid, sec.name, None, None)
         for n, (tbl, fns) in enumerate(sec.tables, 1):
             tid = f"{sid}-TABLE-{n}"
             fn_ids = add_fns(tid, sec, fns)
             rows = tbl.text_rows()
+            where_map[id(tbl)] = (tid, sec.name, None, None)
             t = ParsedTable(
                 doc_id=tid, section_doc_id=sid, section=sec.name, page=tbl.page, rows=rows
             )

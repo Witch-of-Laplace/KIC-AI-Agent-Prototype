@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from kic_proxy_agent.ingest.def14a_parser import parse_def14a, parse_number
+from kic_proxy_agent.ingest.def14a_parser import classify_heading, parse_def14a, parse_number
 from kic_proxy_agent.ingest.edgar_client import HttpResponse
 from kic_proxy_agent.ingest.edgar_filings import archive_url
 from kic_proxy_agent.schemas import DocumentChunk
@@ -22,6 +22,11 @@ def bold():
 @pytest.fixture(scope="module")
 def tables():
     return parse_def14a((FIXTURES / "def14a_tables.htm").read_text(encoding="utf-8"))
+
+
+@pytest.fixture(scope="module")
+def edge():
+    return parse_def14a((FIXTURES / "def14a_edge.htm").read_bytes())
 
 
 # --- 섹션 분할 ---------------------------------------------------------------
@@ -188,3 +193,57 @@ def test_edgar_provider_fills_documents_from_parser(tmp_path: Path) -> None:
     assert "SEC-SCT-TABLE-1" in {d.doc_id for d in bundle.documents}
     parsed = provider.parsed_documents[bundle.meeting_id]
     assert parsed.tables_in("SCT")[0].rows[1][4] == "9,800,000"
+
+
+# --- 리뷰 반영: 줄바꿈·여러 문단 각주·분류·ix 텍스트 블록 ----------------------
+
+
+def test_br_inside_bold_heading_keeps_one_proposal_section(edge) -> None:
+    """'<b>PROPOSAL NO. 1<br>ELECTION OF DIRECTORS</b>'는 헤딩 하나, 본문은 PROP-1에 붙는다."""
+    prop = edge.section("PROP-1")
+    assert prop is not None and prop.heading == "PROPOSAL NO. 1 ELECTION OF DIRECTORS"
+    assert "vote FOR each nominee" in prop.text
+    assert "recommended by the committee" in prop.text
+    assert edge.section("DIRECTOR-NOMINEES") is None
+
+
+def test_br_and_block_tags_inside_cells_insert_separator(edge) -> None:
+    rows = edge.tables_in("SCT")[0].rows
+    assert rows[0][0] == "Name and Principal Position"
+    assert rows[1][0] == "Jane Roe Chief Executive Officer"
+    assert rows[2][0] == "John Poe Chief Financial Officer"
+
+
+def test_multi_paragraph_footnote_keeps_table_link(edge) -> None:
+    sct = edge.tables_in("SCT")[0]
+    refs = {(r.row, r.col): r.footnote_doc_id for r in sct.footnote_refs}
+    assert refs == {(1, 2): "FN-SEC-SCT-TABLE-1-3", (2, 2): "FN-SEC-SCT-TABLE-1-1"}
+    assert "second paragraph" in edge.footnote("FN-SEC-SCT-TABLE-1-1").text
+    assert "second paragraph" not in edge.section("SCT").text
+    assert edge.footnote("FN-SEC-SCT-3") is None
+
+
+@pytest.mark.parametrize(
+    ("title", "key"),
+    [
+        (
+            "Admission and Attendance at the Annual Meeting",
+            "ADMISSION-AND-ATTENDANCE-AT-THE-ANNUAL-M",
+        ),
+        ("Attendance at the Virtual Meeting", "ATTENDANCE-AT-THE-VIRTUAL-MEETING"),
+        ("Director Attendance at Board Meetings", "BOARD-MEETINGS"),
+        ("Board and Committee Attendance", "BOARD-MEETINGS"),
+        ("Attendance of Directors", "BOARD-MEETINGS"),
+    ],
+)
+def test_attendance_only_with_board_or_director(title: str, key: str) -> None:
+    assert classify_heading(title)[0] == key
+
+
+def test_ix_text_block_wrapping_blocks_keeps_location(edge) -> None:
+    facts = {f.name: f for f in edge.facts}
+    block = facts["ecd:PvpTableTextBlock"]
+    assert (block.doc_id, block.section) == ("SEC-PVP", "Pay Versus Performance")
+    assert "112.40" in block.text
+    policy = facts["ecd:PvpTablePolicy"]
+    assert (policy.doc_id, policy.section) == ("SEC-PVP-TABLE-2", "Pay Versus Performance")
