@@ -9,9 +9,12 @@
 
 from __future__ import annotations
 
+import functools
 import json
+import threading
+from collections.abc import Callable
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol, TypeVar
 
 from kic_proxy_agent.schemas import (
     AgendaType,
@@ -48,10 +51,32 @@ class MemoryStore(Protocol):
     def list_audit_logs(self, meeting_id: str | None = None) -> list[AuditLogEntry]: ...
 
 
+_F = TypeVar("_F", bound=Callable[..., Any])
+
+
+def _locked(method: _F) -> _F:
+    """안건이 병렬 스레드로 실행되므로(meeting_graph) 파일 읽기·쓰기를 직렬화한다."""
+
+    @functools.wraps(method)
+    def wrapper(self: LocalJsonMemoryStore, *args: Any, **kwargs: Any) -> Any:
+        with self._lock:
+            return method(self, *args, **kwargs)
+
+    return wrapper  # type: ignore[return-value]
+
+
+def _atomic_write(path: Path, text: str) -> None:
+    """임시 파일에 쓴 뒤 교체해, 읽는 쪽이 반쯤 쓰인 파일을 보지 않게 한다."""
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(text, encoding="utf-8")
+    tmp.replace(path)
+
+
 class LocalJsonMemoryStore:
     """로컬 파일 기반 MemoryStore 구현체 (PostgreSQL+pgvector 전환 전 프로토타입용)."""
 
     def __init__(self, base_dir: Path | None = None) -> None:
+        self._lock = threading.RLock()
         self.base_dir = base_dir or (
             Path(__file__).resolve().parents[3] / "data" / "runtime" / "memory"
         )
@@ -69,16 +94,16 @@ class LocalJsonMemoryStore:
 
     def _write_precedents(self, items: list[Precedent]) -> None:
         payload = [p.model_dump(mode="json") for p in items]
-        self._precedents_path.write_text(
-            json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
-        )
+        _atomic_write(self._precedents_path, json.dumps(payload, ensure_ascii=False, indent=2))
 
+    @_locked
     def seed_precedents(self, precedents: list[Precedent]) -> None:
         existing = {p.precedent_id: p for p in self._load_precedents()}
         for p in precedents:
             existing.setdefault(p.precedent_id, p)
         self._write_precedents(list(existing.values()))
 
+    @_locked
     def query_precedents(
         self,
         company_cik: str | None,
@@ -99,11 +124,13 @@ class LocalJsonMemoryStore:
         result.sort(key=lambda x: x.year, reverse=True)
         return result
 
+    @_locked
     def save_precedent(self, precedent: Precedent) -> None:
         existing = {p.precedent_id: p for p in self._load_precedents()}
         existing[precedent.precedent_id] = precedent
         self._write_precedents(list(existing.values()))
 
+    @_locked
     def transition_precedent_status(self, precedent_id: str, new_status: PrecedentStatus) -> bool:
         """선례 상태 전이 (candidate -> confirmed -> excluded)."""
         items = self._load_precedents()
@@ -125,10 +152,9 @@ class LocalJsonMemoryStore:
 
     def _write_lessons(self, items: list[LessonMemory]) -> None:
         payload = [l.model_dump(mode="json") for l in items]
-        self._lessons_path.write_text(
-            json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
-        )
+        _atomic_write(self._lessons_path, json.dumps(payload, ensure_ascii=False, indent=2))
 
+    @_locked
     def query_lessons(
         self, agenda_type: AgendaType, *, only_confirmed: bool = False
     ) -> list[LessonMemory]:
@@ -138,11 +164,13 @@ class LocalJsonMemoryStore:
             if l.agenda_type == agenda_type and (not only_confirmed or l.confirmed_by_human)
         ]
 
+    @_locked
     def save_lesson(self, lesson: LessonMemory) -> None:
         existing = {l.lesson_id: l for l in self._load_lessons()}
         existing[lesson.lesson_id] = lesson
         self._write_lessons(list(existing.values()))
 
+    @_locked
     def confirm_lesson(self, lesson_id: str, *, confirmed: bool = True) -> bool:
         """담당자 승인으로 교훈 메모리 확정/취소 (기획서 p.5)."""
         items = self._load_lessons()
@@ -156,25 +184,29 @@ class LocalJsonMemoryStore:
             self._write_lessons(items)
         return updated
 
+    @_locked
     def get_escalated_agenda_types(self) -> set[AgendaType]:
         if not self._escalated_types_path.exists():
             return set()
         raw = json.loads(self._escalated_types_path.read_text(encoding="utf-8"))
         return {AgendaType(val) for val in raw}
 
+    @_locked
     def escalate_agenda_type(self, agenda_type: AgendaType) -> None:
         """Tier 3 표본 오류 발견 시 해당 유형을 최소 Tier 2로 영구 격상 (기획서 p.8)."""
         current = self.get_escalated_agenda_types()
         current.add(agenda_type)
-        self._escalated_types_path.write_text(
+        _atomic_write(
+            self._escalated_types_path,
             json.dumps(sorted(a.value for a in current), ensure_ascii=False, indent=2),
-            encoding="utf-8",
         )
 
+    @_locked
     def append_audit_log(self, entry: AuditLogEntry) -> None:
         with self._audit_log_path.open("a", encoding="utf-8") as f:
             f.write(entry.model_dump_json() + "\n")
 
+    @_locked
     def list_audit_logs(self, meeting_id: str | None = None) -> list[AuditLogEntry]:
         if not self._audit_log_path.exists():
             return []
