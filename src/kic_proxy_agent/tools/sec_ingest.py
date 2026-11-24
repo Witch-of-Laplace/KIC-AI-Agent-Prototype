@@ -15,6 +15,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Protocol
 
+from kic_proxy_agent.ingest.additional_filings import build_additional_filing_event
 from kic_proxy_agent.ingest.edgar_client import EdgarClient
 from kic_proxy_agent.ingest.edgar_filings import (
     additional_filings_after,
@@ -22,7 +23,12 @@ from kic_proxy_agent.ingest.edgar_filings import (
     latest,
     list_filings,
 )
-from kic_proxy_agent.schemas import FilingMetadata, FormType, MeetingBundle
+from kic_proxy_agent.schemas import (
+    AdditionalFilingEvent,
+    FilingMetadata,
+    FormType,
+    MeetingBundle,
+)
 
 SAMPLES_DIR = Path(__file__).resolve().parents[3] / "data" / "samples"
 DEFAULT_SAMPLE_PATH = SAMPLES_DIR / "sample_meeting_acorp.json"
@@ -31,6 +37,10 @@ SAMPLE_REGISTRY = {
     "acorp": SAMPLES_DIR / "sample_meeting_acorp.json",
     "bcorp": SAMPLES_DIR / "sample_meeting_bcorp.json",
 }
+
+
+class AgendasUnknownError(LookupError):
+    """추가 공시가 있으나 안건이 미확정이라 재계획 대상을 정할 수 없음 (전체 재계획 필요)."""
 
 
 class SecIngestionProvider(Protocol):
@@ -82,6 +92,8 @@ class EdgarSecProvider:
         self._def14a_by_meeting: dict[str, FilingMetadata] = {}
         self._filings_by_meeting: dict[str, list[FilingMetadata]] = {}
         self.raw_documents: dict[str, bytes] = {}  # meeting_id -> DEF 14A 원문 (파서 입력)
+        # meeting_id -> MeetingBundle. 파서(#12)가 agendas를 채우면 여기 bundle도 갱신한다.
+        self.bundles: dict[str, MeetingBundle] = {}
 
     def fetch_meeting(self, meeting_ref: str) -> MeetingBundle:
         """meeting_ref = CIK. 가장 최근 DEF 14A 기준으로 MeetingBundle을 만든다."""
@@ -94,7 +106,7 @@ class EdgarSecProvider:
         self._def14a_by_meeting[meeting_id] = def14a
         self._filings_by_meeting[meeting_id] = company.filings
         self.raw_documents[meeting_id] = body
-        return MeetingBundle(
+        bundle = MeetingBundle(
             meeting_id=meeting_id,
             cik=company.cik,
             company_name=company.name,
@@ -105,18 +117,49 @@ class EdgarSecProvider:
             filing_hash=def14a.sha256_hash or "",
             collected_at=datetime.now(UTC).isoformat(),
         )
+        self.bundles[meeting_id] = bundle
+        return bundle
 
-    def find_additional_filings(self, meeting_id: str) -> list[FilingMetadata]:
-        """DEF 14A 이후 나온 DEFA14A·8-K 목록 (원문도 캐시에 받아 둠)."""
+    def _download_additional(self, meeting_id: str) -> list[tuple[FilingMetadata, bytes]]:
         def14a = self._def14a_by_meeting.get(meeting_id)
         if def14a is None:
             return []
         # fetch_meeting에서 받은 목록을 재사용 (같은 실행 안에서 목록을 다시 받지 않음)
         filings = self._filings_by_meeting.get(meeting_id, [])
-        return [
-            download_filing(self.client, f)[0] for f in additional_filings_after(filings, def14a)
-        ]
+        return [download_filing(self.client, f) for f in additional_filings_after(filings, def14a)]
 
-    def check_additional_filings(self, meeting_id: str) -> list[str]:
-        # 추가 공시 ↔ 안건 연결은 #26에서 구현. 지금은 재계획 대상 안건을 특정하지 않는다.
-        return []
+    def find_additional_filings(self, meeting_id: str) -> list[FilingMetadata]:
+        """DEF 14A 이후 나온 DEFA14A·8-K 목록 (원문도 캐시에 받아 둠)."""
+        return [meta for meta, _ in self._download_additional(meeting_id)]
+
+    def build_events(
+        self, meeting_id: str, meeting: MeetingBundle | None = None
+    ) -> list[AdditionalFilingEvent]:
+        """추가 공시마다 재계획 이벤트를 만든다 (위임장과 무관한 8-K만 빠짐).
+
+        `meeting`: 안건이 채워진 MeetingBundle(그래프가 가진 것). 없으면 fetch_meeting의 bundle.
+        안건을 모르면(파서 #12 전) 이벤트는 affected_agenda_ids=[]·"안건 미확정" 사유로 남는다.
+        """
+        bundle = meeting or self.bundles.get(meeting_id)
+        if bundle is None:
+            return []
+        events = (
+            build_additional_filing_event(meta, body, bundle)
+            for meta, body in self._download_additional(meeting_id)
+        )
+        return [e for e in events if e is not None]
+
+    def check_additional_filings(
+        self, meeting_id: str, meeting: MeetingBundle | None = None
+    ) -> list[str]:
+        """추가 공시로 재계획할 agenda_id (여러 공시의 합집합, 안건 순서 유지).
+
+        안건을 몰라 대상을 정할 수 없는 공시가 있으면 조용히 버리지 않고 AgendasUnknownError.
+        """
+        events = self.build_events(meeting_id, meeting)
+        unknown = [e.summary for e in events if not e.affected_agenda_ids]
+        if unknown:
+            raise AgendasUnknownError("; ".join(unknown))
+        affected = {aid for e in events for aid in e.affected_agenda_ids}
+        bundle = meeting or self.bundles.get(meeting_id)
+        return [a.agenda_id for a in bundle.agendas if a.agenda_id in affected] if bundle else []
