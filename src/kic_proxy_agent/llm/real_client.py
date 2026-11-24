@@ -67,6 +67,128 @@ def _enforce_plan_budget(
     )
 
 
+_CANONICAL_REPAIR: dict[s.AuditFailureType, s.RepairAction] = {
+    s.AuditFailureType.INVALID_CITATION: s.RepairAction.REDRAFT,
+    s.AuditFailureType.MISSING_EVIDENCE: s.RepairAction.REPLAN_SEARCH,
+    s.AuditFailureType.NUMERIC_ERROR: s.RepairAction.RECALCULATE,
+    s.AuditFailureType.CONTRADICTION: s.RepairAction.REDRAFT,
+    s.AuditFailureType.RULE_CONFLICT: s.RepairAction.ESCALATE_TIER1,
+    s.AuditFailureType.LOW_CONFIDENCE: s.RepairAction.ESCALATE_TIER1,
+    s.AuditFailureType.NONE: s.RepairAction.ESCALATE_TIER1,
+}
+
+
+def _check_numeric_consistency(
+    agenda: s.AgendaItem, recalculated_metrics: dict[str, float] | None
+) -> s.AuditResult | None:
+    """결정론적 수치 검증 하드 가드: 추출 수치와 재계산 수치가 어긋나면 RECALCULATE 반환 (#22)."""
+    recalc = recalculated_metrics or {}
+    facts = agenda.extracted_facts
+    if agenda.agenda_type == s.AgendaType.SAY_ON_PAY and "ceo_pay_yoy_pct" not in recalc:
+        prev_v, curr_v, claimed = (
+            facts.get("ceo_pay_prev_usd"),
+            facts.get("ceo_pay_curr_usd"),
+            facts.get("ceo_pay_yoy_pct"),
+        )
+        if prev_v and curr_v and claimed is not None:
+            expected = round(((float(curr_v) - float(prev_v)) / float(prev_v)) * 100.0, 2)
+            if abs(expected - float(claimed)) > 1.0:
+                return s.AuditResult(
+                    passed=False,
+                    failure_type=s.AuditFailureType.NUMERIC_ERROR,
+                    repair_action=s.RepairAction.RECALCULATE,
+                    confidence=0.45,
+                    notes=f"보수 YoY 수치 불일치(추출 {float(claimed):.2f}% vs 계산 {expected:.2f}%)",
+                )
+    if (
+        agenda.agenda_type == s.AgendaType.AUDITOR_RATIFICATION
+        and "non_audit_fee_ratio" not in recalc
+    ):
+        audit_f, non_f, claimed_r = (
+            facts.get("audit_fees_usd"),
+            facts.get("non_audit_fees_usd"),
+            facts.get("non_audit_fee_ratio"),
+        )
+        if (
+            audit_f is not None
+            and non_f is not None
+            and claimed_r is not None
+            and (float(audit_f) + float(non_f)) > 0
+        ):
+            expected_r = round(float(non_f) / (float(audit_f) + float(non_f)), 4)
+            if abs(expected_r - float(claimed_r)) > 0.02:
+                return s.AuditResult(
+                    passed=False,
+                    failure_type=s.AuditFailureType.NUMERIC_ERROR,
+                    repair_action=s.RepairAction.RECALCULATE,
+                    confidence=0.45,
+                    notes=f"비감사 보수 비율 불일치(추출 {float(claimed_r):.3f} vs 계산 {expected_r:.3f})",
+                )
+    return None
+
+
+def _normalize_audit_result(
+    res: s.AuditResult, replan_count: int, max_replan: int = 2
+) -> s.AuditResult:
+    """실패 시 수리 경로 정규화 + 재계획 2회 상한 불변식 강제 (#22)."""
+    if res.passed:
+        return res
+    action = res.repair_action
+    if action == s.RepairAction.ACCEPT:
+        action = _CANONICAL_REPAIR.get(res.failure_type, s.RepairAction.ESCALATE_TIER1)
+    if action == s.RepairAction.REPLAN_SEARCH and replan_count >= max_replan:
+        action = s.RepairAction.ESCALATE_TIER1
+    return res.model_copy(update={"repair_action": action})
+
+
+def _enforce_synthesis_consistency(
+    meeting: s.MeetingBundle,
+    agenda_results: dict[str, s.AgendaAnalysisResult],
+    report: s.SynthesisReport,
+) -> s.SynthesisReport:
+    """Block 11 안전망: 유효 ID 필터링 + 보수안 반대·보수위원장 찬성 모순 강제 탐지 (#23)."""
+    valid_ids = set(agenda_results.keys())
+    recheck = [aid for aid in report.recheck_agenda_ids if aid in valid_ids]
+    issues = list(report.issues)
+
+    sops = [r for r in agenda_results.values() if r.agenda.agenda_type == s.AgendaType.SAY_ON_PAY]
+    chairs = [
+        r
+        for r in agenda_results.values()
+        if r.agenda.agenda_type == s.AgendaType.DIRECTOR_ELECTION
+        and r.agenda.extracted_facts.get("is_comp_committee_chair")
+    ]
+    for sop in sops:
+        if sop.selected_draft.recommended_vote != s.VoteChoice.AGAINST:
+            continue
+        for chair in chairs:
+            if (
+                chair.selected_draft.recommended_vote == s.VoteChoice.FOR
+                and chair.agenda.agenda_id not in recheck
+            ):
+                recheck.append(chair.agenda.agenda_id)
+                issues.append(
+                    s.SynthesisIssue(
+                        issue_id="SYN-COMP-CHAIR-01",
+                        related_agenda_ids=[sop.agenda.agenda_id, chair.agenda.agenda_id],
+                        description=(
+                            f"보수 안건({sop.agenda.agenda_id}) 반대(AGAINST) vs "
+                            f"보수위원장({chair.agenda.agenda_id}) 찬성(FOR) 모순 -> Block 9 재검증"
+                        ),
+                        suggested_action="보수위원장 안건 Block 9 재검증 및 Tier 상향",
+                    )
+                )
+    dedup_recheck = sorted(set(recheck))
+    return report.model_copy(
+        update={
+            "meeting_id": meeting.meeting_id,
+            "has_contradiction": bool(issues or dedup_recheck or report.has_contradiction),
+            "issues": issues,
+            "recheck_agenda_ids": dedup_recheck,
+        }
+    )
+
+
 class RealAgentLLMClient:
     """AgentLLMClient Protocol 구현 — 키 없으면 Mock 폴백, 있으면 실모델·캐시·비용·Langfuse."""
 
@@ -365,7 +487,7 @@ class RealAgentLLMClient:
         evs: list[s.EvidenceItem] = args[2] if len(args) > 2 else kwargs["evidences"]
         docs: set[str] = args[3] if len(args) > 3 else kwargs["valid_doc_ids"]
         rules: set[str] = args[4] if len(args) > 4 else kwargs["valid_rule_ids"]
-        # 기획서 p.6 환각 방지 하드 가드: 없는 원문/조항 ID 인용 시 LLM 호출 전 즉시 차단
+        # 기획서 p.6 환각 방지 하드 가드 1: 없는 원문/조항 ID 인용 시 GPT 호출 전 즉시 차단
         ok, invalid = validate_citations_deterministic(draft, docs, rules)
         if not ok:
             return s.AuditResult(
@@ -374,20 +496,33 @@ class RealAgentLLMClient:
                 repair_action=s.RepairAction.REDRAFT,
                 confidence=0.0,
                 notes=f"결정론적 인용 검증 실패 (없는 ID 또는 인용 누락): {', '.join(invalid)}",
+                invalid_ids=invalid,
             )
+        replan_count: int = args[5] if len(args) > 5 else kwargs["replan_count"]
+        recalc: dict[str, float] | None = (
+            args[6] if len(args) > 6 else kwargs.get("recalculated_metrics")
+        )
+        # 하드 가드 2: 수치 불일치 감지 시 결정론적 재계산(RECALCULATE) 경로로 즉시 라우팅 (#22)
+        if (num_err := _check_numeric_consistency(ag, recalc)) is not None:
+            return num_err
         data = {
             "agenda": ag.model_dump(mode="json"),
             "draft": draft.model_dump(mode="json"),
             "evidences": _wrap_evidences(evs),
             "valid_doc_ids": sorted(docs),
             "valid_rule_ids": sorted(rules),
-            "replan_count": args[5] if len(args) > 5 else kwargs["replan_count"],
-            "recalculated_metrics": (
-                args[6] if len(args) > 6 else kwargs.get("recalculated_metrics")
-            ),
+            "replan_count": replan_count,
+            "recalculated_metrics": recalc,
             "synthesis_feedback": args[7] if len(args) > 7 else kwargs.get("synthesis_feedback"),
         }
-        return self._model_call(ModelRole.GPT, s.AuditResult, "audit_draft", data)
+        res = self._model_call(
+            ModelRole.GPT,
+            s.AuditResult,
+            "audit_draft",
+            data,
+            system_prompt=pr.AUDITOR_SYSTEM_PROMPT,
+        )
+        return _normalize_audit_result(res, replan_count)
 
     def check_meeting_synthesis(
         self, meeting: s.MeetingBundle, agenda_results: dict[str, s.AgendaAnalysisResult]
@@ -406,17 +541,28 @@ class RealAgentLLMClient:
                 aid: {
                     "title": r.agenda.title,
                     "agenda_type": r.agenda.agenda_type.value,
+                    "is_comp_committee_chair": bool(
+                        r.agenda.extracted_facts.get("is_comp_committee_chair", False)
+                    ),
+                    "director_name": r.agenda.extracted_facts.get("director_name"),
+                    "detected_red_flags": r.agenda.detected_red_flags,
                     "final_tier": int(r.final_tier),
                     "recommended_vote": r.selected_draft.recommended_vote.value,
                     "engagement_flag": r.selected_draft.engagement_flag,
                     "summary": r.selected_draft.summary,
+                    "claims": [c.statement for c in r.selected_draft.claims],
                 }
                 for aid, r in agenda_results.items()
             },
         }
-        return self._model_call(
-            ModelRole.CLAUDE, s.SynthesisReport, "check_meeting_synthesis", data
+        report = self._model_call(
+            ModelRole.CLAUDE,
+            s.SynthesisReport,
+            "check_meeting_synthesis",
+            data,
+            system_prompt=pr.SYNTHESIS_SYSTEM_PROMPT,
         )
+        return _enforce_synthesis_consistency(meeting, agenda_results, report)
 
 
 def make_llm_client(**kwargs: Any) -> RealAgentLLMClient:
