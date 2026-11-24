@@ -103,12 +103,16 @@ class EdgarSecProvider:
         # meeting_id -> MeetingBundle. 파서(#12)가 agendas를 채우면 여기 bundle도 갱신한다.
         self.bundles: dict[str, MeetingBundle] = {}
 
-    def fetch_meeting(self, meeting_ref: str) -> MeetingBundle:
-        """meeting_ref = CIK. 가장 최근 DEF 14A 기준으로 MeetingBundle을 만든다."""
+    def fetch_meeting(self, meeting_ref: str, *, year: int | None = None) -> MeetingBundle:
+        """meeting_ref = CIK. 가장 최근 DEF 14A(`year`가 있으면 그해 접수분 중 최근) 기준."""
         company = list_filings(self.client, meeting_ref)
-        def14a = latest(company.filings, FormType.DEF_14A)
+        candidates = [
+            f for f in company.filings if year is None or f.filing_date.startswith(f"{year}-")
+        ]
+        def14a = latest(candidates, FormType.DEF_14A)
         if def14a is None:
-            raise LookupError(f"CIK {company.cik}의 DEF 14A가 없습니다")
+            when = f" ({year}년 접수)" if year is not None else ""
+            raise LookupError(f"CIK {company.cik}의 DEF 14A{when}가 없습니다")
         def14a, body = download_filing(self.client, def14a)
         meeting_id = f"MTG-{company.cik}-{def14a.accession_number}"
         self._def14a_by_meeting[meeting_id] = def14a
