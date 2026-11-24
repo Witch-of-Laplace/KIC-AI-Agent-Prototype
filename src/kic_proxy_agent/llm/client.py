@@ -96,6 +96,7 @@ class AgentLLMClient(Protocol):
         human_instruction: str | None = None,
         human_question_answer: str | None = None,
         recalculated_metrics: dict[str, float] | None = None,
+        audit_feedback: str | None = None,
     ) -> list[VoteDraft]: ...
 
     def audit_draft(
@@ -299,6 +300,7 @@ class MockAgentLLMClient:
         human_instruction: str | None = None,
         human_question_answer: str | None = None,
         recalculated_metrics: dict[str, float] | None = None,
+        audit_feedback: str | None = None,
     ) -> list[VoteDraft]:
         doc_ids = {e.doc_id for e in evidences}
         all_prec_ids = [p.precedent_id for p in precedents]
@@ -419,6 +421,7 @@ class MockAgentLLMClient:
                     cited_precedent_ids=all_prec_ids,
                 )
             else:
+                # 1차 시도: 각주 미발견 상태 -> 반대 초안(이후 Auditor가 각주 누락 지적하여 재탐색 트리거)
                 base = VoteDraft(
                     agenda_id=agenda.agenda_id,
                     recommended_vote=VoteChoice.AGAINST,
@@ -644,6 +647,7 @@ class MockAgentLLMClient:
             sop_flagged = sop.selected_draft.engagement_flag
             for chair in comp_chairs:
                 chair_vote = chair.selected_draft.recommended_vote
+                # 모순 케이스 1: 보수안 반대인데 보수위원장 찬성 -> Block 9 재검증
                 if sop_vote == VoteChoice.AGAINST and chair_vote == VoteChoice.FOR:
                     issues.append(
                         SynthesisIssue(
@@ -657,6 +661,7 @@ class MockAgentLLMClient:
                         )
                     )
                     recheck_ids.append(chair.agenda.agenda_id)
+                # 연계 케이스 2: 보수안에 관여 플래그가 붙었는데 보수위원장이 Tier 2 이상 심층/요약 검토에 노출되어야 함
                 elif sop_flagged and chair.final_tier >= 2:
                     issues.append(
                         SynthesisIssue(

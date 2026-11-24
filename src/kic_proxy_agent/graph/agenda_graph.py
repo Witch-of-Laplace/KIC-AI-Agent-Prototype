@@ -12,7 +12,7 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
 from langgraph.graph import END, START, StateGraph
 
@@ -23,8 +23,10 @@ from kic_proxy_agent.schemas import (
     AgendaAnalysisResult,
     AgendaType,
     AuditLogEntry,
+    InvestigationPlan,
     LessonMemory,
     RepairAction,
+    SearchBudget,
 )
 from kic_proxy_agent.tools.memory import MemoryStore
 from kic_proxy_agent.tools.retrieval import ReadOnlyToolkit
@@ -35,8 +37,28 @@ def build_agenda_graph(
     rule_engine: RuleEngine,
     llm: AgentLLMClient,
     memory: MemoryStore,
+    ablation: Any | None = None,
 ):
-    """안건 1건에 대한 Block 5~10 LangGraph를 생성 및 컴파일한다."""
+    """안건 1건에 대한 Block 5~10 LangGraph를 생성 및 컴파일한다.
+
+    `ablation`(선택): eval/benchmark.py의 AblationConfig와 동일한 4개 불리언 스위치
+    (`enable_planner`, `enable_auditor_repair`, `enable_lesson_memory`, `enable_pre_tier_skip`)를
+    지원한다 (#29 소거 실험 · 기준선 B2'). None이면 전체 B3 모드로 동작한다.
+    """
+    enable_planner = True if ablation is None else bool(ablation.enable_planner)
+    enable_auditor_repair = True if ablation is None else bool(ablation.enable_auditor_repair)
+    enable_lesson_memory = True if ablation is None else bool(ablation.enable_lesson_memory)
+    enable_pre_tier_skip = True if ablation is None else bool(ablation.enable_pre_tier_skip)
+
+    def _effective_budget(tier) -> SearchBudget:
+        bgt = rule_engine.get_search_budget(tier)
+        if not enable_pre_tier_skip and bgt.skip_investigation:
+            return SearchBudget(
+                max_search_turns=max(1, bgt.max_search_turns),
+                draft_samples=bgt.draft_samples,
+                skip_investigation=False,
+            )
+        return bgt
 
     def route_entry(
         state: AgendaGraphState,
@@ -100,9 +122,9 @@ def build_agenda_graph(
         additional_filing_note = state.get("additional_filing_note")
 
         mapped_rules = rule_engine.map_rules_for_agenda(agenda.agenda_type)
-        budget = rule_engine.get_search_budget(pre_tier.pre_tier)
+        budget = _effective_budget(pre_tier.pre_tier)
         precedents = memory.query_precedents(meeting.cik, agenda.agenda_type)
-        lessons = memory.query_lessons(agenda.agenda_type)
+        lessons = memory.query_lessons(agenda.agenda_type) if enable_lesson_memory else []
 
         replan_reason = None
         missing_queries = None
@@ -113,20 +135,46 @@ def build_agenda_graph(
             # 실제 재계획(Block 6 재진입) 시에만 replan_count 증가 (최대 2회 정확히 보장)
             replan_count += 1
 
-        plan = retry_with_backoff(
-            lambda: llm.plan_investigation(
-                agenda=agenda,
-                pre_tier=pre_tier,
-                mapped_rules=mapped_rules,
-                budget=budget,
-                precedents=precedents,
-                lessons=lessons,
-                replan_reason=replan_reason,
-                human_instruction=human_instruction,
-                human_question_answer=human_question_answer,
-                missing_queries=missing_queries,
-                additional_filing_note=additional_filing_note,
+        if enable_planner:
+            plan = retry_with_backoff(
+                lambda: llm.plan_investigation(
+                    agenda=agenda,
+                    pre_tier=pre_tier,
+                    mapped_rules=mapped_rules,
+                    budget=budget,
+                    precedents=precedents,
+                    lessons=lessons,
+                    replan_reason=replan_reason,
+                    human_instruction=human_instruction,
+                    human_question_answer=human_question_answer,
+                    missing_queries=missing_queries,
+                    additional_filing_note=additional_filing_note,
+                )
             )
+        else:
+            # Planner 비활성 스위치(#29, B2' / B3_no_planner): LLM 계획 없이 고정 쿼리 사용
+            plan = InvestigationPlan(
+                agenda_id=agenda.agenda_id,
+                hypothesis="고정 파이프라인(Planner 비활성): 안건 제목 기반 1회 탐색",
+                required_evidence=["기본 추출 표"],
+                planned_queries=[] if budget.skip_investigation else [agenda.title],
+                mapped_rule_ids=[str(r["rule_id"]) for r in mapped_rules if r.get("rule_id")],
+                budget=budget,
+            )
+        # Tier 예산 하드 가드: LLM 출력이 예산을 초과하지 못하도록 그래프 레벨에서도 강제 (#20)
+        clamped_queries = (
+            []
+            if budget.skip_investigation
+            else list(dict.fromkeys(q.strip() for q in plan.planned_queries if q.strip()))[
+                : max(0, budget.max_search_turns)
+            ]
+        )
+        plan = plan.model_copy(
+            update={
+                "agenda_id": agenda.agenda_id,
+                "budget": budget,
+                "planned_queries": clamped_queries,
+            }
         )
         memory.append_audit_log(
             AuditLogEntry(
@@ -153,6 +201,7 @@ def build_agenda_graph(
         meeting = state["meeting"]
         agenda = state["agenda"]
         plan = state["plan"]
+        budget = _effective_budget(state["pre_tier"].pre_tier)
 
         toolkit = ReadOnlyToolkit(meeting, rule_engine)
         existing_map = {e.doc_id: e for e in state.get("evidences", [])}
@@ -161,9 +210,11 @@ def build_agenda_graph(
         for item in toolkit.get_documents_by_ids(agenda.source_doc_ids):
             existing_map.setdefault(item.doc_id, item)
 
-        # 2. Tier 3가 아니고 탐색 예산이 있을 때만 추가 쿼리 실행 (비용 -45% 핵심)
-        if not plan.budget.skip_investigation:
-            for query in plan.planned_queries[: plan.budget.max_search_turns]:
+        # 2. Tier 3가 아니고 탐색 예산이 있을 때만 추가 쿼리 실행 (예산 초과 0건 보장, #20)
+        search_turns_used = 0
+        if not budget.skip_investigation:
+            for query in plan.planned_queries[: max(0, budget.max_search_turns)]:
+                search_turns_used += 1
                 hits = toolkit.search_sections_and_footnotes(query, prefer_footnotes=True, top_k=2)
                 for hit in hits:
                     existing_map.setdefault(hit.doc_id, hit)
@@ -175,7 +226,11 @@ def build_agenda_graph(
                 agenda_id=agenda.agenda_id,
                 block="Block 7 (Investigator)",
                 event="investigated",
-                detail={"doc_ids": [e.doc_id for e in evidences]},
+                detail={
+                    "doc_ids": [e.doc_id for e in evidences],
+                    "search_turns_used": search_turns_used,
+                    "budget_max_search_turns": budget.max_search_turns,
+                },
             )
         )
         return {"evidences": evidences}
@@ -184,12 +239,22 @@ def build_agenda_graph(
         meeting = state["meeting"]
         agenda = state["agenda"]
         plan = state["plan"]
+        budget = _effective_budget(state["pre_tier"].pre_tier)
         evidences = state.get("evidences", [])
         mapped_rules = rule_engine.map_rules_for_agenda(agenda.agenda_type)
         precedents = memory.query_precedents(meeting.cik, agenda.agenda_type)
         # 동종 안건 유형의 다른 기업 확정 선례도 조회 (데모 시나리오 5: 다음 기업에서 인용)
         all_type_precedents = memory.query_precedents(None, agenda.agenda_type)
         peer_precedents = [p for p in all_type_precedents if p.company_cik != meeting.cik]
+
+        # Auditor의 REDRAFT(모순·무효 인용) 피드백을 전달해 재작성 시 캐시 고착 및 맹목 재시도 방지
+        audit = state.get("audit")
+        audit_feedback: str | None = None
+        if audit and not audit.passed and audit.repair_action == RepairAction.REDRAFT:
+            parts = [f"failure={audit.failure_type.value}", audit.notes]
+            if audit.invalid_ids:
+                parts.append(f"invalid_ids={','.join(audit.invalid_ids)}")
+            audit_feedback = " | ".join(p for p in parts if p)
 
         drafts = retry_with_backoff(
             lambda: llm.draft_votes(
@@ -202,8 +267,10 @@ def build_agenda_graph(
                 human_instruction=state.get("human_instruction"),
                 human_question_answer=state.get("human_question_answer"),
                 recalculated_metrics=state.get("recalculated_metrics"),
+                audit_feedback=audit_feedback,
             )
         )
+        drafts = drafts[: max(1, budget.draft_samples)]
         selected = drafts[0]
         memory.append_audit_log(
             AuditLogEntry(
@@ -213,6 +280,7 @@ def build_agenda_graph(
                 event="drafted",
                 detail={
                     "samples": len(drafts),
+                    "budget_draft_samples": budget.draft_samples,
                     "vote": selected.recommended_vote.value,
                     "engagement_flag": selected.engagement_flag,
                     "confidence": selected.confidence,
@@ -279,8 +347,12 @@ def build_agenda_graph(
             )
         )
 
-        # Auditor 실패 시 교훈 메모리(후보) 기록 (기획서 p.5)
-        if not audit.passed and audit.repair_action == RepairAction.REPLAN_SEARCH:
+        # Auditor 실패 시 교훈 메모리(후보) 기록 (기획서 p.5; enable_lesson_memory=False면 비활성)
+        if (
+            enable_lesson_memory
+            and not audit.passed
+            and audit.repair_action == RepairAction.REPLAN_SEARCH
+        ):
             memory.save_lesson(
                 LessonMemory(
                     lesson_id=f"LES-{agenda.agenda_type.value}-FN",
@@ -319,6 +391,8 @@ def build_agenda_graph(
     def route_after_audit(
         state: AgendaGraphState,
     ) -> Literal["planner", "recalculate", "drafter", "finalize_tier"]:
+        if not enable_auditor_repair:
+            return "finalize_tier"
         audit = state["audit"]
         if audit.passed or audit.repair_action in (
             RepairAction.ACCEPT,

@@ -1,25 +1,118 @@
-"""Block 7 Investigator & Block 9 Auditor용 읽기 전용 도구 모음.
+"""Block 7 Investigator & Block 9 Auditor용 읽기 전용 하이브리드 검색 도구 (이슈 #18).
 
-기획서 p.6 보안 원칙:
+기획서 p.6 보안·검색 원칙:
 - 모든 도구는 읽기 전용(Read-Only)이며 외부 상태 변경이나 투표 제출 권한이 없다.
-- 위임장 원문은 '핵심 표·각주 우선 + 섹션 하이브리드 검색'으로 반환하고, 반드시 doc_id를 붙인다.
+- 위임장 원문은 'BM25 어휘 검색 + 문자 n-gram(또는 외부 pgvector dense_scorer) RRF 융합
+  + 핵심 표·각주 및 각주 번호 앵커 우선'으로 반환하고 반드시 doc_id를 붙인다.
 """
 
 from __future__ import annotations
 
+import math
+import re
+from collections import Counter
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
 from typing import Any
 
 from kic_proxy_agent.engine.tier_engine import RuleEngine
 from kic_proxy_agent.schemas import AgendaType, DocumentChunk, EvidenceItem, MeetingBundle
 
+DenseScorer = Callable[[str, DocumentChunk], float]
+
+_TOKEN_RE = re.compile(r"[a-z0-9가-힣]+")
+_FOOTNOTE_NUM_RE = re.compile(
+    r"(?:footnotes?|notes?|fn)(?:\s*[-_a-z]*\s*|\s+no\.?\s*)(\d+)", re.IGNORECASE
+)
+_STOPWORDS = frozenset(
+    {"the", "of", "and", "to", "in", "for", "a", "an", "is", "are", "was", "were"}
+    | {"with", "by", "on", "at", "from", "as", "that", "this", "be", "or"}
+)
+
+
+def _tokenize(text: str) -> list[str]:
+    """영문·숫자·한글 토큰화 (하이픈 분리, 불용어 제거, 각주 번호용 숫자 보존)."""
+    tokens: list[str] = []
+    for tok in _TOKEN_RE.findall(text.lower()):
+        if tok in _STOPWORDS:
+            continue
+        if len(tok) >= 2 or tok.isdigit():
+            tokens.append(tok)
+    return tokens
+
+
+def _char_ngrams(text: str, n: int = 3) -> Counter[str]:
+    """하이픈·공백·어미 변형에 강건한 문자 n-gram 빈도 벡터."""
+    compact = "".join(_TOKEN_RE.findall(text.lower()))
+    if len(compact) < n:
+        return Counter([compact]) if compact else Counter()
+    return Counter(compact[i : i + n] for i in range(len(compact) - n + 1))
+
+
+def _extract_footnote_numbers(text: str) -> set[str]:
+    return set(_FOOTNOTE_NUM_RE.findall(text))
+
+
+def _cosine_similarity(a: Counter[str], norm_a: float, b: Counter[str], norm_b: float) -> float:
+    if norm_a == 0.0 or norm_b == 0.0:
+        return 0.0
+    if len(a) > len(b):
+        a, b = b, a
+    dot = sum(val * b[k] for k, val in a.items() if k in b)
+    return dot / (norm_a * norm_b)
+
+
+@dataclass(frozen=True)
+class RetrievalEvalReport:
+    """각주 질의 세트 Recall@K 평가 결과 (이슈 #18 완료 기준 보고용)."""
+
+    k: int
+    total_queries: int
+    hits: int
+    recall_at_k_pct: float
+    missed_queries: list[str] = field(default_factory=list)
+
 
 class ReadOnlyToolkit:
-    """안건 탐색과 검증을 위한 읽기 전용 도구 집합."""
+    """안건 탐색과 검증을 위한 읽기 전용 하이브리드 검색 도구 집합."""
 
-    def __init__(self, meeting: MeetingBundle, rule_engine: RuleEngine) -> None:
+    def __init__(
+        self,
+        meeting: MeetingBundle,
+        rule_engine: RuleEngine,
+        *,
+        dense_scorer: DenseScorer | None = None,
+    ) -> None:
         self.meeting = meeting
         self.rule_engine = rule_engine
-        self._docs_by_id: dict[str, DocumentChunk] = {d.doc_id: d for d in meeting.documents}
+        self.dense_scorer = dense_scorer
+        self._docs: list[DocumentChunk] = list(meeting.documents)
+        self._docs_by_id: dict[str, DocumentChunk] = {d.doc_id: d for d in self._docs}
+
+        # BM25 및 문자 3-gram 인덱스 사전 구축 (섹션 제목·doc_id 가중치 2x)
+        self._tf: list[Counter[str]] = []
+        self._doc_len: list[int] = []
+        self._df: Counter[str] = Counter()
+        self._ngrams: list[tuple[Counter[str], float]] = []
+        self._fn_anchors: list[set[str]] = []
+
+        for doc in self._docs:
+            sec_tokens = _tokenize(f"{doc.doc_id} {doc.section}")
+            body_tokens = _tokenize(doc.text)
+            tf = Counter(body_tokens)
+            for tok in sec_tokens:
+                tf[tok] += 2
+            self._tf.append(tf)
+            self._doc_len.append(sum(tf.values()))
+            for tok in tf:
+                self._df[tok] += 1
+
+            ng = _char_ngrams(f"{doc.section} {doc.text}")
+            norm = math.sqrt(sum(v * v for v in ng.values()))
+            self._ngrams.append((ng, norm))
+            self._fn_anchors.append(_extract_footnote_numbers(f"{doc.doc_id} {doc.section}"))
+
+        self._avgdl = (sum(self._doc_len) / len(self._doc_len)) if self._doc_len else 1.0
 
     def get_valid_doc_ids(self) -> set[str]:
         return set(self._docs_by_id.keys())
@@ -30,16 +123,30 @@ class ReadOnlyToolkit:
         for doc_id in doc_ids:
             doc = self._docs_by_id.get(doc_id)
             if doc:
-                items.append(
-                    EvidenceItem(
-                        doc_id=doc.doc_id,
-                        section=doc.section,
-                        page=doc.page,
-                        kind=doc.kind,
-                        snippet=doc.text,
-                    )
-                )
+                items.append(self._to_evidence(doc))
         return items
+
+    def _bm25_scores(
+        self, query_tokens: list[str], *, k1: float = 1.5, b: float = 0.75
+    ) -> list[float]:
+        n_docs = len(self._docs)
+        if not query_tokens or n_docs == 0:
+            return [0.0] * n_docs
+        unique_q = set(query_tokens)
+        scores = [0.0] * n_docs
+        for idx, tf in enumerate(self._tf):
+            dl = self._doc_len[idx] or 1
+            denom_norm = k1 * (1.0 - b + b * (dl / self._avgdl))
+            total = 0.0
+            for tok in unique_q:
+                freq = tf.get(tok, 0)
+                if freq == 0:
+                    continue
+                df = self._df[tok]
+                idf = math.log(1.0 + (n_docs - df + 0.5) / (df + 0.5))
+                total += idf * ((freq * (k1 + 1.0)) / (freq + denom_norm))
+            scores[idx] = total
+        return scores
 
     def search_sections_and_footnotes(
         self,
@@ -48,29 +155,93 @@ class ReadOnlyToolkit:
         prefer_footnotes: bool = True,
         top_k: int = 3,
     ) -> list[EvidenceItem]:
-        """핵심 표·각주 우선 + 키워드/섹션 검색 (추후 pgvector 하이브리드 검색으로 고도화)."""
-        tokens = [t.lower() for t in query.replace(",", " ").split() if len(t) >= 2]
-        scored: list[tuple[float, DocumentChunk]] = []
+        """BM25 + 문자 n-gram/외부 dense RRF 하이브리드 검색 (핵심 표·각주 우선)."""
+        if not self._docs or not query.strip() or top_k <= 0:
+            return []
 
-        for doc in self.meeting.documents:
-            haystack = f"{doc.section} {doc.text}".lower()
-            hits = sum(1 for tok in tokens if tok in haystack)
-            if hits == 0:
-                continue
-            boost = 0.5 if (prefer_footnotes and doc.kind in ("footnote", "table")) else 0.0
-            scored.append((hits + boost, doc))
+        q_tokens = _tokenize(query)
+        q_ng = _char_ngrams(query)
+        q_norm = math.sqrt(sum(v * v for v in q_ng.values()))
+        q_fn_nums = _extract_footnote_numbers(query)
 
-        scored.sort(key=lambda pair: pair[0], reverse=True)
-        return [
-            EvidenceItem(
-                doc_id=doc.doc_id,
-                section=doc.section,
-                page=doc.page,
-                kind=doc.kind,
-                snippet=doc.text,
-            )
-            for _, doc in scored[:top_k]
-        ]
+        bm25 = self._bm25_scores(q_tokens)
+        ng_scores = [_cosine_similarity(q_ng, q_norm, ng, norm) for ng, norm in self._ngrams]
+        dense_scores = (
+            [float(self.dense_scorer(query, doc)) for doc in self._docs]
+            if self.dense_scorer is not None
+            else None
+        )
+
+        # 하이브리드 점수 융합: 정규화 BM25(매칭 강도 보존) + RRF(랭크 안정성) + n-gram/dense
+        rrf_k = 10.0
+        rrf: dict[int, float] = {}
+        candidates: set[int] = set()
+
+        def _add_rank_list(indices_scores: list[tuple[int, float]], weight: float) -> None:
+            indices_scores.sort(key=lambda pair: pair[1], reverse=True)
+            for rank, (idx, _) in enumerate(indices_scores, start=1):
+                candidates.add(idx)
+                rrf[idx] = rrf.get(idx, 0.0) + weight / (rrf_k + rank)
+
+        bm25_hits = [(i, s) for i, s in enumerate(bm25) if s > 0.0]
+        if bm25_hits:
+            _add_rank_list(bm25_hits, weight=1.2)
+
+        ng_hits = [(i, s) for i, s in enumerate(ng_scores) if s >= 0.14]
+        if ng_hits:
+            _add_rank_list(ng_hits, weight=0.8)
+
+        if dense_scores is not None:
+            dense_hits = [(i, s) for i, s in enumerate(dense_scores) if s >= 0.20]
+            if dense_hits:
+                _add_rank_list(dense_hits, weight=1.4)
+
+        if not candidates:
+            return []
+
+        max_bm25 = max((bm25[i] for i in candidates), default=0.0)
+        max_rrf = max(rrf.values(), default=1.0)
+        max_dense = (
+            max((dense_scores[i] for i in candidates if dense_scores[i] >= 0.20), default=0.0)
+            if dense_scores is not None
+            else 0.0
+        )
+
+        fused: dict[int, float] = {}
+        for idx in candidates:
+            bm25_norm = (bm25[idx] / max_bm25) if max_bm25 > 0.0 else 0.0
+            rrf_norm = rrf.get(idx, 0.0) / max_rrf
+            ng_val = ng_scores[idx] if ng_scores[idx] >= 0.14 else 0.0
+            if dense_scores is not None and max_dense > 0.0:
+                dense_norm = (dense_scores[idx] / max_dense) if dense_scores[idx] >= 0.20 else 0.0
+                score = 0.45 * bm25_norm + 0.35 * dense_norm + 0.10 * ng_val + 0.10 * rrf_norm
+            else:
+                score = 0.60 * bm25_norm + 0.20 * ng_val + 0.20 * rrf_norm
+
+            # 표·각주 우선 가산(동급 매칭 타이브레이크) 및 명시적 각주 번호 앵커("Footnote 4") 강가산
+            doc = self._docs[idx]
+            if prefer_footnotes and doc.kind in ("footnote", "table"):
+                score += 0.08
+            if q_fn_nums and doc.kind == "footnote" and (q_fn_nums & self._fn_anchors[idx]):
+                score += 0.35
+            fused[idx] = score
+
+        ranked = sorted(
+            fused.items(),
+            key=lambda pair: (pair[1], bm25[pair[0]], ng_scores[pair[0]]),
+            reverse=True,
+        )
+        return [self._to_evidence(self._docs[idx]) for idx, _ in ranked[:top_k]]
+
+    @staticmethod
+    def _to_evidence(doc: DocumentChunk) -> EvidenceItem:
+        return EvidenceItem(
+            doc_id=doc.doc_id,
+            section=doc.section,
+            page=doc.page,
+            kind=doc.kind,
+            snippet=doc.text,
+        )
 
     def lookup_rules(self, agenda_type: AgendaType) -> list[dict[str, Any]]:
         """검색 없이 안건 유형 -> KIC 규칙 조항(L1 -> L2 -> L3) 직접 매핑."""
@@ -82,3 +253,36 @@ class ReadOnlyToolkit:
         if prev_value == 0:
             return 0.0
         return round(((curr_value - prev_value) / prev_value) * 100.0, 2)
+
+
+def evaluate_recall_at_k(
+    toolkit: ReadOnlyToolkit,
+    query_set: Sequence[tuple[str, set[str]]],
+    *,
+    k: int = 5,
+    prefer_footnotes: bool = True,
+) -> RetrievalEvalReport:
+    """각주·섹션 질의 세트에서 정답 doc_id가 상위 k개 안에 드는 비율(Recall@K)을 계산한다."""
+    total = len(query_set)
+    if total == 0:
+        return RetrievalEvalReport(k=k, total_queries=0, hits=0, recall_at_k_pct=0.0)
+
+    hits = 0
+    missed: list[str] = []
+    for query, expected_doc_ids in query_set:
+        results = toolkit.search_sections_and_footnotes(
+            query, prefer_footnotes=prefer_footnotes, top_k=k
+        )
+        returned_ids = {item.doc_id for item in results}
+        if returned_ids & expected_doc_ids:
+            hits += 1
+        else:
+            missed.append(query)
+
+    return RetrievalEvalReport(
+        k=k,
+        total_queries=total,
+        hits=hits,
+        recall_at_k_pct=round((hits / total) * 100.0, 2),
+        missed_queries=missed,
+    )

@@ -10,7 +10,6 @@
 
 from __future__ import annotations
 
-import csv
 import shutil
 import sys
 from pathlib import Path
@@ -20,6 +19,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from langgraph.types import Command
 
+from kic_proxy_agent.engine.approval import render_vote_instruction_csv
 from kic_proxy_agent.engine.tier_engine import RuleEngine
 from kic_proxy_agent.graph.meeting_graph import build_meeting_graph
 from kic_proxy_agent.llm.client import MockAgentLLMClient
@@ -34,34 +34,8 @@ def _write_deliverable(out_dir: Path, deliverable) -> tuple[Path, Path]:
     md_path.write_text(deliverable.executive_summary_md, encoding="utf-8")
 
     csv_path = out_dir / f"{deliverable.meeting_id}_voting_instructions.csv"
-    with csv_path.open("w", newline="", encoding="utf-8-sig") as f:
-        writer = csv.DictWriter(
-            f,
-            fieldnames=[
-                "meeting_id",
-                "company_name",
-                "ticker",
-                "meeting_date",
-                "proposal_number",
-                "agenda_title",
-                "mock_agency_rec",
-                "differs_from_agency",
-                "final_vote",
-                "engagement_flag",
-                "final_tier",
-                "reviewer",
-                "rationale",
-                "evidence_ids",
-                "rule_ids",
-                "rules_version",
-            ],
-        )
-        writer.writeheader()
-        for row in deliverable.voting_instructions:
-            dumped = row.model_dump(mode="json")
-            dumped["evidence_ids"] = ";".join(row.evidence_ids)
-            dumped["rule_ids"] = ";".join(row.rule_ids)
-            writer.writerow(dumped)
+    # utf-8-sig: Excel에서 한글이 깨지지 않게 BOM 포함, 줄바꿈은 렌더러가 CRLF로 쓴다
+    csv_path.write_bytes(render_vote_instruction_csv(deliverable).encode("utf-8-sig"))
     return md_path, csv_path
 
 

@@ -363,6 +363,9 @@ class VotingInstructionRow(BaseModel):
     evidence_ids: list[str]
     rule_ids: list[str]
     rules_version: str = "0.2.0-mvp"
+    # 이슈 #25: CSV 끝에 덧붙이는 안건 식별 컬럼 (기존 컬럼 순서·이름 유지)
+    agenda_id: str | None = None
+    agenda_type: AgendaType | None = None
 
 
 class FinalDeliverable(BaseModel):
