@@ -247,6 +247,15 @@ def build_agenda_graph(
         all_type_precedents = memory.query_precedents(None, agenda.agenda_type)
         peer_precedents = [p for p in all_type_precedents if p.company_cik != meeting.cik]
 
+        # Auditor의 REDRAFT(모순·무효 인용) 피드백을 전달해 재작성 시 캐시 고착 및 맹목 재시도 방지
+        audit = state.get("audit")
+        audit_feedback: str | None = None
+        if audit and not audit.passed and audit.repair_action == RepairAction.REDRAFT:
+            parts = [f"failure={audit.failure_type.value}", audit.notes]
+            if audit.invalid_ids:
+                parts.append(f"invalid_ids={','.join(audit.invalid_ids)}")
+            audit_feedback = " | ".join(p for p in parts if p)
+
         drafts = retry_with_backoff(
             lambda: llm.draft_votes(
                 agenda=agenda,
@@ -258,6 +267,7 @@ def build_agenda_graph(
                 human_instruction=state.get("human_instruction"),
                 human_question_answer=state.get("human_question_answer"),
                 recalculated_metrics=state.get("recalculated_metrics"),
+                audit_feedback=audit_feedback,
             )
         )
         drafts = drafts[: max(1, budget.draft_samples)]
