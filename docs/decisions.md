@@ -12,6 +12,7 @@
 - 2026-11-24 · 13F weight_bps 분모는 informationTable 전체 행 합계(put/call 포함), put/call 행은 의결권이 없어 HoldingRecord에서 제외하고 위치만 보고, 2023-01-03 이후 접수분 value는 달러→천 달러로 환산 · 보고서 합계 대비 비중 + 13F 단위 개정 반영 (#6)
 - 2026-11-24 · N-PX `WITHHOLD`는 AGAINST로, 빈도 투표(1 YEAR 등)·분할 투표는 레코드를 만들지 않고 skipped로 보고 · VoteChoice 3종에 없는 값을 지어내지 않음 (#6)
 - 2026-11-24 · 8-K 5.07은 머리행이 투표 항목만인 단일 결과 표만 파싱(이사 후보별·빈도 표 제외), 표 안 대시(—)는 0표 · 안건 종류는 표 바로 앞 글로 판단 (#6)
+- 2026-11-24 · DEF 14A doc_id는 `{prefix}-{섹션KEY}`(SCT·CDA·PVP·PROP-n 등, 중복은 -2) / `{섹션}-TABLE-n` / `FN-{표·섹션}-{마커}`로 원문에서 결정론적으로 붙이고, 파서는 표준 라이브러리 html.parser만 쓴다 · 재파싱해도 인용 ID가 바뀌지 않고 CI(dev 의존성)에서 bs4 없이 돈다
 - 2026-11-23 · 투표 지시 CSV는 FinalDeliverable.voting_instructions 하나를 출처로, 기존 컬럼은 그대로 두고 VotingInstructionRow에 Optional agenda_id·agenda_type를 끝에 추가한다. 셀 값은 수식 주입을 막도록 처리하고 utf-8-sig·CRLF로 저장한다 · 대행사 업로드 형식 호환, Excel 한글 표시, 수식 실행 차단 (#25)
 - 2026-11-23 · 원문에 페이지 번호가 없는 DocumentChunk(추가 공시 HTML 등)는 `page=0`으로 표기한다 · `page`가 필수 int라 None 불가, 지어낸 쪽번호(1)를 쓰지 않기 위해 (#26)
 - 2026-11-23 · Postgres 저장소는 모델을 JSONB payload로 두고 조회 컬럼은 generated column으로 만든다. DATABASE_URL이 있으면 Postgres/PostgresSaver, 없으면 로컬 JSON/MemorySaver · 스키마 변경 때 컬럼 동기화가 필요 없고, Mock 데모·테스트는 DB 없이 돈다
