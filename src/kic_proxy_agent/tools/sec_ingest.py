@@ -15,7 +15,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Protocol
 
+from kic_proxy_agent.engine.quality_gate import reconcile_xbrl
 from kic_proxy_agent.ingest.additional_filings import build_additional_filing_event
+from kic_proxy_agent.ingest.comp_extract import CompExtraction, CompFallback, extract_sct
 from kic_proxy_agent.ingest.def14a_parser import ParsedDef14A, parse_def14a
 from kic_proxy_agent.ingest.edgar_client import EdgarClient
 from kic_proxy_agent.ingest.edgar_filings import (
@@ -88,8 +90,12 @@ class EdgarSecProvider:
     원문에 없는 값은 만들지 않으므로 못 찾은 meeting_date 등은 비워 둔다.
     """
 
-    def __init__(self, client: EdgarClient | None = None) -> None:
+    def __init__(
+        self, client: EdgarClient | None = None, comp_fallback: CompFallback | None = None
+    ) -> None:
         self.client = client or EdgarClient()
+        self.comp_fallback = comp_fallback  # 보수 표 mini 폴백 (#13, 기본 없음)
+        self.comp_extractions: dict[str, CompExtraction] = {}  # meeting_id -> SCT 추출
         self._def14a_by_meeting: dict[str, FilingMetadata] = {}
         self._filings_by_meeting: dict[str, list[FilingMetadata]] = {}
         self.raw_documents: dict[str, bytes] = {}  # meeting_id -> DEF 14A 원문 (파서 입력)
@@ -97,18 +103,23 @@ class EdgarSecProvider:
         # meeting_id -> MeetingBundle. 파서(#12)가 agendas를 채우면 여기 bundle도 갱신한다.
         self.bundles: dict[str, MeetingBundle] = {}
 
-    def fetch_meeting(self, meeting_ref: str) -> MeetingBundle:
-        """meeting_ref = CIK. 가장 최근 DEF 14A 기준으로 MeetingBundle을 만든다."""
+    def fetch_meeting(self, meeting_ref: str, *, year: int | None = None) -> MeetingBundle:
+        """meeting_ref = CIK. 가장 최근 DEF 14A(`year`가 있으면 그해 접수분 중 최근) 기준."""
         company = list_filings(self.client, meeting_ref)
-        def14a = latest(company.filings, FormType.DEF_14A)
+        candidates = [
+            f for f in company.filings if year is None or f.filing_date.startswith(f"{year}-")
+        ]
+        def14a = latest(candidates, FormType.DEF_14A)
         if def14a is None:
-            raise LookupError(f"CIK {company.cik}의 DEF 14A가 없습니다")
+            when = f" ({year}년 접수)" if year is not None else ""
+            raise LookupError(f"CIK {company.cik}의 DEF 14A{when}가 없습니다")
         def14a, body = download_filing(self.client, def14a)
         meeting_id = f"MTG-{company.cik}-{def14a.accession_number}"
         self._def14a_by_meeting[meeting_id] = def14a
         self._filings_by_meeting[meeting_id] = company.filings
         self.raw_documents[meeting_id] = body
         parsed = self.parsed_documents[meeting_id] = parse_def14a(body)
+        comp = self.comp_extractions[meeting_id] = extract_sct(parsed, self.comp_fallback)
         bundle = MeetingBundle(
             meeting_id=meeting_id,
             cik=company.cik,
@@ -119,6 +130,7 @@ class EdgarSecProvider:
             filing_url=def14a.source_url,
             filing_hash=def14a.sha256_hash or "",
             collected_at=datetime.now(UTC).isoformat(),
+            xbrl_reconciliation=reconcile_xbrl(parsed, comp),
             documents=parsed.to_chunks(),
         )
         self.bundles[meeting_id] = bundle

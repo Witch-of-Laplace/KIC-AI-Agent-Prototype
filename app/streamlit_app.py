@@ -30,6 +30,7 @@ from kic_proxy_agent.engine.approval import (
     ApprovalError,
     evidence_locations,
     format_location_md,
+    is_finished,
     render_vote_instruction_csv,
     validate_approval,
 )
@@ -194,6 +195,11 @@ def _render_state(graph, cfg, state, readonly: bool) -> None:
         for issue in syn.issues:
             st.warning(f"**[Block 11 Synthesis {issue.issue_id}]** {issue.description}")
 
+    # 그래프가 END에 도달해 결재 요약이 나오면 종료된 thread로 resume하지 않도록 버튼을 잠근다
+    finished = is_finished(state)
+    if finished:
+        st.info("이 주총은 승인이 끝났습니다. 다시 검토하려면 사이드바에서 분석을 새로 시작하세요.")
+
     results = sorted(
         state["agenda_results"].values(),
         key=lambda r: (int(r.final_tier), r.agenda.proposal_number),
@@ -250,7 +256,7 @@ def _render_state(graph, cfg, state, readonly: bool) -> None:
                 follow_up = st.text_input(
                     "추가 조사 지시 (해당 안건만 Block 6 재계획)", key=f"instr_{aid}"
                 )
-                if st.button("해당 안건만 재조사", key=f"reinv_{aid}", disabled=readonly):
+                if st.button("해당 안건만 재조사", key=f"reinv_{aid}", disabled=readonly or finished):
                     st.session_state.state = graph.invoke(
                         Command(
                             resume=[
@@ -315,7 +321,7 @@ def _render_state(graph, cfg, state, readonly: bool) -> None:
                 if st.button(
                     "이 안건 승인 저장",
                     key=f"approve_{aid}",
-                    disabled=readonly or reason_error is not None,
+                    disabled=readonly or finished or reason_error is not None,
                 ):
                     changed = (
                         VoteChoice(vote_choice) != res.selected_draft.recommended_vote
