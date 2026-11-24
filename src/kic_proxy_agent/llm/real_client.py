@@ -17,10 +17,29 @@ from pydantic import BaseModel
 
 from kic_proxy_agent import schemas as s
 from kic_proxy_agent.llm import runtime as rt
-from kic_proxy_agent.llm.client import MockAgentLLMClient, retry_with_backoff
+from kic_proxy_agent.llm.client import (
+    MockAgentLLMClient,
+    retry_with_backoff,
+    validate_citations_deterministic,
+    wrap_untrusted_document,
+)
 from kic_proxy_agent.llm.runtime import ModelRole, ProviderCaller, RawLLMResponse
 
 _M = TypeVar("_M", bound=BaseModel)
+
+
+def _wrap_evidences(evidences: list[s.EvidenceItem]) -> list[dict[str, Any]]:
+    """외부 공시 원문 조각을 프롬프트 인젝션 격리 데이터 칸으로 감싼다 (기획서 p.6)."""
+    return [
+        {
+            "doc_id": e.doc_id,
+            "section": e.section,
+            "page": e.page,
+            "kind": e.kind,
+            "content": wrap_untrusted_document(e.doc_id, e.section, e.snippet),
+        }
+        for e in evidences
+    ]
 
 
 class RealAgentLLMClient:
@@ -211,11 +230,26 @@ class RealAgentLLMClient:
                 {"agenda_id": ag.agenda_id},
             )
         pre: s.PreTierResult = args[1] if len(args) > 1 else kwargs["pre_tier"]
+        rules: list[dict[str, Any]] = args[2] if len(args) > 2 else kwargs["mapped_rules"]
         bgt: s.SearchBudget = args[3] if len(args) > 3 else kwargs["budget"]
+        precs: list[s.Precedent] = args[4] if len(args) > 4 else kwargs["precedents"]
+        lessons: list[s.LessonMemory] = args[5] if len(args) > 5 else kwargs["lessons"]
         data = {
             "agenda": ag.model_dump(mode="json"),
             "pre_tier": pre.model_dump(mode="json"),
+            "mapped_rules": rules,
             "budget": bgt.model_dump(mode="json"),
+            "precedents": [p.model_dump(mode="json") for p in precs],
+            "lessons": [ls.model_dump(mode="json") for ls in lessons],
+            "replan_reason": args[6] if len(args) > 6 else kwargs.get("replan_reason"),
+            "human_instruction": args[7] if len(args) > 7 else kwargs.get("human_instruction"),
+            "human_question_answer": (
+                args[8] if len(args) > 8 else kwargs.get("human_question_answer")
+            ),
+            "missing_queries": args[9] if len(args) > 9 else kwargs.get("missing_queries"),
+            "additional_filing_note": (
+                args[10] if len(args) > 10 else kwargs.get("additional_filing_note")
+            ),
         }
         return self._model_call(ModelRole.CLAUDE, s.InvestigationPlan, "plan_investigation", data)
 
@@ -230,11 +264,24 @@ class RealAgentLLMClient:
             )
         plan: s.InvestigationPlan = args[1] if len(args) > 1 else kwargs["plan"]
         evs: list[s.EvidenceItem] = args[2] if len(args) > 2 else kwargs["evidences"]
+        precs: list[s.Precedent] = args[3] if len(args) > 3 else kwargs["precedents"]
+        peers: list[s.Precedent] = args[4] if len(args) > 4 else kwargs["peer_precedents"]
+        rules: list[dict[str, Any]] = args[5] if len(args) > 5 else kwargs["mapped_rules"]
         n = max(1, plan.budget.draft_samples)
         base = {
             "agenda": ag.model_dump(mode="json"),
             "plan": plan.model_dump(mode="json"),
-            "evidences": [e.model_dump(mode="json") for e in evs],
+            "evidences": _wrap_evidences(evs),
+            "precedents": [p.model_dump(mode="json") for p in precs],
+            "peer_precedents": [p.model_dump(mode="json") for p in peers],
+            "mapped_rules": rules,
+            "human_instruction": args[6] if len(args) > 6 else kwargs.get("human_instruction"),
+            "human_question_answer": (
+                args[7] if len(args) > 7 else kwargs.get("human_question_answer")
+            ),
+            "recalculated_metrics": (
+                args[8] if len(args) > 8 else kwargs.get("recalculated_metrics")
+            ),
         }
         return [
             self._model_call(
@@ -257,13 +304,30 @@ class RealAgentLLMClient:
                 {"agenda_id": ag.agenda_id},
             )
         draft: s.VoteDraft = args[1] if len(args) > 1 else kwargs["draft"]
+        evs: list[s.EvidenceItem] = args[2] if len(args) > 2 else kwargs["evidences"]
         docs: set[str] = args[3] if len(args) > 3 else kwargs["valid_doc_ids"]
         rules: set[str] = args[4] if len(args) > 4 else kwargs["valid_rule_ids"]
+        # 기획서 p.6 환각 방지 하드 가드: 없는 원문/조항 ID 인용 시 LLM 호출 전 즉시 차단
+        ok, invalid = validate_citations_deterministic(draft, docs, rules)
+        if not ok:
+            return s.AuditResult(
+                passed=False,
+                failure_type=s.AuditFailureType.INVALID_CITATION,
+                repair_action=s.RepairAction.REDRAFT,
+                confidence=0.0,
+                notes=f"결정론적 인용 검증 실패 (없는 ID 또는 인용 누락): {', '.join(invalid)}",
+            )
         data = {
             "agenda": ag.model_dump(mode="json"),
             "draft": draft.model_dump(mode="json"),
+            "evidences": _wrap_evidences(evs),
             "valid_doc_ids": sorted(docs),
             "valid_rule_ids": sorted(rules),
+            "replan_count": args[5] if len(args) > 5 else kwargs["replan_count"],
+            "recalculated_metrics": (
+                args[6] if len(args) > 6 else kwargs.get("recalculated_metrics")
+            ),
+            "synthesis_feedback": args[7] if len(args) > 7 else kwargs.get("synthesis_feedback"),
         }
         return self._model_call(ModelRole.GPT, s.AuditResult, "audit_draft", data)
 
@@ -277,7 +341,21 @@ class RealAgentLLMClient:
                 lambda: self._mock.check_meeting_synthesis(meeting, agenda_results),
                 {"meeting_id": meeting.meeting_id},
             )
-        data = {"meeting_id": meeting.meeting_id, "agendas": list(agenda_results)}
+        data = {
+            "meeting_id": meeting.meeting_id,
+            "company_name": meeting.company_name,
+            "agendas": {
+                aid: {
+                    "title": r.agenda.title,
+                    "agenda_type": r.agenda.agenda_type.value,
+                    "final_tier": int(r.final_tier),
+                    "recommended_vote": r.selected_draft.recommended_vote.value,
+                    "engagement_flag": r.selected_draft.engagement_flag,
+                    "summary": r.selected_draft.summary,
+                }
+                for aid, r in agenda_results.items()
+            },
+        }
         return self._model_call(
             ModelRole.CLAUDE, s.SynthesisReport, "check_meeting_synthesis", data
         )

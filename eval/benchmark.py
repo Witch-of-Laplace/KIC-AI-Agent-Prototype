@@ -121,9 +121,15 @@ def anonymize_meeting_for_eval(meeting: MeetingBundle) -> MeetingBundle:
     masked_ticker = "[TICKER]"
     # "FY2025"처럼 글자에 붙은 연도도 가린다 (\b는 FY와 2 사이를 경계로 보지 않음)
     year_pat = re.compile(r"(?<!\d)20(2[0-9])(?!\d)")
+    company = meeting.company_name.strip()
+    ticker = meeting.ticker.strip()
+    # 빈 문자열 치환으로 본문이 파괴되거나 1글자 티커("T" 등)가 일반 단어를 훼손하지 않게 경계 매칭
+    ticker_pat = re.compile(rf"(?<!\w){re.escape(ticker)}(?!\w)") if ticker else None
 
     def _mask(text: str) -> str:
-        out = text.replace(meeting.company_name, masked_name).replace(meeting.ticker, masked_ticker)
+        out = text.replace(company, masked_name) if company else text
+        if ticker_pat is not None:
+            out = ticker_pat.sub(masked_ticker, out)
         return year_pat.sub("20XX", out)
 
     new_docs = [

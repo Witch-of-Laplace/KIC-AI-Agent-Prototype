@@ -17,7 +17,15 @@ from kic_proxy_agent.llm import (
     RealAgentLLMClient,
     make_llm_client,
 )
-from kic_proxy_agent.schemas import AuditResult, InvestigationPlan, SynthesisReport, VoteDraft
+from kic_proxy_agent.schemas import (
+    AuditFailureType,
+    AuditResult,
+    EvidenceItem,
+    InvestigationPlan,
+    RepairAction,
+    SynthesisReport,
+    VoteDraft,
+)
 from kic_proxy_agent.tools.memory import LocalJsonMemoryStore
 from kic_proxy_agent.tools.sec_ingest import SampleSecProvider
 
@@ -58,8 +66,10 @@ def test_role_routing_and_partial_fallback(monkeypatch: pytest.MonkeyPatch) -> N
     bgt, rules = eng.get_search_budget(pre.pre_tier), eng.map_rules_for_agenda(ag.agenda_type)
     plan = mock.plan_investigation(ag, pre, rules, bgt, [], [])
     drafts = mock.draft_votes(ag, plan, [], [], [], rules)
+    valid_docs = {d for c in drafts[0].claims for d in c.evidence_ids}
+    valid_rules = {r for c in drafts[0].claims for r in c.rule_ids}
     audit, syn = (
-        mock.audit_draft(ag, drafts[0], [], set(), set(), 0),
+        mock.audit_draft(ag, drafts[0], [], valid_docs, valid_rules, 0),
         mock.check_meeting_synthesis(mtg, {}),
     )
 
@@ -80,7 +90,7 @@ def test_role_routing_and_partial_fallback(monkeypatch: pytest.MonkeyPatch) -> N
         },
     )
     assert isinstance(cli.plan_investigation(ag, pre, rules, bgt, [], []), InvestigationPlan)
-    assert isinstance(cli.audit_draft(ag, drafts[0], [], set(), set(), 0), AuditResult)
+    assert isinstance(cli.audit_draft(ag, drafts[0], [], valid_docs, valid_rules, 0), AuditResult)
     assert cli.extract_json("extract", "table") == {"ceo_pay": 12000000}
     assert [r for r, _ in seen] == ["claude", "gpt", "mini"] and cli.cost_tracker.summary()[
         "total_cost_krw"
@@ -91,7 +101,7 @@ def test_role_routing_and_partial_fallback(monkeypatch: pytest.MonkeyPatch) -> N
     )
     assert part.has_live_backend(ModelRole.CLAUDE) and not part.has_live_backend(ModelRole.GPT)
     assert isinstance(part.check_meeting_synthesis(mtg, {}), SynthesisReport)
-    assert isinstance(part.audit_draft(ag, drafts[0], [], set(), set(), 0), AuditResult)
+    assert isinstance(part.audit_draft(ag, drafts[0], [], valid_docs, valid_rules, 0), AuditResult)
     assert part.cost_tracker.records()[-1].provider == "mock"
 
     dc = RealAgentLLMClient(
@@ -99,6 +109,57 @@ def test_role_routing_and_partial_fallback(monkeypatch: pytest.MonkeyPatch) -> N
     )
     got = dc.draft_votes(ag, plan, [], [], [], rules)
     assert len(got) == bgt.draft_samples and all(isinstance(d, VoteDraft) for d in got)
+
+
+def test_live_audit_hard_guard_and_untrusted_evidence_wrapper(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _clear_keys(monkeypatch)
+    mock, mtg, eng = MockAgentLLMClient(), SampleSecProvider().fetch_meeting("acorp"), RuleEngine()
+    ag = mtg.agendas[2]
+    pre = eng.evaluate_pre_tier(mtg, ag, run_quality_gate(mtg))
+    bgt, rules = eng.get_search_budget(pre.pre_tier), eng.map_rules_for_agenda(ag.agenda_type)
+    plan = mock.plan_investigation(ag, pre, rules, bgt, [], [])
+    draft = mock.draft_votes(ag, plan, [], [], [], rules)[0]
+    ev = EvidenceItem(doc_id="DOC-1", section="SCT", page=10, kind="table", snippet="CEO pay $10M")
+
+    prompts: list[str] = []
+    gpt_calls = 0
+
+    def fake_gpt(model: str, _s: str, u: str, _t: float, _k: int) -> RawLLMResponse:
+        nonlocal gpt_calls
+        gpt_calls += 1
+        prompts.append(u)
+        ok_res = AuditResult(
+            passed=True,
+            failure_type=AuditFailureType.NONE,
+            repair_action=RepairAction.ACCEPT,
+            confidence=0.95,
+            notes="ok",
+        )
+        return RawLLMResponse(ok_res.model_dump_json(), model, 100, 50)
+
+    def fake_claude(model: str, _s: str, u: str, _t: float, _k: int) -> RawLLMResponse:
+        prompts.append(u)
+        return RawLLMResponse(draft.model_dump_json(), model, 100, 50)
+
+    cli = RealAgentLLMClient(
+        use_cache=False, callers={ModelRole.GPT: fake_gpt, ModelRole.CLAUDE: fake_claude}
+    )
+    # 없는 doc_id/rule_id 인용 시 GPT 호출 전 결정론적 하드 가드가 즉시 차단한다
+    bad_claim = draft.claims[0].model_copy(
+        update={"evidence_ids": ["FAKE-DOC-999"], "rule_ids": ["FAKE-RULE-999"]}
+    )
+    bad_draft = draft.model_copy(update={"claims": [bad_claim]})
+    res = cli.audit_draft(ag, bad_draft, [ev], {"DOC-1"}, {"L1-COMP-01"}, 0)
+    assert not res.passed
+    assert res.failure_type == AuditFailureType.INVALID_CITATION
+    assert res.repair_action == RepairAction.REDRAFT
+    assert gpt_calls == 0
+
+    # draft_votes는 외부 공시 원문을 <untrusted_filing_data> 데이터 칸으로 감싸고 규칙을 전달한다
+    cli.draft_votes(ag, plan, [ev], [], [], rules)
+    assert "<untrusted_filing_data" in prompts[-1] and "L1-COMP-01" in prompts[-1]
 
 
 def test_cache_retry_and_whole_proxy(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
