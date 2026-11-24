@@ -3,6 +3,9 @@
 import json
 from pathlib import Path
 
+import pytest
+
+from kic_proxy_agent.ingest.__main__ import main
 from kic_proxy_agent.ingest.edgar_client import HttpResponse
 from kic_proxy_agent.ingest.edgar_filings import SUBMISSIONS_URL, archive_url
 from kic_proxy_agent.ingest.kic_filings import (
@@ -112,3 +115,15 @@ def test_load_kic_filings_uses_index_and_since(tmp_path: Path) -> None:
     assert loaded.thirteen_f[0].holdings[0].source_accession_number == ACC_13F
     assert len(loaded.npx) == 1 and len(loaded.npx[0].records) == 3
     assert loaded.npx[0].records[0].filing_year == 2025
+
+
+def test_cli_kic_writes_json(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    client = make_client(tmp_path / "edgar", FakeTransport(_routes(1441689)))
+    out = tmp_path / "kic"
+    code = main(["kic", "--out", str(out), "--no-map"], client=client)
+    assert code == 0
+    holdings = json.loads((out / "13f_2025-06-30.json").read_text(encoding="utf-8"))
+    assert holdings["holdings"][0]["weight_bps"] == 7500
+    npx = json.loads((out / "npx_2025.json").read_text(encoding="utf-8"))
+    assert len(npx["records"]) == 3 and len(npx["skipped"]) == 2
+    assert "13F 1건" in capsys.readouterr().out
