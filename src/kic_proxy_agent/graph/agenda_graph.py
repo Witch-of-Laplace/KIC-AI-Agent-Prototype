@@ -128,6 +128,21 @@ def build_agenda_graph(
                 additional_filing_note=additional_filing_note,
             )
         )
+        # Tier 예산 하드 가드: LLM 출력이 예산을 초과하지 못하도록 그래프 레벨에서도 강제 (#20)
+        clamped_queries = (
+            []
+            if budget.skip_investigation
+            else list(dict.fromkeys(q.strip() for q in plan.planned_queries if q.strip()))[
+                : max(0, budget.max_search_turns)
+            ]
+        )
+        plan = plan.model_copy(
+            update={
+                "agenda_id": agenda.agenda_id,
+                "budget": budget,
+                "planned_queries": clamped_queries,
+            }
+        )
         memory.append_audit_log(
             AuditLogEntry(
                 meeting_id=meeting.meeting_id,
@@ -153,6 +168,7 @@ def build_agenda_graph(
         meeting = state["meeting"]
         agenda = state["agenda"]
         plan = state["plan"]
+        budget = rule_engine.get_search_budget(state["pre_tier"].pre_tier)
 
         toolkit = ReadOnlyToolkit(meeting, rule_engine)
         existing_map = {e.doc_id: e for e in state.get("evidences", [])}
@@ -161,9 +177,11 @@ def build_agenda_graph(
         for item in toolkit.get_documents_by_ids(agenda.source_doc_ids):
             existing_map.setdefault(item.doc_id, item)
 
-        # 2. Tier 3가 아니고 탐색 예산이 있을 때만 추가 쿼리 실행 (비용 -45% 핵심)
-        if not plan.budget.skip_investigation:
-            for query in plan.planned_queries[: plan.budget.max_search_turns]:
+        # 2. Tier 3가 아니고 탐색 예산이 있을 때만 추가 쿼리 실행 (예산 초과 0건 보장, #20)
+        search_turns_used = 0
+        if not budget.skip_investigation:
+            for query in plan.planned_queries[: max(0, budget.max_search_turns)]:
+                search_turns_used += 1
                 hits = toolkit.search_sections_and_footnotes(query, prefer_footnotes=True, top_k=2)
                 for hit in hits:
                     existing_map.setdefault(hit.doc_id, hit)
@@ -175,7 +193,11 @@ def build_agenda_graph(
                 agenda_id=agenda.agenda_id,
                 block="Block 7 (Investigator)",
                 event="investigated",
-                detail={"doc_ids": [e.doc_id for e in evidences]},
+                detail={
+                    "doc_ids": [e.doc_id for e in evidences],
+                    "search_turns_used": search_turns_used,
+                    "budget_max_search_turns": budget.max_search_turns,
+                },
             )
         )
         return {"evidences": evidences}
@@ -184,6 +206,7 @@ def build_agenda_graph(
         meeting = state["meeting"]
         agenda = state["agenda"]
         plan = state["plan"]
+        budget = rule_engine.get_search_budget(state["pre_tier"].pre_tier)
         evidences = state.get("evidences", [])
         mapped_rules = rule_engine.map_rules_for_agenda(agenda.agenda_type)
         precedents = memory.query_precedents(meeting.cik, agenda.agenda_type)
@@ -204,6 +227,7 @@ def build_agenda_graph(
                 recalculated_metrics=state.get("recalculated_metrics"),
             )
         )
+        drafts = drafts[: max(1, budget.draft_samples)]
         selected = drafts[0]
         memory.append_audit_log(
             AuditLogEntry(
@@ -213,6 +237,7 @@ def build_agenda_graph(
                 event="drafted",
                 detail={
                     "samples": len(drafts),
+                    "budget_draft_samples": budget.draft_samples,
                     "vote": selected.recommended_vote.value,
                     "engagement_flag": selected.engagement_flag,
                     "confidence": selected.confidence,
