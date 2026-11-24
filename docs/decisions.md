@@ -9,3 +9,4 @@
 - 2026-11-23 · Claude 리뷰봇은 Ready for review·@claude 호출 때만 돈다 · 김영건 구독 사용량 절약
 - 2026-11-23 · CIK는 10자리(앞자리 0) 문자열로 정규화해 저장한다 (`normalize_cik`) · EDGAR URL·N-PX·13F 매칭 키를 통일
 - 2026-11-23 · 주총 찬성률은 기본 찬성/(찬성+반대), 기권 포함 여부는 `support_pct(include_abstentions=)`로 호출부가 정한다 · L1 "지지율 70%" 규칙의 분모 정의를 출처에서 확인 전까지 열어 둠 (#16에서 확정)
+- 2026-11-24 · DEF 14A doc_id는 `{prefix}-{섹션KEY}`(SCT·CDA·PVP·PROP-n 등, 중복은 -2) / `{섹션}-TABLE-n` / `FN-{표·섹션}-{마커}`로 원문에서 결정론적으로 붙이고, 파서는 표준 라이브러리 html.parser만 쓴다 · 재파싱해도 인용 ID가 바뀌지 않고 CI(dev 의존성)에서 bs4 없이 돈다

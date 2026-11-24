@@ -15,6 +15,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Protocol
 
+from kic_proxy_agent.ingest.def14a_parser import ParsedDef14A, parse_def14a
 from kic_proxy_agent.ingest.edgar_client import EdgarClient
 from kic_proxy_agent.ingest.edgar_filings import (
     additional_filings_after,
@@ -72,9 +73,9 @@ class SampleSecProvider:
 class EdgarSecProvider:
     """SEC EDGAR 실데이터 프로바이더 (이슈 #5: Block 1 수집까지).
 
-    현재 단계에서는 최신 DEF 14A를 찾아 원문을 캐시에 받고, 메타데이터만 채운
-    MeetingBundle을 돌려준다. 섹션·각주(documents)와 안건(agendas)은 파서(#12)와
-    추출(#13·#14)이 채운다. 원문에 없는 값은 만들지 않으므로 meeting_date 등은 비워 둔다.
+    최신 DEF 14A를 찾아 원문을 캐시에 받고, 파서(#12)로 섹션·표·각주(documents)와
+    원문에 적힌 주총일을 채운다. 안건(agendas)은 추출(#13·#14)이 채운다.
+    원문에 없는 값은 만들지 않으므로 못 찾은 meeting_date 등은 비워 둔다.
     """
 
     def __init__(self, client: EdgarClient | None = None) -> None:
@@ -82,6 +83,7 @@ class EdgarSecProvider:
         self._def14a_by_meeting: dict[str, FilingMetadata] = {}
         self._filings_by_meeting: dict[str, list[FilingMetadata]] = {}
         self.raw_documents: dict[str, bytes] = {}  # meeting_id -> DEF 14A 원문 (파서 입력)
+        self.parsed_documents: dict[str, ParsedDef14A] = {}  # 표 행·열·XBRL 사실 (#13·#14 입력)
 
     def fetch_meeting(self, meeting_ref: str) -> MeetingBundle:
         """meeting_ref = CIK. 가장 최근 DEF 14A 기준으로 MeetingBundle을 만든다."""
@@ -94,16 +96,18 @@ class EdgarSecProvider:
         self._def14a_by_meeting[meeting_id] = def14a
         self._filings_by_meeting[meeting_id] = company.filings
         self.raw_documents[meeting_id] = body
+        parsed = self.parsed_documents[meeting_id] = parse_def14a(body)
         return MeetingBundle(
             meeting_id=meeting_id,
             cik=company.cik,
             company_name=company.name,
             ticker=company.tickers[0] if company.tickers else "",
-            meeting_date="",  # 파서(#12)가 원문에서 채움
+            meeting_date=parsed.meeting_date or "",
             filing_type=def14a.form_type.value,
             filing_url=def14a.source_url,
             filing_hash=def14a.sha256_hash or "",
             collected_at=datetime.now(UTC).isoformat(),
+            documents=parsed.to_chunks(),
         )
 
     def find_additional_filings(self, meeting_id: str) -> list[FilingMetadata]:
