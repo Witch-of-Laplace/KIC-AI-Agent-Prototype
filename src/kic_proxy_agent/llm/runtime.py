@@ -1,0 +1,314 @@
+"""LLM 런타임 공통 계층 (이슈 #10 1/2): 모델 슬롯, 디스크 캐시, 토큰·원화 비용 집계, Langfuse.
+
+`anthropic`·`openai`·`langfuse`는 선택 extra이므로 실제 호출 시에만 lazy import한다.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import threading
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from enum import StrEnum
+from pathlib import Path
+from typing import Any
+
+DEFAULT_CACHE_DIR = Path(__file__).resolve().parents[3] / "data" / "cache" / "llm"
+DEFAULT_USD_TO_KRW = 1400.0
+_FENCE_RE = re.compile(r"^```(?:json)?\s*\n?(.*?)\n?```$", re.DOTALL | re.IGNORECASE)
+
+
+class ModelRole(StrEnum):
+    """기획서 p.6 역할별 LLM 슬롯 (Claude: 에이전트, GPT: 이종 교차 검토, mini: 추출 폴백)."""
+
+    CLAUDE = "claude"
+    GPT = "gpt"
+    MINI = "mini"
+
+
+DEFAULT_MODELS: dict[ModelRole, str] = {
+    ModelRole.CLAUDE: "claude-sonnet-4-5-20250929",
+    ModelRole.GPT: "gpt-4o",
+    ModelRole.MINI: "gpt-4o-mini",
+}
+MODEL_ENV_VARS: dict[ModelRole, str] = {
+    ModelRole.CLAUDE: "KIC_CLAUDE_MODEL",
+    ModelRole.GPT: "KIC_GPT_MODEL",
+    ModelRole.MINI: "KIC_MINI_MODEL",
+}
+DEFAULT_PRICING_USD_PER_1M: dict[str, tuple[float, float]] = {
+    "claude-sonnet-4-5-20250929": (3.00, 15.00),
+    "claude-sonnet": (3.00, 15.00),
+    "claude-haiku": (0.80, 4.00),
+    "gpt-4o": (2.50, 10.00),
+    "gpt-4o-mini": (0.15, 0.60),
+    "mock": (0.0, 0.0),
+}
+
+
+@dataclass(frozen=True)
+class RawLLMResponse:
+    text: str
+    model: str
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cached: bool = False
+    provider: str = ""
+
+
+ProviderCaller = Callable[[str, str, str, float, int], RawLLMResponse]
+
+
+@dataclass(frozen=True)
+class LLMCallRecord:
+    role: str
+    provider: str
+    model: str
+    operation: str
+    input_tokens: int
+    output_tokens: int
+    cost_usd: float
+    cost_krw: float
+    cached: bool
+    latency_ms: float
+    timestamp: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
+    metadata: dict[str, Any] = field(default_factory=dict)
+
+
+def estimate_cost(
+    model: str,
+    input_tokens: int,
+    output_tokens: int,
+    *,
+    pricing: dict[str, tuple[float, float]] | None = None,
+    usd_to_krw: float = DEFAULT_USD_TO_KRW,
+) -> tuple[float, float]:
+    table = pricing or DEFAULT_PRICING_USD_PER_1M
+    rates = table.get(model) or next(
+        (v for k, v in table.items() if model.startswith(k)), (0.0, 0.0)
+    )
+    usd = (input_tokens * rates[0] + output_tokens * rates[1]) / 1_000_000.0
+    return round(usd, 8), round(usd * usd_to_krw, 4)
+
+
+def strip_json_fence(text: str) -> str:
+    m = _FENCE_RE.match(text.strip())
+    return m.group(1).strip() if m else text.strip()
+
+
+class ResponseCache:
+    """요청 해시 기반 디스크 JSON 응답 캐시 (`data/cache/llm/`, 스레드 안전·원자적 쓰기)."""
+
+    def __init__(self, cache_dir: Path | None = None) -> None:
+        self.cache_dir, self._lock = cache_dir or DEFAULT_CACHE_DIR, threading.Lock()
+
+    @staticmethod
+    def make_key(model: str, system: str, user: str, temperature: float, max_tokens: int) -> str:
+        body = {"m": model, "s": system, "u": user, "t": temperature, "k": max_tokens}
+        return hashlib.sha256(
+            json.dumps(body, sort_keys=True, ensure_ascii=False).encode()
+        ).hexdigest()
+
+    def _path(self, key: str) -> Path:
+        return self.cache_dir / key[:2] / f"{key}.json"
+
+    def get(self, key: str) -> RawLLMResponse | None:
+        path = self._path(key)
+        with self._lock:
+            if not path.exists():
+                return None
+            try:
+                d = json.loads(path.read_text(encoding="utf-8"))
+                return RawLLMResponse(
+                    str(d["text"]),
+                    str(d["model"]),
+                    int(d.get("input_tokens", 0)),
+                    int(d.get("output_tokens", 0)),
+                    True,
+                    str(d.get("provider", "cache")),
+                )
+            except (OSError, ValueError, KeyError, TypeError):
+                return None
+
+    def set(self, key: str, resp: RawLLMResponse) -> None:
+        path = self._path(key)
+        data = {
+            k: getattr(resp, k)
+            for k in ("text", "model", "input_tokens", "output_tokens", "provider")
+        }
+        with self._lock:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+            tmp.replace(path)
+
+
+class CostTracker:
+    """모든 LLM 호출의 토큰·USD·원화(KRW) 비용을 스레드 안전하게 집계한다."""
+
+    def __init__(
+        self,
+        *,
+        usd_to_krw: float | None = None,
+        pricing: dict[str, tuple[float, float]] | None = None,
+    ) -> None:
+        rate = usd_to_krw if usd_to_krw is not None else os.environ.get("KIC_USD_KRW_RATE")
+        self.usd_to_krw = float(rate) if rate is not None else DEFAULT_USD_TO_KRW
+        self.pricing = pricing or DEFAULT_PRICING_USD_PER_1M
+        self._lock = threading.Lock()
+        self._records: list[LLMCallRecord] = []
+
+    def record(
+        self,
+        role: str,
+        provider: str,
+        model: str,
+        operation: str,
+        input_tokens: int = 0,
+        output_tokens: int = 0,
+        *,
+        cached: bool = False,
+        latency_ms: float = 0.0,
+        metadata: dict[str, Any] | None = None,
+    ) -> LLMCallRecord:
+        usd, krw = (
+            (0.0, 0.0)
+            if cached or provider == "mock"
+            else estimate_cost(
+                model, input_tokens, output_tokens, pricing=self.pricing, usd_to_krw=self.usd_to_krw
+            )
+        )
+        rec = LLMCallRecord(
+            role,
+            provider,
+            model,
+            operation,
+            input_tokens,
+            output_tokens,
+            usd,
+            krw,
+            cached,
+            round(latency_ms, 2),
+            metadata=dict(metadata or {}),
+        )
+        with self._lock:
+            self._records.append(rec)
+        return rec
+
+    def records(self) -> list[LLMCallRecord]:
+        with self._lock:
+            return list(self._records)
+
+    def summary(self) -> dict[str, Any]:
+        recs = self.records()
+        by_role: dict[str, dict[str, Any]] = {}
+        by_model: dict[str, dict[str, Any]] = {}
+        for r in recs:
+            for bucket, key in ((by_role, r.role), (by_model, r.model)):
+                b = bucket.setdefault(key, {"calls": 0, "tokens": 0, "cost_krw": 0.0})
+                b["calls"] += 1
+                b["tokens"] += r.input_tokens + r.output_tokens
+                b["cost_krw"] = round(b["cost_krw"] + r.cost_krw, 4)
+        return {
+            "total_calls": len(recs),
+            "live_calls": sum(1 for r in recs if not r.cached and r.provider != "mock"),
+            "cache_hits": sum(1 for r in recs if r.cached),
+            "mock_calls": sum(1 for r in recs if r.provider == "mock"),
+            "input_tokens": sum(r.input_tokens for r in recs),
+            "output_tokens": sum(r.output_tokens for r in recs),
+            "total_cost_usd": round(sum(r.cost_usd for r in recs), 8),
+            "total_cost_krw": round(sum(r.cost_krw for r in recs), 4),
+            "usd_to_krw": self.usd_to_krw,
+            "by_role": by_role,
+            "by_model": by_model,
+        }
+
+
+class LangfuseTracer:
+    """Langfuse 선택 연동 래퍼 — 키·패키지 없거나 장애 시 조용히 무시."""
+
+    def __init__(self, client: Any = None) -> None:
+        if client is not None:
+            self._client = client
+        elif os.environ.get("LANGFUSE_PUBLIC_KEY") and os.environ.get("LANGFUSE_SECRET_KEY"):
+            try:
+                from langfuse import Langfuse  # type: ignore[import-not-found]
+
+                self._client = Langfuse()
+            except Exception:  # noqa: BLE001
+                self._client = None
+        else:
+            self._client = None
+
+    @property
+    def enabled(self) -> bool:
+        return self._client is not None
+
+    def log_generation(self, *, system: str, user: str, output: str, rec: LLMCallRecord) -> None:
+        if self._client is None:
+            return
+        try:
+            tr = self._client.trace(name=rec.operation, metadata=rec.metadata)
+            meta = {"cost_usd": rec.cost_usd, "cost_krw": rec.cost_krw, "cached": rec.cached}
+            usage = {"input": rec.input_tokens, "output": rec.output_tokens}
+            tr.generation(
+                name=f"{rec.operation}:{rec.role}",
+                model=rec.model,
+                input={"system": system, "user": user},
+                output=output,
+                usage=usage,
+                metadata=meta,
+            )
+        except Exception:  # noqa: BLE001
+            return
+
+
+def anthropic_caller(api_key: str) -> ProviderCaller:
+    """Anthropic SDK(Claude) 호출 래퍼 (lazy import)."""
+
+    def _call(model: str, system: str, user: str, temp: float, max_tok: int) -> RawLLMResponse:
+        import anthropic  # type: ignore[import-not-found]
+
+        r = anthropic.Anthropic(api_key=api_key).messages.create(
+            model=model,
+            max_tokens=max_tok,
+            temperature=temp,
+            system=system,
+            messages=[{"role": "user", "content": user}],
+        )
+        u = r.usage
+        text = "".join(getattr(b, "text", "") for b in r.content)
+        return RawLLMResponse(
+            text,
+            model,
+            int(getattr(u, "input_tokens", 0)),
+            int(getattr(u, "output_tokens", 0)),
+            False,
+            "anthropic",
+        )
+
+    return _call
+
+
+def openai_caller(api_key: str) -> ProviderCaller:
+    """OpenAI SDK(GPT·mini) 호출 래퍼 (lazy import)."""
+
+    def _call(model: str, system: str, user: str, temp: float, max_tok: int) -> RawLLMResponse:
+        import openai  # type: ignore[import-not-found]
+
+        msgs = [{"role": "system", "content": system}, {"role": "user", "content": user}]
+        r = openai.OpenAI(api_key=api_key).chat.completions.create(
+            model=model, max_tokens=max_tok, temperature=temp, messages=msgs
+        )
+        u = r.usage
+        i_tok = int(getattr(u, "prompt_tokens", 0)) if u else 0
+        o_tok = int(getattr(u, "completion_tokens", 0)) if u else 0
+        return RawLLMResponse(
+            r.choices[0].message.content or "", model, i_tok, o_tok, False, "openai"
+        )
+
+    return _call
