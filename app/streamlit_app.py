@@ -5,6 +5,7 @@
 - Planner 가설·탐색 예산, 대행사(가상) 권고 2차 검증 차이, 판단 보류 표시
 - 해당 안건만 재조사 지시(Block 6 직행) / 사람 전용 Tier 하향 / 선례 제외·교훈 확정 / 표본 오류 신고
 - Block 13 결재 요약 및 대행사 플랫폼 업로드용 투표 지시 CSV 다운로드(제출 금지)
+- 데모 캐시 모드(#34): 미리 저장한 결과를 LLM·SEC·DB 없이 읽기 전용으로 시연 (app/demo_cache.py)
 
 실행:
     streamlit run app/streamlit_app.py
@@ -18,8 +19,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
+sys.path.insert(0, str(ROOT / "app"))
 
 import streamlit as st
+from demo_cache import DemoCacheError, cache_dir, list_caches, load_cache, save_cache
 from langgraph.types import Command
 
 from kic_proxy_agent.db import make_checkpointer, make_memory_store
@@ -75,13 +78,13 @@ def _render_card(meeting, res) -> None:
             st.markdown("원문 위치: " + " / ".join(format_location_md(loc) for loc in locs))
 
 
-def _render_questions(graph, cfg, state) -> None:
+def _render_questions(graph, cfg, state, readonly: bool = False) -> None:
     """Block 6·7 담당자 질문: 답변을 받아 해당 안건만 Block 6 재계획으로 재개."""
     st.warning("공개 자료만으로 판단할 수 없는 안건이 있어 담당자 답변이 필요합니다.")
     answers = {}
     for aid, question in state["pending_human_questions"].items():
         answers[aid] = st.text_area(f"[{aid}] 담당자 질문: {question}", key=f"qa_{aid}")
-    if st.button("답변 제출", disabled=not all(a.strip() for a in answers.values())):
+    if st.button("답변 제출", disabled=readonly or not all(a.strip() for a in answers.values())):
         resume = {aid: ans.strip() for aid, ans in answers.items()}
         st.session_state.state = graph.invoke(Command(resume=resume), config=cfg)
         st.rerun()
@@ -92,8 +95,48 @@ def main() -> None:
     st.title("KIC 의결권 직접 행사 지원 Agent (Prototype)")
     st.caption("위험 상향은 Agent가, 하향과 결정은 사람이 — Block 12 담당자 승인 화면")
 
-    graph, cfg = get_graph()
+    with st.sidebar:
+        mode = st.radio(
+            "실행 모드",
+            options=["live", "cache"],
+            format_func=lambda m: (
+                "실행 (Mock 그래프)" if m == "live" else "데모 캐시 (읽기 전용·LLM 없음)"
+            ),
+            horizontal=True,
+        )
+    if mode == "cache":
+        state = _load_cached_state()
+        graph, cfg, readonly = None, None, True
+    else:
+        graph, _ = get_graph()
+        state, readonly = _run_live_sidebar(graph), False
+        cfg = st.session_state.thread_cfg  # '분석 시작'이 새 thread를 만들 수 있어 다시 읽는다
+    _render_state(graph, cfg, state, readonly)
 
+
+def _load_cached_state():
+    """데모 캐시 모드: 캐시 폴더(기본 data/cache/demo/)의 JSON 하나를 골라 상태를 복원한다."""
+    with st.sidebar:
+        st.header("데모 캐시")
+        caches = list_caches()
+        if not caches:
+            st.info("캐시가 없습니다. `uv run python app/demo_cache.py`로 Mock 샘플을 저장하세요.")
+            return None
+        path = st.selectbox("캐시 파일", options=caches, format_func=lambda p: p.name)
+    try:
+        state, meta = load_cache(path)
+    except (DemoCacheError, OSError, ValueError) as exc:
+        st.error(f"캐시를 읽지 못했습니다: {exc}")
+        return None
+    st.info(
+        f"데모 캐시 재생 — 출처 {meta['source']} · 저장 {meta['saved_at']} · "
+        "승인·재조사 버튼은 비활성화됩니다 (실행 모드에서만 동작)."
+    )
+    return state
+
+
+def _run_live_sidebar(graph):
+    cfg = st.session_state.thread_cfg
     with st.sidebar:
         st.header("주총 분석 실행")
         sample_choice = st.selectbox(
@@ -114,15 +157,28 @@ def main() -> None:
                 {"meeting_ref": sample_choice, "user_goal": user_goal},
                 config=cfg,
             )
+            st.session_state.meeting_ref = sample_choice
+        if st.session_state.state and st.button("현재 결과를 데모 캐시로 저장"):
+            ref = st.session_state.get("meeting_ref", "run")
+            name = f"{ref}-{st.session_state.state['meeting'].meeting_id}.json"
+            path = save_cache(
+                cache_dir() / name,
+                st.session_state.state,
+                source="ui-run",
+                meeting_ref=ref,
+            )
+            st.success(f"저장: {path}")
+    return st.session_state.state
 
-    state = st.session_state.state
+
+def _render_state(graph, cfg, state, readonly: bool) -> None:
     if not state:
         st.info("좌측 사이드바에서 대상 주총을 선택하고 '주총 분석 시작'을 눌러주세요.")
         return
 
     meeting = state["meeting"]
     if state.get("pending_human_questions"):
-        _render_questions(graph, cfg, state)
+        _render_questions(graph, cfg, state, readonly)
         return
     st.subheader(
         f"{meeting.company_name} ({meeting.ticker}) — 주총일 {meeting.meeting_date} "
@@ -190,7 +246,7 @@ def main() -> None:
                 follow_up = st.text_input(
                     "추가 조사 지시 (해당 안건만 Block 6 재계획)", key=f"instr_{aid}"
                 )
-                if st.button("해당 안건만 재조사", key=f"reinv_{aid}"):
+                if st.button("해당 안건만 재조사", key=f"reinv_{aid}", disabled=readonly):
                     st.session_state.state = graph.invoke(
                         Command(
                             resume=[
@@ -253,7 +309,9 @@ def main() -> None:
                 if reason_error:
                     (st.error if rationale.strip() else st.caption)(reason_error)
                 if st.button(
-                    "이 안건 승인 저장", key=f"approve_{aid}", disabled=reason_error is not None
+                    "이 안건 승인 저장",
+                    key=f"approve_{aid}",
+                    disabled=readonly or reason_error is not None,
                 ):
                     changed = (
                         VoteChoice(vote_choice) != res.selected_draft.recommended_vote
