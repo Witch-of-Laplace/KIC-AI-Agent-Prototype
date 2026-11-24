@@ -15,7 +15,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Protocol
 
+from kic_proxy_agent.engine.quality_gate import reconcile_xbrl
 from kic_proxy_agent.ingest.additional_filings import build_additional_filing_event
+from kic_proxy_agent.ingest.comp_extract import CompExtraction, CompFallback, extract_sct
 from kic_proxy_agent.ingest.def14a_parser import ParsedDef14A, parse_def14a
 from kic_proxy_agent.ingest.edgar_client import EdgarClient
 from kic_proxy_agent.ingest.edgar_filings import (
@@ -88,8 +90,12 @@ class EdgarSecProvider:
     원문에 없는 값은 만들지 않으므로 못 찾은 meeting_date 등은 비워 둔다.
     """
 
-    def __init__(self, client: EdgarClient | None = None) -> None:
+    def __init__(
+        self, client: EdgarClient | None = None, comp_fallback: CompFallback | None = None
+    ) -> None:
         self.client = client or EdgarClient()
+        self.comp_fallback = comp_fallback  # 보수 표 mini 폴백 (#13, 기본 없음)
+        self.comp_extractions: dict[str, CompExtraction] = {}  # meeting_id -> SCT 추출
         self._def14a_by_meeting: dict[str, FilingMetadata] = {}
         self._filings_by_meeting: dict[str, list[FilingMetadata]] = {}
         self.raw_documents: dict[str, bytes] = {}  # meeting_id -> DEF 14A 원문 (파서 입력)
@@ -109,6 +115,7 @@ class EdgarSecProvider:
         self._filings_by_meeting[meeting_id] = company.filings
         self.raw_documents[meeting_id] = body
         parsed = self.parsed_documents[meeting_id] = parse_def14a(body)
+        comp = self.comp_extractions[meeting_id] = extract_sct(parsed, self.comp_fallback)
         bundle = MeetingBundle(
             meeting_id=meeting_id,
             cik=company.cik,
@@ -119,6 +126,7 @@ class EdgarSecProvider:
             filing_url=def14a.source_url,
             filing_hash=def14a.sha256_hash or "",
             collected_at=datetime.now(UTC).isoformat(),
+            xbrl_reconciliation=reconcile_xbrl(parsed, comp),
             documents=parsed.to_chunks(),
         )
         self.bundles[meeting_id] = bundle
