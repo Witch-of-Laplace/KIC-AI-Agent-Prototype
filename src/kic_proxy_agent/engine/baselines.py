@@ -7,6 +7,7 @@ B2′·B3은 박승호 담당(#29/#31)이라 여기서 다루지 않는다.
 - B1: 규칙 엔진만 (LLM 없음). `RuleEngine.evaluate_pre_tier`가 발동한 조항 중
   rules.yaml `default_action: "against"` 조항이 하나라도 있으면 AGAINST, 아니면 FOR.
   해당 조항: L1-DIR-02~05, L2-COMP-01, L3-DIR-01, L3-DIR-02. Tier는 사전 Tier 그대로.
+  예외: L3-AUD-01(default "for", 조건 비율 <= 임계값)은 비감사 보수 비율이 임계값을 넘으면 AGAINST.
 - B2: 주총 1건의 모든 원문을 이어 붙인 프롬프트로 LLM을 주총당 정확히 1번 호출.
   `AgentLLMClient` Protocol에는 통째 입력용 메서드가 없어 호출부가 `WholeProxyLLM`
   (프롬프트 -> {agenda_id: vote}) 콜러블을 주입한다.
@@ -91,7 +92,12 @@ def predict_b1(
         gate = run_quality_gate(m)
         for a in m.agendas:
             pre = engine.evaluate_pre_tier(m, a, gate)
-            hits = sorted(set(pre.triggered_rule_ids) & against_ids)
+            hit_set = set(pre.triggered_rule_ids) & against_ids
+            # L3-AUD-01은 "비율 <= 임계값이면 for" 조항이라 임계 초과는 반대 신호다
+            # (출처 NBIM: 비감사 보수가 50% 초과 시 감사인 반대, 엔진도 Tier 2로 상향)
+            if engine.non_audit_fee_exceeded(a):
+                hit_set.add("L3-AUD-01")
+            hits = sorted(hit_set)
             preds.append(
                 BaselinePrediction(
                     case_id(m.meeting_id, a.agenda_id),
