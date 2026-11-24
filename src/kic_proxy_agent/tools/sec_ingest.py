@@ -11,14 +11,17 @@ Top-down 설계:
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Protocol
 
+from kic_proxy_agent.engine.pretier_inputs import PreTierInputsReport, connect_pretier_inputs
 from kic_proxy_agent.engine.quality_gate import reconcile_xbrl
 from kic_proxy_agent.ingest.additional_filings import build_additional_filing_event
+from kic_proxy_agent.ingest.agenda_builder import build_agendas
 from kic_proxy_agent.ingest.comp_extract import CompExtraction, CompFallback, extract_sct
 from kic_proxy_agent.ingest.def14a_parser import ParsedDef14A, parse_def14a
+from kic_proxy_agent.ingest.director_extract import DirectorExtraction, extract_directors
 from kic_proxy_agent.ingest.edgar_client import EdgarClient
 from kic_proxy_agent.ingest.edgar_filings import (
     additional_filings_after,
@@ -30,7 +33,9 @@ from kic_proxy_agent.schemas import (
     AdditionalFilingEvent,
     FilingMetadata,
     FormType,
+    HoldingRecord,
     MeetingBundle,
+    MeetingVoteResult,
 )
 
 SAMPLES_DIR = Path(__file__).resolve().parents[3] / "data" / "samples"
@@ -40,6 +45,10 @@ SAMPLE_REGISTRY = {
     "acorp": SAMPLES_DIR / "sample_meeting_acorp.json",
     "bcorp": SAMPLES_DIR / "sample_meeting_bcorp.json",
 }
+
+
+def _year_before(iso_date: str) -> str:
+    return (date.fromisoformat(iso_date) - timedelta(days=365)).isoformat()
 
 
 class AgendasUnknownError(LookupError):
@@ -86,15 +95,27 @@ class EdgarSecProvider:
     """SEC EDGAR 실데이터 프로바이더 (이슈 #5: Block 1 수집까지).
 
     최신 DEF 14A를 찾아 원문을 캐시에 받고, 파서(#12)로 섹션·표·각주(documents)와
-    원문에 적힌 주총일을 채운다. 안건(agendas)은 추출(#13·#14)이 채운다.
+    원문에 적힌 주총일을 채운다. 안건(agendas)은 Proposal 섹션에서 만들고(agenda_builder)
+    보수(#13)·이사(#14) 추출을 붙인 뒤, 사전 Tier 입력(#16)을 연결한다:
+    위임장 경쟁은 받은 submissions로, 13F 비중·전년 5.07 지지율은 주입된 데이터가 있을 때만.
     원문에 없는 값은 만들지 않으므로 못 찾은 meeting_date 등은 비워 둔다.
     """
 
     def __init__(
-        self, client: EdgarClient | None = None, comp_fallback: CompFallback | None = None
+        self,
+        client: EdgarClient | None = None,
+        comp_fallback: CompFallback | None = None,
+        *,
+        holdings: list[HoldingRecord] | None = None,
+        vote_results: list[MeetingVoteResult] | None = None,
     ) -> None:
         self.client = client or EdgarClient()
         self.comp_fallback = comp_fallback  # 보수 표 mini 폴백 (#13, 기본 없음)
+        self.holdings = holdings  # KIC 13F 보유 (#6, 없으면 비중 유지)
+        self.vote_results = vote_results  # 8-K 5.07 결과 (#6, 없으면 지지율 미기재)
+        self.director_extractions: dict[str, DirectorExtraction] = {}
+        self.agenda_warnings: dict[str, list[str]] = {}  # meeting_id -> 안건 생성 경고
+        self.pretier_reports: dict[str, PreTierInputsReport] = {}
         self.comp_extractions: dict[str, CompExtraction] = {}  # meeting_id -> SCT 추출
         self._def14a_by_meeting: dict[str, FilingMetadata] = {}
         self._filings_by_meeting: dict[str, list[FilingMetadata]] = {}
@@ -120,6 +141,9 @@ class EdgarSecProvider:
         self.raw_documents[meeting_id] = body
         parsed = self.parsed_documents[meeting_id] = parse_def14a(body)
         comp = self.comp_extractions[meeting_id] = extract_sct(parsed, self.comp_fallback)
+        dirs = self.director_extractions[meeting_id] = extract_directors(parsed)
+        built = build_agendas(parsed, directors=dirs, comp=comp)
+        self.agenda_warnings[meeting_id] = built.warnings
         bundle = MeetingBundle(
             meeting_id=meeting_id,
             cik=company.cik,
@@ -132,7 +156,17 @@ class EdgarSecProvider:
             collected_at=datetime.now(UTC).isoformat(),
             xbrl_reconciliation=reconcile_xbrl(parsed, comp),
             documents=parsed.to_chunks(),
+            agendas=built.agendas,
         )
+        bundle, report = connect_pretier_inputs(
+            bundle,
+            holdings=self.holdings,
+            vote_results=self.vote_results,
+            submissions=company.submissions or None,
+            # 주총일을 못 찾으면 DEF 14A 접수일 기준 1년 안의 경쟁 서식만 본다
+            contest_since=None if bundle.meeting_date else _year_before(def14a.filing_date),
+        )
+        self.pretier_reports[meeting_id] = report
         self.bundles[meeting_id] = bundle
         return bundle
 
