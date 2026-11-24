@@ -12,6 +12,19 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: kic
+          POSTGRES_PASSWORD: kic
+          POSTGRES_DB: kic
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U kic" --health-interval 5s
+          --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://kic:kic@localhost:5432/kic
     steps:
       - uses: actions/checkout@v4
         with:
@@ -46,7 +59,7 @@ jobs:
           fi
 
       - uses: astral-sh/setup-uv@v6
-      - run: uv venv --python 3.12 && uv pip install -e ".[dev]"
+      - run: uv venv --python 3.12 && uv pip install -e ".[dev,db]"
       - run: uv run --no-sync ruff check .
       - run: uv run --no-sync ruff format --check .
       - run: uv run --no-sync pytest -q

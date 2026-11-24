@@ -1,0 +1,183 @@
+"""Block 12 승인 사유 검증 + Block 13 결재 요약 MD·투표 지시 CSV (state 값만 사용, 생성 금지)."""
+
+from __future__ import annotations
+
+import csv
+import io
+from collections.abc import Mapping
+
+from kic_proxy_agent.schemas import (
+    AgendaAnalysisResult,
+    FinalDeliverable,
+    HumanAction,
+    HumanDecision,
+    MeetingBundle,
+    SynthesisReport,
+    Tier,
+    VoteChoice,
+    VotingInstructionRow,
+)
+
+MIN_REASON_LEN = 5
+
+# 기존 투표 지시 CSV 컬럼 순서 그대로 + 끝에 agenda_id·agenda_type (VotingInstructionRow 필드 순)
+CSV_COLUMNS = list(VotingInstructionRow.model_fields)
+_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+
+
+class ApprovalError(ValueError):
+    """사유 없는 승인 등 Block 12 입력 오류."""
+
+
+def validate_approval(decision: HumanAction | str, reason: str | None) -> str:
+    """승인·수정(approve/override)은 사유가 있어야 한다. 정리된 사유를 반환한다."""
+    action = HumanAction(decision)
+    cleaned = (reason or "").strip()
+    if action == HumanAction.REQUEST_REINVESTIGATION:
+        return cleaned
+    if len(cleaned) < MIN_REASON_LEN:
+        raise ApprovalError(f"승인 사유를 {MIN_REASON_LEN}자 이상 입력해야 승인할 수 있습니다.")
+    return cleaned
+
+
+def final_vote_and_tier(res: AgendaAnalysisResult, dec: HumanDecision) -> tuple[VoteChoice, Tier]:
+    """담당자 결정이 우선, 비어 있으면 Agent 초안·확정 Tier."""
+    return (
+        dec.final_vote or res.selected_draft.recommended_vote,
+        Tier(dec.final_tier or res.final_tier),
+    )
+
+
+def cited_ids(res: AgendaAnalysisResult) -> tuple[list[str], list[str]]:
+    """선택 초안 주장들이 인용한 근거 ID·규칙 ID (정렬, 중복 제거)."""
+    claims = res.selected_draft.claims
+    return (
+        sorted({e for c in claims for e in c.evidence_ids}),
+        sorted({r for c in claims for r in c.rule_ids}),
+    )
+
+
+def evidence_locations(meeting: MeetingBundle, res: AgendaAnalysisResult) -> list[dict]:
+    """근거별 원문 위치(doc_id·section·page·url·snippet). 인용 ID를 우선, 나머지 확보 근거 순."""
+    chunks = {d.doc_id: d for d in meeting.documents}
+    evs = {e.doc_id: e for e in res.evidences}
+    cited, _ = cited_ids(res)
+    order = cited + [d for d in evs if d not in cited]
+    out: list[dict] = []
+    for doc_id in order:
+        src = evs.get(doc_id) or chunks.get(doc_id)
+        if src is None:
+            continue  # 원문에 없는 ID는 위치를 만들지 않는다
+        url = getattr(chunks.get(doc_id), "source_url", None) or meeting.filing_url or None
+        out.append(
+            {
+                "doc_id": doc_id,
+                "section": src.section,
+                "page": src.page,
+                "url": url,
+                "snippet": getattr(src, "snippet", None) or getattr(src, "text", ""),
+                "cited": doc_id in cited,
+            }
+        )
+    return out
+
+
+def format_location_md(loc: dict) -> str:
+    label = f"{loc['doc_id']} · {loc['section']} · p.{loc['page']}"
+    return f"[{label}]({loc['url']})" if loc.get("url") else label
+
+
+def _md_cell(text: str) -> str:
+    return text.replace("|", "\\|").replace("\n", " ")
+
+
+def render_meeting_summary_md(
+    meeting: MeetingBundle,
+    results: Mapping[str, AgendaAnalysisResult],
+    decisions: Mapping[str, HumanDecision],
+    *,
+    synthesis: SynthesisReport | None = None,
+    rules_version: str | None = None,
+) -> str:
+    """결재 요약 Markdown: 안건 표 + 안건별 원문 위치 근거 + Synthesis + N-PX 사후 비교."""
+    lines = [
+        f"# KIC 의결권 행사 결재 요약 — {meeting.company_name} ({meeting.ticker})",
+        f"- **주총일**: {meeting.meeting_date} | **공시**: {meeting.filing_type} "
+        f"(`{meeting.filing_hash}`)"
+        + (f" | [원문]({meeting.filing_url})" if meeting.filing_url else ""),
+        f"- **보유 비중(13F 근사)**: {meeting.kic_holding_weight_bps:.1f} bps"
+        + (f" | **규칙집 버전**: `{rules_version}`" if rules_version else ""),
+        "",
+        "## 안건별 최종 결정 (대행사 가상 권고 2차 검증 포함)",
+        (
+            "| 안건 | 제목 | 최종 Tier | 대행사 권고(가상) | Agent 초안 | 최종 결정 | 관여 "
+            "| 근거 ID | 승인 사유 |"
+        ),
+        "|---|---|---|---|---|---|---|---|---|",
+    ]
+    details: list[str] = ["", "## 안건별 근거 (원문 위치)"]
+    for agenda in meeting.agendas:
+        res, dec = results[agenda.agenda_id], decisions[agenda.agenda_id]
+        vote, tier = final_vote_and_tier(res, dec)
+        ev_ids, _ = cited_ids(res)
+        rec = agenda.mock_agency_rec
+        agency = f"{rec.value.upper()}{' (차이)' * res.differs_from_agency}" if rec else "-"
+        reason = dec.rationale.strip() or "(사유 미기재 — 후보 보관)"
+        lines.append(
+            f"| {agenda.proposal_number} | {_md_cell(agenda.title)} | Tier {int(tier)} | "
+            f"{agency} | {res.selected_draft.recommended_vote.value.upper()} | "
+            f"**{vote.value.upper()}** | {'YES' if dec.engagement_flag else '-'} | "
+            f"{', '.join(ev_ids)} | {_md_cell(reason)} |"
+        )
+        details += [
+            "",
+            f"### 안건 {agenda.proposal_number}: {agenda.title} (`{agenda.agenda_id}`)",
+            f"- 최종 **{vote.value.upper()}** · Tier {int(tier)} ({dec.action.value}) | 사유: {_md_cell(reason)}",
+        ]
+        if res.needs_human_question:
+            details.append(
+                f"- 담당자 질문: {res.needs_human_question} → "
+                f"답변: {res.human_question_answer or '(미응답)'}"
+            )
+        locs = evidence_locations(meeting, res)
+        details.append("- 원문 위치:" if locs else "- 원문 위치: (확보 근거 없음)")
+        details += [f"  - {format_location_md(loc)}" for loc in locs]
+
+    lines += details
+    if synthesis and synthesis.issues:
+        lines += ["", "## 주총 단위 일관성 점검(Synthesis)"]
+        lines += [f"- **[{i.issue_id}]** {i.description}" for i in synthesis.issues]
+    if meeting.ground_truth_npx_votes:
+        lines += ["", "## KIC 실제 N-PX 투표 비교 (사후 검증)"]
+        for agenda in meeting.agendas:
+            gt = meeting.ground_truth_npx_votes.get(agenda.agenda_id)
+            if gt is None:
+                continue
+            res = results[agenda.agenda_id]
+            vote, _ = final_vote_and_tier(res, decisions[agenda.agenda_id])
+            lines.append(
+                f"- **{agenda.agenda_id} ({agenda.title})**: 최종 `{vote.value.upper()}` vs "
+                f"KIC N-PX `{gt.value.upper()}` -> **{'일치' if vote == gt else '불일치'}** "
+                f"(Tier {int(res.final_tier)})"
+            )
+    return "\n".join(lines)
+
+
+def csv_safe(value: object) -> str:
+    """스프레드시트 수식 주입 방지: =,+,-,@,탭,CR로 시작하는 셀 앞에 ' 를 붙인다."""
+    text = "" if value is None else str(value)
+    return "'" + text if text.startswith(_FORMULA_PREFIXES) else text
+
+
+def render_vote_instruction_csv(deliverable: FinalDeliverable) -> str:
+    """투표 지시 CSV (대행사 플랫폼 업로드용 파일만, 제출 기능 없음). 단일 출처는
+    FinalDeliverable.voting_instructions이며 안건당 1행, 줄바꿈은 CRLF."""
+    buf = io.StringIO()
+    writer = csv.DictWriter(buf, fieldnames=CSV_COLUMNS)
+    writer.writeheader()
+    for row in deliverable.voting_instructions:
+        dumped = row.model_dump(mode="json")
+        dumped["evidence_ids"] = ";".join(row.evidence_ids)
+        dumped["rule_ids"] = ";".join(row.rule_ids)
+        writer.writerow({k: csv_safe(v) for k, v in dumped.items()})
+    return buf.getvalue()

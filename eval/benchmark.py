@@ -11,7 +11,10 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+import tempfile
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
 
 from kic_proxy_agent.schemas import MeetingBundle, Tier, VoteChoice
 
@@ -35,6 +38,14 @@ BASELINES: dict[str, str] = {
     "B2'": "같은 검색·규칙·검증, 계획·루프 없음 (고정 파이프라인)",
     "B3": "본 Agent (Planner + Investigator + Drafter + Auditor + Memory)",
 }
+
+B2_PRIME_CONFIG = AblationConfig(
+    name="B2_prime",
+    enable_planner=False,
+    enable_auditor_repair=False,
+    enable_lesson_memory=False,
+    enable_pre_tier_skip=False,
+)
 
 ABLATION_PRESETS: list[AblationConfig] = [
     AblationConfig("B3_full", True, True, True, True),
@@ -115,15 +126,47 @@ def estimate_cost_reduction_pct(baseline_calls: float, agent_calls: float) -> fl
     return round(((baseline_calls - agent_calls) / baseline_calls) * 100.0, 2)
 
 
+_CORP_SUFFIX_RE = re.compile(
+    r"(?:\s*\([^)]*\)|\s*,?\s*\b(?:inc|corp|corporation|co|ltd|limited|plc|llc|lp|holdings|group)\b\.?)+$",
+    re.IGNORECASE,
+)
+
+
+def _company_aliases(company_name: str) -> list[str]:
+    """기업명 원문과 법인 접미사·괄호 제거 약칭(예: 'AlphaTech Corp (A사)' -> 'AlphaTech')을 긴 순 반환."""
+    raw = company_name.strip()
+    if not raw:
+        return []
+    aliases = [raw]
+    no_paren = re.sub(r"\s*\([^)]*\)\s*", " ", raw).strip()
+    if no_paren and no_paren not in aliases:
+        aliases.append(no_paren)
+    core = _CORP_SUFFIX_RE.sub("", no_paren or raw).strip(" ,.-")
+    if len(core) >= 3 and core not in aliases:
+        aliases.append(core)
+    return sorted(aliases, key=len, reverse=True)
+
+
 def anonymize_meeting_for_eval(meeting: MeetingBundle) -> MeetingBundle:
-    """누수 방지(기획서 p.9): 기업명·티커·연도를 마스킹하여 사전 학습 지식 누수를 차단한다."""
+    """누수 방지(기획서 p.9): 기업명(약칭 포함)·티커·연도·과거 선례 메타를 마스킹한다."""
     masked_name = "[COMPANY_MASKED]"
     masked_ticker = "[TICKER]"
     # "FY2025"처럼 글자에 붙은 연도도 가린다 (\b는 FY와 2 사이를 경계로 보지 않음)
     year_pat = re.compile(r"(?<!\d)20(2[0-9])(?!\d)")
+    company_pats = [
+        re.compile(rf"(?<!\w){re.escape(alias)}(?!\w)", re.IGNORECASE)
+        for alias in _company_aliases(meeting.company_name)
+    ]
+    ticker = meeting.ticker.strip()
+    # 빈 문자열 치환으로 본문이 파괴되거나 1글자 티커("T" 등)가 일반 단어를 훼손하지 않게 경계 매칭
+    ticker_pat = re.compile(rf"(?<!\w){re.escape(ticker)}(?!\w)") if ticker else None
 
     def _mask(text: str) -> str:
-        out = text.replace(meeting.company_name, masked_name).replace(meeting.ticker, masked_ticker)
+        out = text
+        for pat in company_pats:
+            out = pat.sub(masked_name, out)
+        if ticker_pat is not None:
+            out = ticker_pat.sub(masked_ticker, out)
         return year_pat.sub("20XX", out)
 
     new_docs = [
@@ -131,6 +174,16 @@ def anonymize_meeting_for_eval(meeting: MeetingBundle) -> MeetingBundle:
         for d in meeting.documents
     ]
     new_agendas = [a.model_copy(update={"title": _mask(a.title)}) for a in meeting.agendas]
+    new_priors = [
+        p.model_copy(
+            update={
+                "precedent_id": _mask(p.precedent_id),
+                "company_name": masked_name,
+                "rationale": _mask(p.rationale),
+            }
+        )
+        for p in meeting.prior_kic_votes
+    ]
     return meeting.model_copy(
         update={
             "company_name": masked_name,
@@ -138,6 +191,7 @@ def anonymize_meeting_for_eval(meeting: MeetingBundle) -> MeetingBundle:
             "meeting_date": "20XX-MM-DD",
             "documents": new_docs,
             "agendas": new_agendas,
+            "prior_kic_votes": new_priors,
         }
     )
 
@@ -145,14 +199,197 @@ def anonymize_meeting_for_eval(meeting: MeetingBundle) -> MeetingBundle:
 def perturb_compensation_yoy(
     meeting: MeetingBundle, *, delta_yoy_pct: float = 35.0
 ) -> MeetingBundle:
-    """누수 방지 수치 교란 대조(50건, 기획서 p.9): 보수 YoY를 인위 교란해 판정 변화를 검증한다."""
+    """누수 방지 수치 교란 대조(50건, 기획서 p.9): 보수 YoY·당해 보수액·원문 표 수치를 함께 교란한다."""
     new_agendas = []
+    doc_replacements: dict[str, tuple[re.Pattern[str], float]] = {}
     for agenda in meeting.agendas:
         facts = dict(agenda.extracted_facts)
-        if "ceo_pay_yoy_pct" in facts:
-            facts["ceo_pay_yoy_pct"] = round(float(facts["ceo_pay_yoy_pct"]) + delta_yoy_pct, 2)
+        if "ceo_pay_yoy_pct" in facts and facts["ceo_pay_yoy_pct"] is not None:
+            old_yoy = float(facts["ceo_pay_yoy_pct"])
+            new_yoy = round(old_yoy + delta_yoy_pct, 2)
+            facts["ceo_pay_yoy_pct"] = new_yoy
+            if facts.get("ceo_pay_prev_usd"):
+                facts["ceo_pay_curr_usd"] = round(
+                    float(facts["ceo_pay_prev_usd"]) * (1.0 + new_yoy / 100.0), 2
+                )
+            pat = re.compile(rf"([+-]?){re.escape(f'{abs(old_yoy):.1f}')}%")
+            for doc_id in agenda.source_doc_ids:
+                doc_replacements[doc_id] = (pat, new_yoy)
         new_agendas.append(agenda.model_copy(update={"extracted_facts": facts}))
-    return meeting.model_copy(update={"agendas": new_agendas})
+
+    new_docs = []
+    for doc in meeting.documents:
+        if doc.doc_id in doc_replacements:
+            pat, new_yoy = doc_replacements[doc.doc_id]
+
+            def _fmt(match: re.Match[str], val: float = new_yoy) -> str:
+                return f"{val:+.1f}%" if match.group(1) else f"{val:.1f}%"
+
+            new_docs.append(doc.model_copy(update={"text": pat.sub(_fmt, doc.text)}))
+        else:
+            new_docs.append(doc)
+    return meeting.model_copy(update={"agendas": new_agendas, "documents": new_docs})
+
+
+@dataclass(frozen=True)
+class PairedComparisonReport:
+    """B3(본 Agent) vs B2'(고정 파이프라인) 동일 표본 짝 비교 결과 (기획서 p.9, #29/#31)."""
+
+    b2_prime: EvalMetrics
+    b3: EvalMetrics
+    recall_gain_pp: float
+    cost_reduction_pct: float
+    paired_flips: list[str] = field(default_factory=list)
+
+
+def run_agenda_eval(
+    meetings: list[MeetingBundle],
+    labels: dict[str, VoteChoice],
+    *,
+    llm: Any,
+    ablation: AblationConfig | None = None,
+    anonymize: bool = True,
+    rule_engine: Any | None = None,
+    memory: Any | None = None,
+) -> tuple[EvalMetrics, list[EvalCase]]:
+    """실데이터/샘플 MeetingBundle에 평가 스위치(AblationConfig)와 누수 방지를 적용해 실행한다 (#29)."""
+    from kic_proxy_agent.engine.quality_gate import run_quality_gate
+    from kic_proxy_agent.engine.tier_engine import RuleEngine
+    from kic_proxy_agent.graph.agenda_graph import build_agenda_graph
+    from kic_proxy_agent.llm.client import validate_citations_deterministic
+    from kic_proxy_agent.tools.memory import LocalJsonMemoryStore
+
+    cfg = ablation or ABLATION_PRESETS[0]
+    eng = rule_engine or RuleEngine()
+    valid_rules = eng.get_valid_rule_ids()
+    cases: list[EvalCase] = []
+
+    with tempfile.TemporaryDirectory() as tmp:
+        mem = memory or LocalJsonMemoryStore(base_dir=Path(tmp))
+        graph = build_agenda_graph(rule_engine=eng, llm=llm, memory=mem, ablation=cfg)
+        tracker = getattr(llm, "cost_tracker", None)
+
+        for raw_mtg in meetings:
+            mtg = anonymize_meeting_for_eval(raw_mtg) if anonymize else raw_mtg
+            if mtg.prior_kic_votes:
+                mem.seed_precedents(mtg.prior_kic_votes)
+            qg = run_quality_gate(mtg)
+            valid_docs = {d.doc_id for d in mtg.documents}
+            for agenda in mtg.agendas:
+                cid = f"{raw_mtg.meeting_id}:{agenda.agenda_id}"
+                if cid not in labels:
+                    continue
+                before_calls = len(tracker.records()) if tracker is not None else 0
+                out = graph.invoke({"meeting": mtg, "agenda": agenda, "quality_gate": qg})
+                res = out["result"]
+                if tracker is not None:
+                    calls = len(tracker.records()) - before_calls
+                else:
+                    calls = (
+                        (1 if cfg.enable_planner else 0)
+                        + len(res.draft_samples)
+                        + 1
+                        + res.replan_count * 2
+                    )
+                ok, _ = validate_citations_deterministic(
+                    res.selected_draft, valid_docs, valid_rules
+                )
+                total_c = max(1, len(res.selected_draft.claims))
+                cases.append(
+                    EvalCase(
+                        case_id=cid,
+                        ground_truth_kic_vote=labels[cid],
+                        predicted_tier=res.final_tier,
+                        predicted_vote=res.selected_draft.recommended_vote,
+                        supported_claims=total_c if ok else 0,
+                        total_claims=total_c,
+                        llm_calls=calls,
+                    )
+                )
+
+    return compute_metrics(cfg.name, cases), cases
+
+
+def run_b2_prime(
+    meetings: list[MeetingBundle],
+    labels: dict[str, VoteChoice],
+    *,
+    llm: Any,
+    anonymize: bool = True,
+    rule_engine: Any | None = None,
+) -> tuple[EvalMetrics, list[EvalCase]]:
+    """기준선 B2'(같은 검색·규칙·검증, 계획·루프 없음) 실행 (#29)."""
+    return run_agenda_eval(
+        meetings,
+        labels,
+        llm=llm,
+        ablation=B2_PRIME_CONFIG,
+        anonymize=anonymize,
+        rule_engine=rule_engine,
+    )
+
+
+def compare_b3_vs_b2_prime(
+    meetings: list[MeetingBundle],
+    labels: dict[str, VoteChoice],
+    *,
+    llm: Any,
+    anonymize: bool = True,
+    rule_engine: Any | None = None,
+) -> PairedComparisonReport:
+    """동일 표본에서 B3와 B2'를 짝 비교해 Agent 기여(+%p)와 호출 절감률(%)을 산출한다 (#29/#31)."""
+    m_b2p, cases_b2p = run_b2_prime(
+        meetings, labels, llm=llm, anonymize=anonymize, rule_engine=rule_engine
+    )
+    m_b3, cases_b3 = run_agenda_eval(
+        meetings,
+        labels,
+        llm=llm,
+        ablation=ABLATION_PRESETS[0],
+        anonymize=anonymize,
+        rule_engine=rule_engine,
+    )
+    by_id = {c.case_id: c for c in cases_b2p}
+    flips = [
+        c.case_id
+        for c in cases_b3
+        if c.case_id in by_id
+        and (
+            c.predicted_vote != by_id[c.case_id].predicted_vote
+            or c.predicted_tier != by_id[c.case_id].predicted_tier
+        )
+    ]
+    return PairedComparisonReport(
+        b2_prime=m_b2p,
+        b3=m_b3,
+        recall_gain_pp=round(m_b3.against_recall_pct - m_b2p.against_recall_pct, 2),
+        cost_reduction_pct=estimate_cost_reduction_pct(m_b2p.avg_llm_calls, m_b3.avg_llm_calls),
+        paired_flips=flips,
+    )
+
+
+def run_ablation_suite(
+    meetings: list[MeetingBundle],
+    labels: dict[str, VoteChoice],
+    *,
+    llm: Any,
+    presets: list[AblationConfig] | None = None,
+    anonymize: bool = True,
+    rule_engine: Any | None = None,
+) -> dict[str, EvalMetrics]:
+    """소거 실험 프리셋 전체(Full / -Planner / -Auditor / -Lessons / -PreTierSkip)를 일괄 실행한다."""
+    out: dict[str, EvalMetrics] = {}
+    for cfg in presets or ABLATION_PRESETS:
+        metrics, _ = run_agenda_eval(
+            meetings,
+            labels,
+            llm=llm,
+            ablation=cfg,
+            anonymize=anonymize,
+            rule_engine=rule_engine,
+        )
+        out[cfg.name] = metrics
+    return out
 
 
 def run_benchmark_placeholder() -> None:

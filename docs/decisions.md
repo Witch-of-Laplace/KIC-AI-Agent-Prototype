@@ -10,3 +10,8 @@
 - 2026-11-23 · CIK는 10자리(앞자리 0) 문자열로 정규화해 저장한다 (`normalize_cik`) · EDGAR URL·N-PX·13F 매칭 키를 통일
 - 2026-11-23 · 주총 찬성률은 기본 찬성/(찬성+반대), 기권 포함 여부는 `support_pct(include_abstentions=)`로 호출부가 정한다 · L1 "지지율 70%" 규칙의 분모 정의를 출처에서 확인 전까지 열어 둠 (#16에서 확정)
 - 2026-11-24 · DEF 14A doc_id는 `{prefix}-{섹션KEY}`(SCT·CDA·PVP·PROP-n 등, 중복은 -2) / `{섹션}-TABLE-n` / `FN-{표·섹션}-{마커}`로 원문에서 결정론적으로 붙이고, 파서는 표준 라이브러리 html.parser만 쓴다 · 재파싱해도 인용 ID가 바뀌지 않고 CI(dev 의존성)에서 bs4 없이 돈다
+- 2026-11-23 · 투표 지시 CSV는 FinalDeliverable.voting_instructions 하나를 출처로, 기존 컬럼은 그대로 두고 VotingInstructionRow에 Optional agenda_id·agenda_type를 끝에 추가한다. 셀 값은 수식 주입을 막도록 처리하고 utf-8-sig·CRLF로 저장한다 · 대행사 업로드 형식 호환, Excel 한글 표시, 수식 실행 차단 (#25)
+- 2026-11-23 · 원문에 페이지 번호가 없는 DocumentChunk(추가 공시 HTML 등)는 `page=0`으로 표기한다 · `page`가 필수 int라 None 불가, 지어낸 쪽번호(1)를 쓰지 않기 위해 (#26)
+- 2026-11-23 · Postgres 저장소는 모델을 JSONB payload로 두고 조회 컬럼은 generated column으로 만든다. DATABASE_URL이 있으면 Postgres/PostgresSaver, 없으면 로컬 JSON/MemorySaver · 스키마 변경 때 컬럼 동기화가 필요 없고, Mock 데모·테스트는 DB 없이 돈다
+- 2026-11-23 · 규칙 source_id는 기획서 계층(L1=KIC SI 2025)을 유지하고, 원문 미확인 출처는 `sources`에 `source_verified: false`로 표시한다. 확인된 외부 근거(CalPERS·NBIM·SEC)는 레드 플래그의 `ref_source_ids`에 따로 둔다 · 미확인 인용을 다른 문서로 바꾸면 L1 우선순위가 흐려짐 (#11)
+- 2026-11-24 · `RealAgentLLMClient`는 역할별(Claude·GPT·mini) API 키가 없으면 Mock으로 폴백하되 모든 호출(실호출·캐시·Mock)을 `CostTracker`에 기록한다. 응답 캐시는 `data/cache/llm/`, 기본 환율은 1,400 KRW/USD(`KIC_USD_KRW_RATE`로 재정의) · 키 없이 CI·데모가 깨지지 않고 비용 계측 경로를 단일화 (#10)
