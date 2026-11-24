@@ -16,6 +16,7 @@ from typing import Any, TypeVar
 from pydantic import BaseModel
 
 from kic_proxy_agent import schemas as s
+from kic_proxy_agent.llm import prompts as pr
 from kic_proxy_agent.llm import runtime as rt
 from kic_proxy_agent.llm.client import (
     MockAgentLLMClient,
@@ -40,6 +41,30 @@ def _wrap_evidences(evidences: list[s.EvidenceItem]) -> list[dict[str, Any]]:
         }
         for e in evidences
     ]
+
+
+def _enforce_plan_budget(
+    plan: s.InvestigationPlan,
+    agenda: s.AgendaItem,
+    budget: s.SearchBudget,
+    mapped_rules: list[dict[str, Any]],
+) -> s.InvestigationPlan:
+    """Block 6 예산 강제: LLM이 Tier별 탐색 턴·샘플 수·생략 플래그를 초과하지 못하게 차단 (#20)."""
+    if budget.skip_investigation:
+        queries: list[str] = []
+    else:
+        deduped = list(dict.fromkeys(q.strip() for q in plan.planned_queries if q.strip()))
+        queries = deduped[: max(0, budget.max_search_turns)]
+    default_rules = [str(r["rule_id"]) for r in mapped_rules if r.get("rule_id")]
+    rule_ids = plan.mapped_rule_ids or default_rules
+    return plan.model_copy(
+        update={
+            "agenda_id": agenda.agenda_id,
+            "budget": budget,
+            "planned_queries": queries,
+            "mapped_rule_ids": rule_ids,
+        }
+    )
 
 
 class RealAgentLLMClient:
@@ -207,8 +232,9 @@ class RealAgentLLMClient:
         payload: dict[str, Any],
         *,
         temperature: float = 0.0,
+        system_prompt: str | None = None,
     ) -> _M:
-        sp = f"Return valid JSON only conforming to {schema.__name__} schema."
+        sp = system_prompt or f"Return valid JSON only conforming to {schema.__name__} schema."
         resp = self.complete(
             role,
             sp,
@@ -218,7 +244,7 @@ class RealAgentLLMClient:
         )
         return schema.model_validate_json(rt.strip_json_fence(resp.text))
 
-    # --- AgentLLMClient Protocol 구현 (도메인 프롬프트 고도화는 #20~#23) ---
+    # --- AgentLLMClient Protocol 구현 (#20~#23 도메인 프롬프트·가드 연동) ---
 
     def plan_investigation(self, *args: Any, **kwargs: Any) -> s.InvestigationPlan:
         ag: s.AgendaItem = args[0] if args else kwargs["agenda"]
@@ -251,7 +277,14 @@ class RealAgentLLMClient:
                 args[10] if len(args) > 10 else kwargs.get("additional_filing_note")
             ),
         }
-        return self._model_call(ModelRole.CLAUDE, s.InvestigationPlan, "plan_investigation", data)
+        plan = self._model_call(
+            ModelRole.CLAUDE,
+            s.InvestigationPlan,
+            "plan_investigation",
+            data,
+            system_prompt=pr.PLANNER_SYSTEM_PROMPT,
+        )
+        return _enforce_plan_budget(plan, ag, bgt, rules)
 
     def draft_votes(self, *args: Any, **kwargs: Any) -> list[s.VoteDraft]:
         ag: s.AgendaItem = args[0] if args else kwargs["agenda"]
@@ -268,10 +301,16 @@ class RealAgentLLMClient:
         peers: list[s.Precedent] = args[4] if len(args) > 4 else kwargs["peer_precedents"]
         rules: list[dict[str, Any]] = args[5] if len(args) > 5 else kwargs["mapped_rules"]
         n = max(1, plan.budget.draft_samples)
+        valid_docs = sorted({e.doc_id for e in evs} | set(ag.source_doc_ids))
+        valid_rules = sorted(
+            {str(r["rule_id"]) for r in rules if r.get("rule_id")} | set(ag.detected_red_flags)
+        )
         base = {
             "agenda": ag.model_dump(mode="json"),
             "plan": plan.model_dump(mode="json"),
             "evidences": _wrap_evidences(evs),
+            "valid_doc_ids": valid_docs,
+            "valid_rule_ids": valid_rules,
             "precedents": [p.model_dump(mode="json") for p in precs],
             "peer_precedents": [p.model_dump(mode="json") for p in peers],
             "mapped_rules": rules,
@@ -283,16 +322,35 @@ class RealAgentLLMClient:
                 args[8] if len(args) > 8 else kwargs.get("recalculated_metrics")
             ),
         }
-        return [
-            self._model_call(
+        doc_set, rule_set = set(valid_docs), set(valid_rules)
+        drafts: list[s.VoteDraft] = []
+        for i in range(n):
+            draft = self._model_call(
                 ModelRole.CLAUDE,
                 s.VoteDraft,
                 "draft_votes",
                 {**base, "sample": i + 1},
                 temperature=0.0 if n == 1 else 0.2,
-            ).model_copy(update={"sample_index": i + 1})
-            for i in range(n)
-        ]
+                system_prompt=pr.DRAFTER_SYSTEM_PROMPT,
+            ).model_copy(update={"agenda_id": ag.agenda_id, "sample_index": i + 1})
+            if doc_set and rule_set:
+                ok, invalid = validate_citations_deterministic(draft, doc_set, rule_set)
+                if not ok:
+                    draft = self._model_call(
+                        ModelRole.CLAUDE,
+                        s.VoteDraft,
+                        "draft_votes_citation_repair",
+                        {
+                            **base,
+                            "sample": i + 1,
+                            "previous_draft": draft.model_dump(mode="json"),
+                            "invalid_ids": invalid,
+                        },
+                        temperature=0.0,
+                        system_prompt=pr.DRAFTER_CITATION_REPAIR_PROMPT,
+                    ).model_copy(update={"agenda_id": ag.agenda_id, "sample_index": i + 1})
+            drafts.append(draft)
+        return drafts
 
     def audit_draft(self, *args: Any, **kwargs: Any) -> s.AuditResult:
         ag: s.AgendaItem = args[0] if args else kwargs["agenda"]
