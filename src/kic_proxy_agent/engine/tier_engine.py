@@ -42,6 +42,47 @@ def escalate_tier(current: Tier, candidate: Tier) -> Tier:
     return Tier(min(int(current), int(candidate)))
 
 
+@dataclass(frozen=True)
+class RuleThresholds:
+    """사전 Tier 수치 임계값. rules.yaml에 키가 없으면 아래 기본값(기존 하드코딩 값)을 쓴다."""
+
+    say_on_pay_tier1_below_pct: float = 70.0  # unconditional_tier1 RISK-002 threshold_pct
+    say_on_pay_tier2_max_pct: float = 80.0  # pre_tier_policy.prior_support_tier2_range.max_pct
+    ceo_pay_yoy_pct: float = 30.0  # L2-COMP-01 thresholds.ceo_pay_yoy_pct
+    min_attendance_pct: float = 75.0  # L3-DIR-01 thresholds.min_attendance_pct
+    max_boards_active_ceo: int = 2  # L3-DIR-02 thresholds.max_boards_active_ceo
+    max_boards_non_ceo: int = 4  # L3-DIR-02 thresholds.max_boards_non_ceo
+    max_non_audit_fee_ratio: float = 0.50  # L3-AUD-01 thresholds.max_non_audit_fee_ratio
+
+    @classmethod
+    def from_config(cls, config: dict[str, Any]) -> RuleThresholds:
+        d = cls()
+        rules = {r.get("rule_id"): r.get("thresholds") or {} for r in config.get("rules", [])}
+        risk002 = next(
+            (i for i in config.get("unconditional_tier1", []) if i.get("rule_id") == "RISK-002"),
+            {},
+        )
+        support = config.get("pre_tier_policy", {}).get("prior_support_tier2_range", {})
+        dir02 = rules.get("L3-DIR-02", {})
+        return cls(
+            say_on_pay_tier1_below_pct=float(
+                risk002.get("threshold_pct", d.say_on_pay_tier1_below_pct)
+            ),
+            say_on_pay_tier2_max_pct=float(support.get("max_pct", d.say_on_pay_tier2_max_pct)),
+            ceo_pay_yoy_pct=float(
+                rules.get("L2-COMP-01", {}).get("ceo_pay_yoy_pct", d.ceo_pay_yoy_pct)
+            ),
+            min_attendance_pct=float(
+                rules.get("L3-DIR-01", {}).get("min_attendance_pct", d.min_attendance_pct)
+            ),
+            max_boards_active_ceo=int(dir02.get("max_boards_active_ceo", d.max_boards_active_ceo)),
+            max_boards_non_ceo=int(dir02.get("max_boards_non_ceo", d.max_boards_non_ceo)),
+            max_non_audit_fee_ratio=float(
+                rules.get("L3-AUD-01", {}).get("max_non_audit_fee_ratio", d.max_non_audit_fee_ratio)
+            ),
+        )
+
+
 @dataclass
 class FinalizeTierOutput:
     """Block 10 Tier 확정 코드 엔진 출력."""
@@ -63,6 +104,7 @@ class RuleEngine:
             self.config: dict[str, Any] = yaml.safe_load(f)
 
         self.rules_version: str = str(self.config.get("version", "0.2.0-mvp"))
+        self.thresholds = RuleThresholds.from_config(self.config)
         self._red_flags = {
             rf["flag_id"]: rf for rf in self.config.get("compensation_red_flags", [])
         }
@@ -130,6 +172,24 @@ class RuleEngine:
         bucket = int(digest[:8], 16) / 0xFFFFFFFF
         return bucket < rate
 
+    @staticmethod
+    def non_audit_fee_ratio(agenda: AgendaItem) -> float | None:
+        """추출된 비감사 보수 비율을 숫자로 돌려준다. 없거나 숫자가 아니면('45%'·'') None."""
+        ratio = agenda.extracted_facts.get("non_audit_fee_ratio")
+        if ratio is None or isinstance(ratio, bool):
+            return None
+        try:
+            return float(ratio)
+        except (TypeError, ValueError):
+            return None
+
+    def non_audit_fee_exceeded(self, agenda: AgendaItem) -> bool:
+        """감사인 안건의 비감사 보수 비율이 L3-AUD-01 임계값을 넘는가. 값이 없거나 숫자가 아니면 False."""
+        if agenda.agenda_type != AgendaType.AUDITOR_RATIFICATION:
+            return False
+        ratio = self.non_audit_fee_ratio(agenda)
+        return ratio is not None and ratio > self.thresholds.max_non_audit_fee_ratio
+
     def evaluate_pre_tier(
         self,
         meeting: MeetingBundle,
@@ -139,6 +199,7 @@ class RuleEngine:
         escalated_agenda_types: set[AgendaType] | None = None,
     ) -> PreTierResult:
         """Block 5: 조사 전 사전 Tier 판정 (OR 구조, 근거 조항 ID 및 출처 ID 기록)."""
+        th = self.thresholds
         tier = Tier.TIER_3
         rule_ids: list[str] = []
         red_flags: list[str] = []
@@ -166,17 +227,18 @@ class RuleEngine:
             agenda.agenda_type == AgendaType.SAY_ON_PAY
             and agenda.prior_year_support_pct is not None
         ):
-            if agenda.prior_year_support_pct < 70.0:
+            low, high = th.say_on_pay_tier1_below_pct, th.say_on_pay_tier2_max_pct
+            if agenda.prior_year_support_pct < low:
                 tier = escalate_tier(tier, Tier.TIER_1)
                 rule_ids.append("RISK-002")
                 reasons.append(
-                    f"전년 보수 지지율 {agenda.prior_year_support_pct:.1f}% (< 70%) -> 무조건 Tier 1"
+                    f"전년 보수 지지율 {agenda.prior_year_support_pct:.1f}% (< {low:g}%) -> 무조건 Tier 1"
                 )
-            elif agenda.prior_year_support_pct <= 80.0:
+            elif agenda.prior_year_support_pct <= high:
                 tier = escalate_tier(tier, Tier.TIER_2)
                 rule_ids.append("RISK-003")
                 reasons.append(
-                    f"전년 보수 지지율 {agenda.prior_year_support_pct:.1f}% (70~80%) -> 최소 Tier 2"
+                    f"전년 보수 지지율 {agenda.prior_year_support_pct:.1f}% ({low:g}~{high:g}%) -> 최소 Tier 2"
                 )
 
         # 2. 범위 밖 안건(주주제안·정관 변경)은 분류만 하되 최소 Tier 2 (기획서 p.8)
@@ -206,7 +268,7 @@ class RuleEngine:
                 yoy is not None
                 and tsr is not None
                 and peer_tsr is not None
-                and yoy >= 30.0
+                and yoy >= th.ceo_pay_yoy_pct
                 and tsr < peer_tsr
             ):
                 tier = escalate_tier(tier, Tier.TIER_1)
@@ -222,15 +284,20 @@ class RuleEngine:
             boards = facts.get("outside_boards")
             is_ceo = bool(facts.get("is_active_ceo", False))
 
+            min_att = th.min_attendance_pct
             # 수치 없이 "fewer than 75%"만 있는 원문은 attendance_below_75 플래그로 들어온다 (#14)
             below_flag = attendance is None and facts.get("attendance_below_75") is True
-            if (attendance is not None and attendance < 75.0) or below_flag:
+            if (attendance is not None and attendance < min_att) or below_flag:
                 tier = escalate_tier(tier, Tier.TIER_2)
                 rule_ids.extend(["L1-DIR-03", "L3-DIR-01"])
-                shown = "75% 미만(수치 미기재)" if below_flag else f"{attendance:.1f}% (< 75%)"
+                shown = (
+                    f"{min_att:g}% 미만(수치 미기재)"
+                    if below_flag
+                    else f"{attendance:.1f}% (< {min_att:g}%)"
+                )
                 reasons.append(f"이사회 참석률 {shown} -> 최소 Tier 2 (예외 각주 확인 필요)")
 
-            max_boards = 2 if is_ceo else 4
+            max_boards = th.max_boards_active_ceo if is_ceo else th.max_boards_non_ceo
             if boards is not None and boards > max_boards:
                 tier = escalate_tier(tier, Tier.TIER_2)
                 rule_ids.extend(["L1-DIR-02", "L3-DIR-02"])
@@ -246,13 +313,21 @@ class RuleEngine:
                 rule_ids.append("L1-DIR-05")
                 reasons.append("비효율 자본 배분 사유 탐지(L1-DIR-05) -> 최소 Tier 2")
 
-        # 5. 외부감사인 선임 (비감사 보수 비율 <= 50%면 Tier 3 유지)
+        # 5. 외부감사인 선임 (비감사 보수 비율 <= 임계값이면 Tier 3 유지, 값이 없으면 판단 안 함)
         if agenda.agenda_type == AgendaType.AUDITOR_RATIFICATION:
-            ratio = agenda.extracted_facts.get("non_audit_fee_ratio", 0.0)
-            if ratio > 0.50:
+            ratio = self.non_audit_fee_ratio(agenda)
+            if self.non_audit_fee_exceeded(agenda):
+                limit = th.max_non_audit_fee_ratio
                 tier = escalate_tier(tier, Tier.TIER_2)
                 rule_ids.append("L3-AUD-01")
-                reasons.append(f"비감사 보수 비율 {ratio * 100:.1f}% (> 50%) -> Tier 2")
+                reasons.append(
+                    f"비감사 보수 비율 {ratio * 100:.1f}% (> {limit * 100:g}%) -> Tier 2"
+                )
+            elif ratio is None:  # 미추출이거나 숫자로 읽을 수 없는 값('45%'·'')
+                rule_ids.append("L3-AUD-01")
+                reasons.append(
+                    "비감사 보수 비율 미추출 -> 임계값 판단 불가, Tier 3 유지 (원문 확인)"
+                )
             else:
                 rule_ids.append("L3-AUD-01")
                 reasons.append("외부감사인 선임 기본 정책 충족 -> Tier 3 (탐색 생략)")
