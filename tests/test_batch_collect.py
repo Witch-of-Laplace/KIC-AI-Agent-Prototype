@@ -161,12 +161,18 @@ def test_ticker_is_resolved_via_company_tickers(tmp_path: Path) -> None:
 
 
 def test_default_stages_never_crash_on_fixture(tmp_path: Path) -> None:
-    """#13·#14 미머지면 skipped, 머지되면 ok — 어느 쪽이든 failed는 아니다."""
+    """#13·#14 미머지면 skipped, 머지되면 ok — 예외로 죽지 않는다. 게이트 불통과는 정상 결과."""
     provider = EdgarSecProvider(make_client(tmp_path / "e", FakeTransport(_routes("111"))))
     run_batch([SampleEntry("111", 2026)], provider, tmp_path / "o", stages=default_stages())
     res = json.loads((tmp_path / "o" / "111_2026.json").read_text(encoding="utf-8"))
     assert set(res["stages"]) == {"fetch", "parse", "comp", "directors", "gate"}
-    assert all(s["status"] in ("ok", "skipped") for s in res["stages"].values())
+    stages = res["stages"]
+    assert all(
+        stages[k]["status"] in ("ok", "skipped") for k in ("fetch", "parse", "comp", "directors")
+    )
+    # fixture에는 XBRL이 없으므로 게이트는 Tier 1 사유로 불통과할 수 있다 (예외로 죽는 것과 구분)
+    gate = stages["gate"]
+    assert gate["status"] in ("ok", "skipped") or gate["error"].startswith("품질 게이트 불통과")
 
 
 def test_gate_not_passed_is_listed_as_failure_and_retried(
