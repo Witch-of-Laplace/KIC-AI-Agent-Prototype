@@ -39,6 +39,7 @@ _GE75 = re.compile(
     re.IGNORECASE,
 )
 _BELOW = re.compile(r"\b(?:fewer|less)\s+than\s+75\s*%", re.IGNORECASE)
+_NOT_PERSON = re.compile(r"\b(?:total|group|all directors|subtotal)\b", re.IGNORECASE)
 _EXCEPT = re.compile(
     r"\b(?:except(?:\s+for)?|other than|with the exception of)\b(.*)", re.IGNORECASE | re.DOTALL
 )
@@ -107,7 +108,13 @@ def _parts(name: str) -> list[str]:
 
 
 def _surname(rec: DirectorRecord) -> str:
-    return _parts(rec.name)[-1]
+    p = _parts(rec.name)
+    return p[-1] if p else ""
+
+
+def _is_person_name(name: str) -> bool:
+    """이사 행 이름: 두 단어 이상이고 'Total'·'All directors as a group' 같은 합계 행이 아닐 것."""
+    return len(_parts(name)) >= 2 and not _NOT_PERSON.search(name)
 
 
 def _match(roster: list[DirectorRecord], name: str) -> DirectorRecord | None:
@@ -116,7 +123,9 @@ def _match(roster: list[DirectorRecord], name: str) -> DirectorRecord | None:
     if not p:
         return None
     if len(p) > 1:
-        return next((r for r in roster if (_parts(r.name)[0], _surname(r)) == (p[0], p[-1])), None)
+        return next(
+            (r for r in roster if _parts(r.name)[:1] == [p[0]] and _surname(r) == p[-1]), None
+        )
     hits = [r for r in roster if _surname(r) == p[0]]
     return hits[0] if len(hits) == 1 else None
 
@@ -232,7 +241,7 @@ def _read_table(
     if not cols and not build:
         return
     src = SourceRef(doc_id=t.doc_id, section=t.section)
-    body = [r for r in t.rows[hi + 1 :] if nj < len(r) and _clean_name(r[nj])]
+    body = [r for r in t.rows[hi + 1 :] if nj < len(r) and _is_person_name(r[nj])]
     marked = {
         j for j, k in cols.items() if k == "indep" for r in body if j < len(r) and r[j].strip()
     }
@@ -290,7 +299,27 @@ def _read_attendance(
         if _ALL_DIRS.search(s) and _GE75.search(s):
             exc = _EXCEPT.search(s)
             excepted = _mentioned(roster, exc.group(1)) if exc else []
+            ambiguous: set[str] = set()  # 성이 같은 이사가 여럿 → 그 후보들은 값 미배정
+            unknown = False  # 로스터에 없는 예외 이름 → 일괄 값 전체 미배정
+            for m in _PERSON.finditer(exc.group(1) if exc else ""):
+                who = (m.group(1) or m.group(2)).lower()
+                if any(_surname(r) == who for r in excepted):
+                    continue
+                hits = sum(_surname(r) == who for r in roster)
+                warns.append(f"출석 예외 이름 매칭 실패: '{who}' ({src.doc_id}) — 해당 값 미배정")
+                if hits > 1:
+                    ambiguous.add(who)
+                else:
+                    unknown = True
+            if exc and not excepted and not ambiguous:
+                unknown = True
+                if not _PERSON.search(exc.group(1)):
+                    warns.append(f"출석 예외 대상을 식별하지 못함 ({src.doc_id}): {s[:80]}")
+            if unknown:
+                continue
             for rec in roster:
+                if _surname(rec) in ambiguous:
+                    continue
                 below = rec in excepted
                 _set(rec, "attendance_below_75", below, src, override=below)
     for s, src in sents:  # 2단계: 이름이 든 문장 (일괄 문장보다 우선)
@@ -301,16 +330,17 @@ def _read_attendance(
             if who.lower() not in surnames:
                 warns.append(f"출석 문장 이름 매칭 실패: '{who}' ({src.doc_id}) — 값 미배정")
         names = _mentioned(roster, s)
-        pcts = [float(p) for p in _PCT.findall(s)]
+        # 75% 기준 문구('fewer than 75%'·'at least 75%')의 75는 출석 수치가 아니다
+        pcts = [float(p) for p in _PCT.findall(_GE75.sub(" ", _BELOW.sub(" ", s)))]
         if not names:
             continue
-        if _BELOW.search(s):
-            for rec in names:
-                _set(rec, "attendance_below_75", True, src, override=True)
-        elif len(names) == 1 and len(pcts) == 1:
+        if len(names) == 1 and len(pcts) == 1:  # 수치가 'fewer than 75%' 플래그보다 우선
             _set_pct(names[0], pcts[0], src)
         elif pcts:
             warns.append(f"출석 수치와 이사를 1:1로 잇지 못함 ({src.doc_id}): {s[:80]}")
+        elif _BELOW.search(s):
+            for rec in names:
+                _set(rec, "attendance_below_75", True, src, override=True)
 
 
 def extract_directors(parsed: ParsedDef14A) -> DirectorExtraction:

@@ -100,3 +100,53 @@ def test_executive_table_is_not_director_roster() -> None:
     ex = extract_directors(parse_def14a((FIXTURES / "def14a_bold.htm").read_bytes()))
     assert ex.directors == []
     assert any("Doe" in w for w in ex.warnings)
+
+
+def _mini(rows: str, para: str):
+    html = (
+        "<p><b>Election of Directors</b></p><table><tr><th>Nominee</th><th>Independent</th></tr>"
+        f"{rows}</table><p><b>Board Meetings</b></p><p>{para}</p>"
+    )
+    return extract_directors(parse_def14a(html))
+
+
+_SMITHS = (
+    "<tr><td>John Smith</td><td>X</td></tr><tr><td>Amy Smith</td><td>X</td></tr>"
+    "<tr><td>Bo Kim</td><td>X</td></tr>"
+)
+_BLANKET = "All directors attended at least 75% of the meetings, except Mr. {}."
+
+
+def test_blanket_exception_ambiguous_surname_leaves_candidates_unset() -> None:
+    ex = _mini(_SMITHS, _BLANKET.format("Smith"))
+    assert ex.get("John Smith").attendance_below_75 is None
+    assert ex.get("Amy Smith").attendance_below_75 is None
+    assert ex.get("Bo Kim").attendance_below_75 is False
+    assert any("smith" in w for w in ex.warnings)
+
+
+def test_blanket_exception_unknown_name_assigns_nothing() -> None:
+    ex = _mini(_SMITHS, _BLANKET.format("Park"))
+    assert all(d.attendance_below_75 is None for d in ex.directors)
+    assert any("park" in w for w in ex.warnings)
+
+
+def test_dash_and_total_rows_are_not_directors() -> None:
+    rows = (
+        "<tr><td>Ann Bee</td><td>X</td></tr><tr><td>&#8212;</td><td></td></tr>"
+        "<tr><td>2</td><td></td></tr><tr><td>Total (1)</td><td></td></tr>"
+        "<tr><td>All directors as a group</td><td></td></tr>"
+    )
+    ex = _mini(rows, "Ms. Bee attended 80% of meetings.")
+    assert [d.name for d in ex.directors] == ["Ann Bee"]
+    assert ex.get("Ann Bee").attendance_pct == 80.0
+
+
+def test_number_beats_below_flag_in_mixed_year_sentence() -> None:
+    rows = "<tr><td>Sue Kim</td><td>X</td></tr><tr><td>Bo Lee</td><td>X</td></tr>"
+    ex = _mini(rows, "Ms. Kim, who attended fewer than 75% in 2024, attended 90% in 2025.")
+    kim = ex.get("Sue Kim")
+    assert kim.attendance_pct == 90.0 and kim.attendance_below_75 is False
+    ex = _mini(rows, "Ms. Kim attended 60% in 2024 and 90% in 2025.")
+    assert ex.get("Sue Kim").attendance_pct is None
+    assert any("1:1" in w for w in ex.warnings)
