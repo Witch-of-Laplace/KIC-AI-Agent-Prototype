@@ -15,6 +15,7 @@ from __future__ import annotations
 import csv
 import io
 import sys
+import uuid
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -23,25 +24,38 @@ sys.path.insert(0, str(ROOT / "src"))
 import streamlit as st
 from langgraph.types import Command
 
+from kic_proxy_agent.db import make_checkpointer, make_memory_store
 from kic_proxy_agent.engine.tier_engine import RuleEngine
 from kic_proxy_agent.graph.meeting_graph import build_meeting_graph
 from kic_proxy_agent.llm.client import MockAgentLLMClient
 from kic_proxy_agent.schemas import HumanAction, HumanDecision, Tier, VoteChoice
-from kic_proxy_agent.tools.memory import LocalJsonMemoryStore
 from kic_proxy_agent.tools.sec_ingest import SampleSecProvider
+
+
+@st.cache_resource
+def _shared_storage():
+    """저장소·체크포인터는 프로세스당 하나만 만든다 (Postgres 연결이 세션마다 쌓이지 않게)."""
+    return make_memory_store(), make_checkpointer()
+
+
+def _new_thread_cfg() -> dict:
+    # Postgres 체크포인트는 앱을 다시 켜도 남으므로, 실행마다 고유한 thread_id를 쓴다
+    return {"configurable": {"thread_id": f"ui-{uuid.uuid4().hex}"}}
 
 
 def get_graph():
     if "graph" not in st.session_state:
-        st.session_state.memory = LocalJsonMemoryStore()
+        memory, checkpointer = _shared_storage()
+        st.session_state.memory = memory
         st.session_state.graph = build_meeting_graph(
             sec_provider=SampleSecProvider(),
             rule_engine=RuleEngine(),
             llm=MockAgentLLMClient(),
-            memory=st.session_state.memory,
+            memory=memory,
+            checkpointer=checkpointer,
         )
         st.session_state.session_seq = 1
-        st.session_state.thread_cfg = {"configurable": {"thread_id": "ui-session-1"}}
+        st.session_state.thread_cfg = _new_thread_cfg()
         st.session_state.state = None
     return st.session_state.graph, st.session_state.thread_cfg
 
@@ -99,9 +113,7 @@ def main() -> None:
         )
         if st.button("주총 분석 시작", type="primary"):
             st.session_state.session_seq += 1
-            st.session_state.thread_cfg = {
-                "configurable": {"thread_id": f"ui-session-{st.session_state.session_seq}"}
-            }
+            st.session_state.thread_cfg = _new_thread_cfg()
             cfg = st.session_state.thread_cfg
             st.session_state.state = graph.invoke(
                 {"meeting_ref": sample_choice, "user_goal": user_goal},
