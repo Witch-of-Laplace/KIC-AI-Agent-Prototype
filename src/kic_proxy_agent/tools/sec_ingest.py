@@ -29,6 +29,7 @@ from kic_proxy_agent.schemas import (
     FormType,
     MeetingBundle,
 )
+from kic_proxy_agent.schemas import FilingMetadata, FormType, MeetingBundle
 
 SAMPLES_DIR = Path(__file__).resolve().parents[3] / "data" / "samples"
 DEFAULT_SAMPLE_PATH = SAMPLES_DIR / "sample_meeting_acorp.json"
@@ -107,6 +108,7 @@ class EdgarSecProvider:
         self._filings_by_meeting[meeting_id] = company.filings
         self.raw_documents[meeting_id] = body
         bundle = MeetingBundle(
+        return MeetingBundle(
             meeting_id=meeting_id,
             cik=company.cik,
             company_name=company.name,
@@ -121,6 +123,9 @@ class EdgarSecProvider:
         return bundle
 
     def _download_additional(self, meeting_id: str) -> list[tuple[FilingMetadata, bytes]]:
+
+    def find_additional_filings(self, meeting_id: str) -> list[FilingMetadata]:
+        """DEF 14A 이후 나온 DEFA14A·8-K 목록 (원문도 캐시에 받아 둠)."""
         def14a = self._def14a_by_meeting.get(meeting_id)
         if def14a is None:
             return []
@@ -163,3 +168,10 @@ class EdgarSecProvider:
         affected = {aid for e in events for aid in e.affected_agenda_ids}
         bundle = meeting or self.bundles.get(meeting_id)
         return [a.agenda_id for a in bundle.agendas if a.agenda_id in affected] if bundle else []
+        return [
+            download_filing(self.client, f)[0] for f in additional_filings_after(filings, def14a)
+        ]
+
+    def check_additional_filings(self, meeting_id: str) -> list[str]:
+        # 추가 공시 ↔ 안건 연결은 #26에서 구현. 지금은 재계획 대상 안건을 특정하지 않는다.
+        return []
