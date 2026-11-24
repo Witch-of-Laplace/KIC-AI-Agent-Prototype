@@ -12,6 +12,8 @@
 
 from __future__ import annotations
 
+from collections import Counter
+from collections.abc import Callable
 from typing import Any, Literal
 
 from langgraph.graph import END, START, StateGraph
@@ -27,9 +29,18 @@ from kic_proxy_agent.schemas import (
     LessonMemory,
     RepairAction,
     SearchBudget,
+    VoteDraft,
 )
 from kic_proxy_agent.tools.memory import MemoryStore
 from kic_proxy_agent.tools.retrieval import ReadOnlyToolkit
+
+
+def _select_majority_draft(drafts: list[VoteDraft]) -> VoteDraft:
+    """다수 샘플에서 최빈 추천 투표(다수결) 초안을 선택한다(동률 시 높은 confidence -> 앞선 sample)."""
+    if len(drafts) == 1:
+        return drafts[0]
+    counts = Counter(d.recommended_vote for d in drafts)
+    return max(drafts, key=lambda d: (counts[d.recommended_vote], d.confidence, -d.sample_index))
 
 
 def build_agenda_graph(
@@ -49,6 +60,12 @@ def build_agenda_graph(
     enable_auditor_repair = True if ablation is None else bool(ablation.enable_auditor_repair)
     enable_lesson_memory = True if ablation is None else bool(ablation.enable_lesson_memory)
     enable_pre_tier_skip = True if ablation is None else bool(ablation.enable_pre_tier_skip)
+
+    def _call_llm(fn: Callable[[], Any]) -> Any:
+        # 자체 재시도(max_retries > 1)를 수행하는 RealAgentLLMClient의 이중 재시도(3x3=9회)를 방지한다
+        if getattr(llm, "max_retries", 0) > 1:
+            return fn()
+        return retry_with_backoff(fn)
 
     def _effective_budget(tier) -> SearchBudget:
         bgt = rule_engine.get_search_budget(tier)
@@ -136,7 +153,7 @@ def build_agenda_graph(
             replan_count += 1
 
         if enable_planner:
-            plan = retry_with_backoff(
+            plan = _call_llm(
                 lambda: llm.plan_investigation(
                     agenda=agenda,
                     pre_tier=pre_tier,
@@ -256,7 +273,7 @@ def build_agenda_graph(
                 parts.append(f"invalid_ids={','.join(audit.invalid_ids)}")
             audit_feedback = " | ".join(p for p in parts if p)
 
-        drafts = retry_with_backoff(
+        drafts = _call_llm(
             lambda: llm.draft_votes(
                 agenda=agenda,
                 plan=plan,
@@ -271,7 +288,7 @@ def build_agenda_graph(
             )
         )
         drafts = drafts[: max(1, budget.draft_samples)]
-        selected = drafts[0]
+        selected = _select_majority_draft(drafts)
         memory.append_audit_log(
             AuditLogEntry(
                 meeting_id=meeting.meeting_id,
@@ -334,7 +351,7 @@ def build_agenda_graph(
         redraft_count = state.get("redraft_count", 0)
 
         toolkit = ReadOnlyToolkit(meeting, rule_engine)
-        audit = retry_with_backoff(
+        audit = _call_llm(
             lambda: llm.audit_draft(
                 agenda=agenda,
                 draft=selected,
