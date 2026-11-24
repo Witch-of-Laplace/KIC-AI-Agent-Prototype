@@ -6,7 +6,10 @@ psycopg·langgraph-checkpoint-postgres는 `.[db]` extra이므로 DATABASE_URL이
 from __future__ import annotations
 
 import os
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
+from typing import Any
 
 from kic_proxy_agent.tools.memory import LocalJsonMemoryStore, MemoryStore
 
@@ -20,8 +23,33 @@ def make_memory_store(*, base_dir: Path | None = None, dsn: str | None = None) -
     return PostgresMemoryStore(dsn)
 
 
+def close_checkpointer(saver: object) -> None:
+    """체크포인터가 연 Postgres 커넥션을 닫는다. 커넥션이 없는 MemorySaver는 아무것도 하지 않는다."""
+    conn = getattr(saver, "conn", None)
+    close = getattr(conn, "close", None)
+    if callable(close):
+        close()
+
+
+@contextmanager
+def open_checkpointer(*, dsn: str | None = None) -> Iterator[Any]:
+    """CLI·테스트용: `with open_checkpointer() as saver:` 블록이 끝나면 커넥션을 닫는다.
+
+    프로세스 수명 동안 하나를 공유하는 앱(streamlit `st.cache_resource`)은 `make_checkpointer`를 쓴다.
+    """
+    saver = make_checkpointer(dsn=dsn)
+    try:
+        yield saver
+    finally:
+        close_checkpointer(saver)
+
+
 def make_checkpointer(*, dsn: str | None = None):
-    """중간에 끊겨도 같은 thread_id로 재개할 수 있는 체크포인터를 만든다."""
+    """중간에 끊겨도 같은 thread_id로 재개할 수 있는 체크포인터를 만든다.
+
+    Postgres 체크포인터는 `saver.conn`을 열어 둔다. 다 쓰면 `close_checkpointer(saver)`로 닫거나
+    `open_checkpointer()` 컨텍스트 매니저를 쓴다.
+    """
     dsn = dsn or os.environ.get("DATABASE_URL") or None
     if dsn is None:
         from langgraph.checkpoint.memory import MemorySaver
@@ -32,6 +60,10 @@ def make_checkpointer(*, dsn: str | None = None):
     from psycopg.rows import dict_row
 
     conn = Connection.connect(dsn, autocommit=True, prepare_threshold=0, row_factory=dict_row)
-    saver = PostgresSaver(conn)
-    saver.setup()
+    try:
+        saver = PostgresSaver(conn)
+        saver.setup()
+    except Exception:
+        conn.close()  # setup 실패 시 열린 커넥션을 남기지 않는다
+        raise
     return saver

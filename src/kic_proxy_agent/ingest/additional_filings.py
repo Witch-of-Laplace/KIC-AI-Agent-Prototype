@@ -131,7 +131,9 @@ def match_affected_agendas(text: str, agendas: list[AgendaItem]) -> tuple[list[s
     for num, letter in numbers:
         for a in agendas:
             pn = a.proposal_number.strip().upper()
-            if pn == num + letter or (not letter and pn.removeprefix(num).isalpha()):
+            if pn == num + letter or (
+                not letter and pn.startswith(num) and pn.removeprefix(num).isalpha()
+            ):
                 hit(a, f"Proposal {num}{letter} 언급")
     for a in agendas:
         for kw in _TYPE_KEYWORDS.get(a.agenda_type, ()):
