@@ -19,3 +19,4 @@
 - 2026-11-23 · 규칙 source_id는 기획서 계층(L1=KIC SI 2025)을 유지하고, 원문 미확인 출처는 `sources`에 `source_verified: false`로 표시한다. 확인된 외부 근거(CalPERS·NBIM·SEC)는 레드 플래그의 `ref_source_ids`에 따로 둔다 · 미확인 인용을 다른 문서로 바꾸면 L1 우선순위가 흐려짐 (#11)
 - 2026-11-24 · `RealAgentLLMClient`는 역할별(Claude·GPT·mini) API 키가 없으면 Mock으로 폴백하되 모든 호출(실호출·캐시·Mock)을 `CostTracker`에 기록한다. 응답 캐시는 `data/cache/llm/`, 기본 환율은 1,400 KRW/USD(`KIC_USD_KRW_RATE`로 재정의) · 키 없이 CI·데모가 깨지지 않고 비용 계측 경로를 단일화 (#10)
 - 2026-11-24 · 전년 Say-on-Pay 지지율(RISK-002·003) 분모는 찬성+반대+기권(브로커 미투표 제외)로 확정, `connect_pretier_inputs(include_abstentions=True)` 기본값 · rules.yaml·기획서에 분모 정의가 없어 지지율을 더 낮게(위험 쪽으로) 잡는 쪽을 택해 Tier 단조 상향과 맞춤 (#16)
+- 2026-11-24 · 사전 Tier의 13F 보유 비중은 `report_period + 45일 <= 주총일`인 보고서만 쓰고, 전년 Say-on-Pay 지지율은 같은 CIK의 주총 전 548일(약 18개월) 안 결과만 쓴다(없으면 비우고 경고) · HoldingRecord에 공시일이 없어 공시 기한으로 미래 정보를 막고, 3년 주기 Say-on-Pay의 오래된 값이 '전년'으로 들어가지 않게 (#16)

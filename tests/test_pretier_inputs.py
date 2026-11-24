@@ -59,9 +59,11 @@ DIR = AgendaItem(
 )
 
 
-def _sop_result(for_: int, against: int, abstain: int, date: str, acc: str) -> MeetingVoteResult:
+def _sop_result(
+    for_: int, against: int, abstain: int, date: str, acc: str, cik: str = CIK
+) -> MeetingVoteResult:
     return MeetingVoteResult(
-        cik=CIK,
+        cik=cik,
         meeting_date=date,
         agenda_type=AgendaType.SAY_ON_PAY,
         proposal_desc="Say on pay",
@@ -106,6 +108,28 @@ def test_prior_support_uses_latest_result_before_meeting_and_counts_abstentions(
     excl = prior_say_on_pay_support([prev], before="2026-05-13", include_abstentions=False)
     assert excl is not None and excl.support_pct == 79.17
     assert prior_say_on_pay_support([same_day], before="2026-05-13") is None
+    # 18개월보다 오래된 결과는 '전년' 지지율로 쓰지 않는다 (3년 주기 Say-on-Pay 등)
+    assert prior_say_on_pay_support([old], before="2026-05-13") is None
+
+
+def test_prior_support_ignores_other_company_results() -> None:
+    other = _sop_result(100, 900, 0, "2025-06-01", "0000000003-25-000001", cik="0000009999")
+    mine = _sop_result(900, 100, 0, "2025-05-14", "0000000002-25-000001")
+    meeting, report = connect_pretier_inputs(_meeting(SOP), vote_results=[other, mine])
+    assert meeting.agendas[0].prior_year_support_pct == 90.0
+    assert report.prior_support["AG-SOP"].source_accession_number == "0000000002-25-000001"
+    only_other, report2 = connect_pretier_inputs(_meeting(SOP), vote_results=[other])
+    assert only_other.agendas[0].prior_year_support_pct is None and report2.warnings
+
+
+def test_non_iso_meeting_date_warns_instead_of_crashing() -> None:
+    holdings = [_holding("00000AA11", 13.0, "2025-12-31")]
+    meeting, report = connect_pretier_inputs(
+        _meeting(SOP, date="May 13, 2026"), holdings=holdings, submissions=SUBMISSIONS
+    )
+    assert any("YYYY-MM-DD" in w for w in report.warnings)
+    assert report.exposure is not None and report.exposure.lag_days is None
+    assert meeting.kic_holding_weight_bps == 13.0 and meeting.is_proxy_contest
 
 
 def test_support_below_70_from_real_parser_output_forces_tier1() -> None:
@@ -180,24 +204,28 @@ def test_proxy_contest_forces_tier1_and_never_clears_flag() -> None:
 # --- 보유 비중 (13F) -------------------------------------------------------------
 
 
-def test_exposure_sums_share_classes_from_latest_report_before_meeting() -> None:
+def test_exposure_sums_share_classes_from_latest_report_public_by_meeting() -> None:
     holdings = [
-        _holding("00000AA11", 9.0, "2026-03-31"),
-        _holding("00000AA22", 4.0, "2026-03-31", cik=None),  # CIK 매핑 없는 다른 주식 종류
-        _holding("00000AA11", 30.0, "2025-12-31"),
-        _holding("00000AA11", 50.0, "2026-06-30"),  # 주총 이후 기준일 → 제외
-        _holding("99999ZZ99", 80.0, "2026-03-31", cik="0000009999"),
+        _holding("00000AA11", 9.0, "2025-12-31"),
+        _holding("00000AA22", 4.0, "2025-12-31", cik=None),  # CIK 매핑 없는 다른 주식 종류
+        _holding("00000AA11", 30.0, "2025-09-30"),
+        # 기준일 + 45일(2026-05-15)이 주총일 뒤 → 주총 때 공시 보장 안 됨, 제외
+        _holding("00000AA11", 50.0, "2026-03-31"),
+        _holding("99999ZZ99", 80.0, "2025-12-31", cik="0000009999"),
     ]
     exp = kic_exposure(holdings, cik=CIK, cusips=["00000aa22"], as_of="2026-05-13")
     assert exp is not None
-    assert exp.weight_bps == 13.0 and exp.report_period == "2026-03-31"
-    assert exp.lag_days == 43
-    assert exp.sources == ["0000000001-26-000003 infoTable[0]"] * 2
+    assert exp.weight_bps == 13.0 and exp.report_period == "2025-12-31"
+    assert exp.lag_days == 133
+    assert exp.sources == ["0000000001-26-000012 infoTable[0]"] * 2
     assert kic_exposure(holdings, cik="0000000001", as_of="2026-05-13") is None
+    # 주총일이 기준일 + 45일 이후면 2026-03-31 보고서를 쓴다
+    later = kic_exposure(holdings, cik=CIK, as_of="2026-05-15")
+    assert later is not None and later.report_period == "2026-03-31"
 
 
 def test_borderline_exposure_escalates_say_on_pay_to_tier2() -> None:
-    holdings = [_holding("00000AA11", 13.0, "2026-03-31")]
+    holdings = [_holding("00000AA11", 13.0, "2025-12-31")]
     meeting, report = connect_pretier_inputs(_meeting(SOP), holdings=holdings)
     assert meeting.kic_holding_weight_bps == 13.0
     assert report.exposure is not None
@@ -244,6 +272,29 @@ def test_director_violations_recorded_with_sources() -> None:
     pre = _pre(meeting, "AG-DIR")
     assert pre.pre_tier == Tier.TIER_2
     assert {"L1-DIR-02", "L1-DIR-03", "L3-DIR-01", "L3-DIR-02"} <= set(pre.triggered_rule_ids)
+
+
+def test_existing_director_facts_are_kept_and_conflicts_warned() -> None:
+    existing = {"attendance_pct": 60.0, "fact_sources": {"attendance_pct": {"doc_id": "P-DIR"}}}
+    dir_ = DIR.model_copy(update={"extracted_facts": existing})
+    rec = _Rec(
+        {
+            "attendance_pct": 95.0,
+            "outside_boards": 2,
+            "fact_sources": {
+                "attendance_pct": {"doc_id": "P-DIR-TABLE-1"},
+                "outside_boards": {"doc_id": "P-DIR"},
+            },
+        }
+    )
+    meeting, report = connect_pretier_inputs(
+        _meeting(dir_), directors=_Roster({"Jane Q. Roe": rec})
+    )
+    facts = meeting.agendas[0].extracted_facts
+    assert facts["attendance_pct"] == 60.0 and facts["outside_boards"] == 2
+    assert facts["fact_sources"]["attendance_pct"] == {"doc_id": "P-DIR"}
+    assert meeting.agendas[0].source_doc_ids == ["P-PROP-1", "P-DIR"]
+    assert any("attendance_pct" in w for w in report.warnings)
 
 
 def test_unmatched_director_is_warned_not_invented() -> None:

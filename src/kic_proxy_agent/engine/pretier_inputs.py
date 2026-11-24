@@ -28,6 +28,10 @@ CONTEST_FORMS = frozenset(
     {"PREC14A", "DEFC14A", "PREC14C", "DEFC14C", "PREN14A", "DEFN14A", "DFAN14A"}
 )
 CONTEST_LOOKBACK_DAYS = 365
+# 13F는 기준일 후 최대 45일 뒤 공시 — 주총일에 공시가 보장된 보고서만 쓴다 (docs/decisions.md)
+FILING_LAG_13F_DAYS = 45
+# '전년' Say-on-Pay 지지율로 인정하는 기간 상한 (약 18개월). 넘으면 비워 두고 경고만 남긴다
+PRIOR_SUPPORT_LOOKBACK_DAYS = 548
 _ELECT = re.compile(r"^(?:election of director|elect(?:ion of)?)\s*:?\s*", re.IGNORECASE)
 
 
@@ -74,19 +78,28 @@ def kic_exposure(
     cusips: list[str] | tuple[str, ...] = (),
     as_of: str | None = None,
 ) -> Exposure | None:
-    """주총일(as_of) 이전 가장 최근 13F에서 이 회사 보유 비중(bps). 주식 종류별 행은 합산."""
+    """주총일(as_of)에 공시가 보장된 가장 최근 13F에서 이 회사 보유 비중(bps).
+
+    기준일 + 45일(공시 기한)이 주총일 이후인 보고서는 미래 정보라 쓰지 않는다.
+    주식 종류별 행은 합산한다.
+    """
     want_cik = normalize_cik(cik) if cik else None
     want_cusips = {c.upper() for c in cusips}
+    as_of_date = date.fromisoformat(as_of) if as_of else None
+    lag_limit = timedelta(days=FILING_LAG_13F_DAYS)
 
     def matches(h: HoldingRecord) -> bool:
         return (want_cik is not None and h.cik == want_cik) or h.cusip in want_cusips
 
-    rows = [h for h in holdings if matches(h) and (not as_of or h.report_period <= as_of)]
+    def public_by_as_of(h: HoldingRecord) -> bool:
+        return as_of_date is None or date.fromisoformat(h.report_period) + lag_limit <= as_of_date
+
+    rows = [h for h in holdings if matches(h) and public_by_as_of(h)]
     if not rows:
         return None
     period = max(h.report_period for h in rows)
     latest = [h for h in rows if h.report_period == period]
-    lag = (date.fromisoformat(as_of) - date.fromisoformat(period)).days if as_of else None
+    lag = (as_of_date - date.fromisoformat(period)).days if as_of_date else None
     return Exposure(
         weight_bps=round(sum(h.weight_bps for h in latest), 2),
         report_period=period,
@@ -98,14 +111,27 @@ def kic_exposure(
 def prior_say_on_pay_support(
     results: list[MeetingVoteResult],
     *,
+    cik: str | None = None,
     before: str | None = None,
     include_abstentions: bool = True,
+    max_age_days: int = PRIOR_SUPPORT_LOOKBACK_DAYS,
 ) -> PriorSupport | None:
-    """주총일(before) 이전 가장 최근 Say-on-Pay 결과의 지지율. 기본 분모는 찬성+반대+기권."""
+    """이 회사(cik)의 주총일(before) 이전 가장 최근 Say-on-Pay 결과의 지지율.
+
+    before가 있으면 max_age_days보다 오래된 결과는 '전년' 지지율로 쓰지 않는다.
+    기본 분모는 찬성+반대+기권.
+    """
+    want_cik = normalize_cik(cik) if cik else None
+    earliest = (
+        (date.fromisoformat(before) - timedelta(days=max_age_days)).isoformat() if before else None
+    )
     sops = [
         r
         for r in results
-        if r.agenda_type is AgendaType.SAY_ON_PAY and (not before or r.meeting_date < before)
+        if r.agenda_type is AgendaType.SAY_ON_PAY
+        and (want_cik is None or r.cik == want_cik)
+        and (not before or r.meeting_date < before)
+        and (not earliest or r.meeting_date >= earliest)
     ]
     for r in sorted(sops, key=lambda r: r.meeting_date, reverse=True):
         pct = r.support_pct(include_abstentions=include_abstentions)
@@ -150,20 +176,36 @@ def director_name(agenda: AgendaItem) -> str | None:
     return title if title and title != agenda.title.strip() else None
 
 
-def _attach_director(agenda: AgendaItem, rec: DirectorFacts) -> AgendaItem:
+def _attach_director(
+    agenda: AgendaItem, rec: DirectorFacts, report: PreTierInputsReport
+) -> AgendaItem:
+    """추출 결과를 붙이되 이미 있는 값은 유지한다 (다르면 경고만). 위험 값이 바뀌지 않게."""
     facts = rec.to_extracted_facts()
-    doc_ids = [
-        str(src["doc_id"])
-        for src in facts.get("fact_sources", {}).values()
-        if isinstance(src, dict) and src.get("doc_id")
-    ]
-    merged_ids = list(dict.fromkeys([*agenda.source_doc_ids, *doc_ids]))
-    return agenda.model_copy(
-        update={
-            "extracted_facts": {**agenda.extracted_facts, **facts},
-            "source_doc_ids": merged_ids,
-        }
-    )
+    merged = dict(agenda.extracted_facts)
+    for key, value in facts.items():
+        if key == "fact_sources":
+            continue
+        if key not in merged:
+            merged[key] = value
+        elif merged[key] != value:
+            report.warnings.append(
+                f"{agenda.agenda_id}: 기존 {key}={merged[key]!r} 유지, 이사 추출 값 {value!r}"
+            )
+    old = merged.get("fact_sources")
+    sources = dict(old) if isinstance(old, dict) else {}
+    new_sources = facts.get("fact_sources")
+    added_ids: list[str] = []
+    if isinstance(new_sources, dict):
+        for key, src in new_sources.items():
+            if key in sources or key in agenda.extracted_facts:
+                continue  # 채택하지 않은 값의 출처는 붙이지 않는다
+            sources[key] = src
+            if isinstance(src, dict) and src.get("doc_id"):
+                added_ids.append(str(src["doc_id"]))
+    if sources:
+        merged["fact_sources"] = sources
+    merged_ids = list(dict.fromkeys([*agenda.source_doc_ids, *added_ids]))
+    return agenda.model_copy(update={"extracted_facts": merged, "source_doc_ids": merged_ids})
 
 
 def connect_pretier_inputs(
@@ -182,7 +224,14 @@ def connect_pretier_inputs(
     주어지지 않은 입력은 건드리지 않는다. 품질 게이트(#15)는 이 결과에 그대로 돌린다.
     """
     report = PreTierInputsReport()
-    as_of = meeting.meeting_date or None
+    as_of: str | None = None
+    if meeting.meeting_date:
+        try:
+            as_of = date.fromisoformat(meeting.meeting_date).isoformat()
+        except ValueError:
+            report.warnings.append(
+                f"주총일 {meeting.meeting_date!r}이 YYYY-MM-DD가 아님 — 날짜 기준 계산 생략"
+            )
     update: dict[str, Any] = {}
 
     if holdings is not None:
@@ -203,13 +252,19 @@ def connect_pretier_inputs(
 
     prior = (
         prior_say_on_pay_support(
-            vote_results, before=as_of, include_abstentions=include_abstentions
+            vote_results,
+            cik=meeting.cik,
+            before=as_of,
+            include_abstentions=include_abstentions,
         )
         if vote_results is not None
         else None
     )
     if vote_results is not None and prior is None:
-        report.warnings.append("주총 이전 Say-on-Pay 8-K 5.07 결과 없음 (지지율 미기재)")
+        report.warnings.append(
+            f"CIK {meeting.cik}: 주총 전 {PRIOR_SUPPORT_LOOKBACK_DAYS}일 안의 "
+            "Say-on-Pay 8-K 5.07 결과 없음 (지지율 미기재)"
+        )
 
     agendas: list[AgendaItem] = []
     for agenda in meeting.agendas:
@@ -237,7 +292,7 @@ def connect_pretier_inputs(
             if rec is None:
                 report.warnings.append(f"{agenda.agenda_id}: 이사 추출 결과에서 '{name}' 못 찾음")
             else:
-                agenda = _attach_director(agenda, rec)
+                agenda = _attach_director(agenda, rec, report)
                 report.directors_matched.append(agenda.agenda_id)
         agendas.append(agenda)
 
