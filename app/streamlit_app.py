@@ -134,6 +134,11 @@ def main() -> None:
         for issue in syn.issues:
             st.warning(f"**[Block 11 Synthesis {issue.issue_id}]** {issue.description}")
 
+    # 그래프가 END에 도달해 결재 요약이 나오면 종료된 thread로 resume하지 않도록 버튼을 잠근다
+    finished = bool(state.get("deliverable"))
+    if finished:
+        st.info("이 주총은 승인이 끝났습니다. 다시 검토하려면 사이드바에서 분석을 새로 시작하세요.")
+
     results = sorted(
         state["agenda_results"].values(),
         key=lambda r: (int(r.final_tier), r.agenda.proposal_number),
@@ -190,7 +195,7 @@ def main() -> None:
                 follow_up = st.text_input(
                     "추가 조사 지시 (해당 안건만 Block 6 재계획)", key=f"instr_{aid}"
                 )
-                if st.button("해당 안건만 재조사", key=f"reinv_{aid}"):
+                if st.button("해당 안건만 재조사", key=f"reinv_{aid}", disabled=finished):
                     st.session_state.state = graph.invoke(
                         Command(
                             resume=[
@@ -253,7 +258,9 @@ def main() -> None:
                 if reason_error:
                     (st.error if rationale.strip() else st.caption)(reason_error)
                 if st.button(
-                    "이 안건 승인 저장", key=f"approve_{aid}", disabled=reason_error is not None
+                    "이 안건 승인 저장",
+                    key=f"approve_{aid}",
+                    disabled=finished or reason_error is not None,
                 ):
                     changed = (
                         VoteChoice(vote_choice) != res.selected_draft.recommended_vote
