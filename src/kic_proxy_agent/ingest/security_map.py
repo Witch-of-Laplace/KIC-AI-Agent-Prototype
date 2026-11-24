@@ -27,11 +27,29 @@ Post = Callable[[str, list[dict[str, str]], dict[str, str]], list[dict[str, Any]
 R = TypeVar("R", bound=BaseModel)
 
 
+RATE_LIMIT_RETRIES = 3
+RATE_LIMIT_WAIT = 60.0  # OpenFIGI 레이트리밋 창(분 단위)
+
+
+class OpenFigiError(OSError):
+    """OpenFIGI 요청 실패 (CLI가 OSError로 잡아 [실패]로 보고)."""
+
+
+class RateLimited(OpenFigiError):
+    """HTTP 429 — 잠시 뒤 재시도한다."""
+
+
 def httpx_post(url: str, jobs: list[dict[str, str]], headers: dict[str, str]) -> list[dict]:
     import httpx  # sec 선택 의존성: 실제 호출 때만 필요
 
-    resp = httpx.post(url, json=jobs, headers=headers, timeout=30)
-    resp.raise_for_status()
+    try:
+        resp = httpx.post(url, json=jobs, headers=headers, timeout=30)
+    except httpx.HTTPError as e:
+        raise OpenFigiError(f"OpenFIGI 요청 실패: {e}") from e
+    if resp.status_code == 429:
+        raise RateLimited("OpenFIGI 429 (레이트리밋)")
+    if resp.status_code >= 400:
+        raise OpenFigiError(f"OpenFIGI HTTP {resp.status_code}")
     return resp.json()
 
 
@@ -75,12 +93,24 @@ class OpenFigiClient:
                 self._sleep(self.interval)
             chunk = todo[i : i + self.batch]
             jobs = [{"idType": "ID_CUSIP", "idValue": c} for c in chunk]
-            for cusip, result in zip(chunk, self.post(OPENFIGI_URL, jobs, headers), strict=True):
+            for cusip, result in zip(chunk, self._post_retrying(jobs, headers), strict=True):
                 self.cache[cusip] = _pick_ticker(result)
-        if todo:
-            self.cache_path.parent.mkdir(parents=True, exist_ok=True)
-            self.cache_path.write_text(json.dumps(self.cache, indent=1), encoding="utf-8")
+            self._save()  # 배치마다 저장: 중간에 실패해도 앞서 받은 매핑은 남는다
         return {c: self.cache[c] for c in wanted}
+
+    def _post_retrying(self, jobs: list[dict[str, str]], headers: dict[str, str]) -> list[dict]:
+        for attempt in range(RATE_LIMIT_RETRIES + 1):
+            try:
+                return self.post(OPENFIGI_URL, jobs, headers)
+            except RateLimited:
+                if attempt == RATE_LIMIT_RETRIES:
+                    raise
+                self._sleep(RATE_LIMIT_WAIT)
+        raise AssertionError("unreachable")
+
+    def _save(self) -> None:
+        self.cache_path.parent.mkdir(parents=True, exist_ok=True)
+        self.cache_path.write_text(json.dumps(self.cache, indent=1), encoding="utf-8")
 
 
 def load_ticker_ciks(client: EdgarClient) -> dict[str, str]:

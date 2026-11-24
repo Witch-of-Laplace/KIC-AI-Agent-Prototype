@@ -17,10 +17,17 @@ ACC = "0000000002-25-000003"
 
 
 def test_parses_simple_vote_tables_and_skips_director_and_frequency() -> None:
-    results = parse_item_507(HTML, cik="2222", accession_number=ACC)
+    skipped: list[str] = []
+    results = parse_item_507(HTML, cik="2222", accession_number=ACC, skipped=skipped)
     assert [r.agenda_type for r in results] == [
         AgendaType.SAY_ON_PAY,
         AgendaType.AUDITOR_RATIFICATION,
+        AgendaType.SHAREHOLDER_PROPOSAL,
+    ]
+    # 이사 후보별 표·빈도 표는 위치와 사유를 남기고 건너뛴다
+    assert [s.split(":")[0] for s in skipped] == [
+        f"{ACC} Item 5.07 table[0]",
+        f"{ACC} Item 5.07 table[2]",
     ]
     auditor = results[1]
     assert (auditor.votes_for, auditor.votes_against, auditor.broker_non_votes) == (
@@ -28,6 +35,16 @@ def test_parses_simple_vote_tables_and_skips_director_and_frequency() -> None:
         5_000,
         0,  # 원문 대시(—)는 0
     )
+
+
+def test_shareholder_proposal_on_compensation_is_not_say_on_pay() -> None:
+    # 'Shareholder Proposal Regarding Executive Compensation …'은 주주제안 (머리행 'Votes For' 변형)
+    shp = parse_item_507(HTML, cik="2222", accession_number=ACC)[2]
+    assert shp.agenda_type is AgendaType.SHAREHOLDER_PROPOSAL
+    assert (shp.votes_for, shp.votes_against, shp.abstentions) == (200_000, 750_000, 10_000)
+    assert shp.source_section == "Item 5.07 table[4]"
+    sop = say_on_pay_result(parse_item_507(HTML, cik="2222", accession_number=ACC))
+    assert sop is not None and sop.source_section == "Item 5.07 table[1]"
 
 
 def test_say_on_pay_support_and_source() -> None:
@@ -53,30 +70,66 @@ def test_missing_meeting_date_raises_and_no_sop_returns_none() -> None:
     assert say_on_pay_result([]) is None
 
 
-def test_cli_vote_results_selects_item_507_filings(tmp_path: Path) -> None:
+ACC_BAD = "0000000002-24-000007"  # 주총일 문장이 없는 형식 다른 8-K
+
+
+def _transport(cik: str, docs: dict[str, tuple[str, str, str]]) -> FakeTransport:
+    """docs: {accession: (filingDate, items, html)}. e202 8-K(5.07 아님)도 목록에 둔다."""
     sub = {
-        "cik": "2222",
+        "cik": cik,
         "name": "SYNTH",
         "filings": {
             "recent": {
-                "form": ["8-K", "8-K"],
-                "accessionNumber": [ACC, "0000000002-25-000001"],
-                "filingDate": ["2025-05-16", "2025-02-01"],
-                "primaryDocument": ["e507.htm", "e202.htm"],
-                "items": ["5.07", "2.02,9.01"],
+                "form": ["8-K"] * (len(docs) + 1),
+                "accessionNumber": [*docs, "0000000002-25-000001"],
+                "filingDate": [d for d, _, _ in docs.values()] + ["2025-02-01"],
+                "primaryDocument": [f"e{i}.htm" for i in range(len(docs))] + ["e202.htm"],
+                "items": [it for _, it, _ in docs.values()] + ["2.02,9.01"],
             }
         },
     }
     routes = {
-        SUBMISSIONS_URL.format(cik="0000002222"): [HttpResponse(200, json.dumps(sub).encode())],
-        archive_url("2222", ACC, "e507.htm"): [HttpResponse(200, HTML.encode())],
+        SUBMISSIONS_URL.format(cik=f"{int(cik):010d}"): [
+            HttpResponse(200, json.dumps(sub).encode())
+        ]
     }
-    transport = FakeTransport(routes)
+    for i, (acc, (_, _, html)) in enumerate(docs.items()):
+        routes[archive_url(cik, acc, f"e{i}.htm")] = [HttpResponse(200, html.encode())]
+    return FakeTransport(routes)
+
+
+def test_cli_vote_results_selects_item_507_filings(tmp_path: Path) -> None:
+    transport = _transport(
+        "2222",
+        {
+            ACC: ("2025-05-16", "5.07", HTML),
+            ACC_BAD: ("2024-05-20", "5.07,9.01", "<p>Item 5.07</p><table></table>"),
+        },
+    )
     out = tmp_path / "vr"
     code = main(
         ["vote-results", "2222", "--out", str(out)], client=make_client(tmp_path, transport)
     )
     assert code == 0
     saved = json.loads((out / "2222.json").read_text(encoding="utf-8"))
-    assert [r["agenda_type"] for r in saved] == ["say_on_pay", "auditor_ratification"]
+    assert [r["agenda_type"] for r in saved["results"]] == [
+        "say_on_pay",
+        "auditor_ratification",
+        "shareholder_proposal",
+    ]
+    # 형식이 다른 8-K 하나는 회사 전체를 버리지 않고 skipped로 남는다
+    assert any(s.startswith(f"{ACC_BAD}:") for s in saved["skipped"])
     assert not any("e202" in url for url, _ in transport.calls)  # 5.07 아닌 8-K는 안 받음
+
+
+def test_cli_vote_results_warns_when_no_say_on_pay(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    odd = HTML.replace("Named Executive Officer Compensation", "Something Else")
+    transport = _transport("3333", {ACC: ("2025-05-16", "5.07", odd)})
+    out = tmp_path / "vr"
+    assert (
+        main(["vote-results", "3333", "--out", str(out)], client=make_client(tmp_path, transport))
+        == 0
+    )
+    assert "say-on-pay 결과 0건" in capsys.readouterr().err

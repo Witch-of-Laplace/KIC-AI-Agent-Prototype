@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import re
+from dataclasses import dataclass, field
 from datetime import datetime
 from html.parser import HTMLParser
 
@@ -17,28 +18,35 @@ from kic_proxy_agent.schemas import AgendaType, FormType, MeetingVoteResult, nor
 
 _LABELS = {
     "for": "votes_for",
+    "votes for": "votes_for",
     "against": "votes_against",
+    "votes against": "votes_against",
     "withheld": "votes_against",
+    "votes withheld": "votes_against",
     "abstain": "abstentions",
     "abstained": "abstentions",
     "abstentions": "abstentions",
+    "abstention": "abstentions",
+    "votes abstained": "abstentions",
     "broker non-votes": "broker_non_votes",
     "broker non-vote": "broker_non_votes",
+    "broker non votes": "broker_non_votes",
 }
 _DASHES = {"-", "—", "–"}  # 원문 표의 대시 = 0표
 _DATE = re.compile(
     r"(January|February|March|April|May|June|July|August|September|October|November|December)"
     r"\s+\d{1,2},\s+\d{4}"
 )
+# 위에서부터 차례로 검사: 주주제안은 보수 관련이어도 say-on-pay가 아니므로 먼저 본다
 _KINDS = [
     (re.compile(r"frequency", re.IGNORECASE), None),
+    (re.compile(r"(share|stock)holder proposal", re.IGNORECASE), AgendaType.SHAREHOLDER_PROPOSAL),
     (
         re.compile(
             r"executive compensation|executive officer compensation|say[- ]on[- ]pay", re.IGNORECASE
         ),
         AgendaType.SAY_ON_PAY,
     ),
-    (re.compile(r"(share|stock)holder proposal", re.IGNORECASE), AgendaType.SHAREHOLDER_PROPOSAL),
     (
         re.compile(r"ratif\w*.*(auditor|accounting firm)", re.IGNORECASE),
         AgendaType.AUDITOR_RATIFICATION,
@@ -103,8 +111,20 @@ def _kind(text: str) -> AgendaType | None:
     return AgendaType.OTHER
 
 
-def parse_item_507(html: str, *, cik: str, accession_number: str) -> list[MeetingVoteResult]:
-    """Item 5.07 결과 표를 안건별 MeetingVoteResult로. 주총일을 원문에서 못 찾으면 ValueError."""
+@dataclass
+class VoteResults:
+    results: list[MeetingVoteResult] = field(default_factory=list)
+    skipped: list[str] = field(default_factory=list)  # "accession 위치: 사유"
+
+
+def parse_item_507(
+    html: str, *, cik: str, accession_number: str, skipped: list[str] | None = None
+) -> list[MeetingVoteResult]:
+    """Item 5.07 결과 표를 안건별 MeetingVoteResult로. 주총일을 원문에서 못 찾으면 ValueError.
+
+    `skipped`를 주면 읽지 않은 표의 "accession 위치: 사유"를 덧붙인다.
+    """
+    skipped = [] if skipped is None else skipped
     parser = _Blocks()
     parser.feed(html)
     parser.close()
@@ -126,14 +146,22 @@ def parse_item_507(html: str, *, cik: str, accession_number: str) -> list[Meetin
         loc = f"Item 5.07 table[{table_no}]"
         table_no += 1
         agenda = _kind(before)
-        if len(rows) != 2 or agenda is None:
+        where = f"{accession_number} {loc}"
+        if agenda is None:
+            skipped.append(f"{where}: 빈도 투표 표")
+            continue
+        if len(rows) != 2:
+            skipped.append(f"{where}: 행 {len(rows)}개 (머리행+값 1행 아님)")
             continue
         header = [h.lower() for h in rows[0]]
         values = [_number(v) for v in rows[1]]
-        if len(header) != len(values) or any(h not in _LABELS for h in header) or None in values:
+        unknown = [h for h in header if h not in _LABELS]
+        if len(header) != len(values) or unknown or None in values:
+            skipped.append(f"{where}: 머리행 {rows[0]} 해석 불가")
             continue
         counts = {_LABELS[h]: v for h, v in zip(header, values, strict=True)}
         if "votes_for" not in counts or "votes_against" not in counts:
+            skipped.append(f"{where}: For/Against 열 없음")
             continue
         results.append(
             MeetingVoteResult(
@@ -153,19 +181,25 @@ def say_on_pay_result(results: list[MeetingVoteResult]) -> MeetingVoteResult | N
     return next((r for r in results if r.agenda_type is AgendaType.SAY_ON_PAY), None)
 
 
-def load_vote_results(
-    client: EdgarClient, cik: str, since: str = "2024-01-01"
-) -> list[MeetingVoteResult]:
-    """회사의 Item 5.07 8-K(submissions `items` 열로 선별)를 받아 결과 표를 파싱한다."""
+def load_vote_results(client: EdgarClient, cik: str, since: str = "2024-01-01") -> VoteResults:
+    """회사의 Item 5.07 8-K(submissions `items` 열로 선별)를 받아 결과 표를 파싱한다.
+
+    공시 하나의 형식이 달라 파싱에 실패해도 나머지는 계속 읽고, 실패는 skipped에 남긴다.
+    """
     body = client.get(SUBMISSIONS_URL.format(cik=normalize_cik(cik)), use_cache=False)
     raw = json.loads(body)
     recent = raw.get("filings", {}).get("recent", {})
     items = dict(zip(recent.get("accessionNumber", []), recent.get("items", []), strict=False))
-    results: list[MeetingVoteResult] = []
+    out = VoteResults()
     for f in parse_submissions(raw, forms=(FormType.FORM_8K,), since=since).filings:
         if "5.07" not in str(items.get(f.accession_number, "")):
             continue
         _, doc = download_filing(client, f)
         html = doc.decode("utf-8", errors="replace")
-        results += parse_item_507(html, cik=f.cik, accession_number=f.accession_number)
-    return results
+        try:
+            out.results += parse_item_507(
+                html, cik=f.cik, accession_number=f.accession_number, skipped=out.skipped
+            )
+        except ValueError as e:
+            out.skipped.append(f"{f.accession_number}: {e}")
+    return out

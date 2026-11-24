@@ -8,7 +8,10 @@ import pytest
 from kic_proxy_agent.ingest.edgar_client import HttpResponse
 from kic_proxy_agent.ingest.security_map import (
     COMPANY_TICKERS_URL,
+    RATE_LIMIT_WAIT,
     OpenFigiClient,
+    OpenFigiError,
+    RateLimited,
     load_ticker_ciks,
     resolve_ciks,
 )
@@ -77,3 +80,30 @@ def test_resolve_ciks_reports_unmatched(tmp_path: Path) -> None:
         (None, None),
     ]
     assert unmatched == ["00000CC33"]
+
+
+def test_openfigi_retries_429_and_saves_cache_per_batch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("OPENFIGI_API_KEY", raising=False)
+    inner = FakePost()
+    replies: list[object] = [RateLimited("429"), "ok", OpenFigiError("HTTP 500")]
+
+    def post(url: str, jobs: list[dict], headers: dict[str, str]) -> list[dict]:
+        reply = replies.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return inner(url, jobs, headers)
+
+    waits: list[float] = []
+    cache = tmp_path / "figi.json"
+    figi = OpenFigiClient(cache_path=cache, post=post, sleep=waits.append)
+    figi.batch = 2
+    with pytest.raises(OSError):  # 두 번째 배치 실패 → CLI는 OSError로 보고
+        figi.map_cusips(["00000AA11", "00000BB22", "00000CC33"])
+    assert RATE_LIMIT_WAIT in waits  # 429는 기다렸다 재시도
+    # 첫 배치 결과는 캐시에 남아 다시 묻지 않는다
+    assert json.loads(cache.read_text(encoding="utf-8")) == {
+        "00000AA11": "ALSY",
+        "00000BB22": "BTA-B",
+    }

@@ -57,12 +57,14 @@ class NpxReport:
     filing_year: int
     records: list[NpxVoteRecord] = field(default_factory=list)
     skipped: list[str] = field(default_factory=list)  # "위치: 사유"
+    warnings: list[str] = field(default_factory=list)
 
 
 @dataclass
 class KicFilings:
     thirteen_f: list[ThirteenFReport] = field(default_factory=list)
     npx: list[NpxReport] = field(default_factory=list)
+    failed: list[str] = field(default_factory=list)  # "accession (form): 사유" — 공시 단위 실패
 
 
 def _local(tag: str) -> str:
@@ -86,16 +88,29 @@ def _iso(value: str, fmt: str) -> str:
     return datetime.strptime(value, fmt).strftime("%Y-%m-%d")
 
 
+def _rows(xml: bytes | list[bytes], name: str) -> list[ET.Element]:
+    """XML 하나 또는 여러 파일(공시 순서)의 `name` 행을 이어 붙인다. 위치 번호는 누적."""
+    parts = [xml] if isinstance(xml, bytes) else xml
+    return [row for part in parts for row in _children(ET.fromstring(part), name)]
+
+
 def parse_13f(
-    primary_xml: bytes, info_xml: bytes, *, accession_number: str, value_in_dollars: bool
+    primary_xml: bytes,
+    info_xml: bytes | list[bytes],
+    *,
+    accession_number: str,
+    value_in_dollars: bool,
 ) -> ThirteenFReport:
-    """13F 행을 CUSIP별로 합쳐 HoldingRecord로. weight_bps = 종목 합계 / 보고서 합계."""
+    """13F 행을 CUSIP별로 합쳐 HoldingRecord로. weight_bps = 종목 합계 / 보고서 합계.
+
+    informationTable이 여러 파일로 나뉘면 모두 합산하고 infoTable[i]는 이어 붙인 순서다.
+    """
     primary = ET.fromstring(primary_xml)
     period = _iso(_text(primary, "periodOfReport"), "%m-%d-%Y")
     unit = 1 / 1000 if value_in_dollars else 1.0  # → 천 달러
     to_usd = 1.0 if value_in_dollars else 1000.0
 
-    rows = _children(ET.fromstring(info_xml), "infoTable")
+    rows = _rows(info_xml, "infoTable")
     total = sum(float(_text(r, "value")) for r in rows)
     report = ThirteenFReport(accession_number, period, total * to_usd)
     stated = _text(primary, "tableValueTotal")
@@ -128,13 +143,22 @@ def parse_13f(
 def _agenda_type(row: ET.Element) -> AgendaType:
     if _text(row, "voteSource").upper() == "SECURITY HOLDER":
         return AgendaType.SHAREHOLDER_PROPOSAL
-    return _CATEGORIES.get(_text(row, "categoryType").upper(), AgendaType.OTHER)
+    # 한 행에 categoryType이 여러 개 올 수 있다: 아는 값이 하나라도 있으면 그것을 쓴다
+    categories = [
+        (c.text or "").strip().upper() for c in row.iter() if _local(c.tag) == "categoryType"
+    ]
+    return next((_CATEGORIES[c] for c in categories if c in _CATEGORIES), AgendaType.OTHER)
 
 
-def parse_npx_vote_table(xml: bytes, *, accession_number: str, filing_year: int) -> NpxReport:
-    """proxyTable 1행 = 안건 1건. 빈도 투표·분할 투표처럼 VoteChoice로 못 담는 행은 skipped."""
+def parse_npx_vote_table(
+    xml: bytes | list[bytes], *, accession_number: str, filing_year: int
+) -> NpxReport:
+    """proxyTable 1행 = 안건 1건. 빈도 투표·분할 투표처럼 VoteChoice로 못 담는 행은 skipped.
+
+    proxyVoteTable이 여러 파일로 나뉘면 모두 읽고 proxyTable[i]는 이어 붙인 순서다.
+    """
     report = NpxReport(accession_number, filing_year)
-    for i, row in enumerate(_children(ET.fromstring(xml), "proxyTable")):
+    for i, row in enumerate(_rows(xml, "proxyTable")):
         loc = f"proxyTable[{i}]"
         records = [r for r in row.iter() if _local(r.tag) == "voteRecord"]
         how = {_text(r, "howVoted").upper() for r in records}
@@ -159,17 +183,48 @@ def parse_npx_vote_table(xml: bytes, *, accession_number: str, filing_year: int)
     return report
 
 
-def filing_xml_by_root(client: EdgarClient, filing: FilingMetadata) -> dict[str, bytes]:
-    """공시 폴더의 XML을 루트 태그 이름(informationTable·proxyVoteTable 등)별로 받는다."""
+def filing_xml_by_root(client: EdgarClient, filing: FilingMetadata) -> dict[str, list[bytes]]:
+    """공시 폴더의 XML을 루트 태그 이름(informationTable·proxyVoteTable 등)별로 받는다.
+
+    같은 루트 태그 파일이 여러 개면(표가 파일 여러 개로 나뉜 경우) index.json 순서대로 모두 담는다.
+    """
     url = INDEX_URL.format(
         cik_int=int(filing.cik), acc_nodash=filing.accession_number.replace("-", "")
     )
     items = json.loads(client.get(url))["directory"]["item"]
-    out: dict[str, bytes] = {}
+    out: dict[str, list[bytes]] = {}
     for name in (i["name"] for i in items if i["name"].lower().endswith(".xml")):
         body = client.get(archive_url(filing.cik, filing.accession_number, name))
-        out.setdefault(_local(ET.fromstring(body).tag), body)
+        out.setdefault(_local(ET.fromstring(body).tag), []).append(body)
     return out
+
+
+def _load_one(client: EdgarClient, f: FilingMetadata, result: KicFilings) -> None:
+    docs = filing_xml_by_root(client, f)
+    if f.form_type is FormType.FORM_13F_HR:
+        for root in ("edgarSubmission", "informationTable"):
+            if root not in docs:
+                raise KeyError(f"{root} XML 없음")
+        report = parse_13f(
+            docs["edgarSubmission"][0],
+            docs["informationTable"],
+            accession_number=f.accession_number,
+            value_in_dollars=f.filing_date >= DOLLAR_VALUE_SINCE,
+        )
+        if len(docs["informationTable"]) > 1:
+            report.warnings.append(f"informationTable 파일 {len(docs['informationTable'])}개 합산")
+        result.thirteen_f.append(report)
+        return
+    if "proxyVoteTable" not in docs:
+        raise KeyError("proxyVoteTable XML 없음")
+    report = parse_npx_vote_table(
+        docs["proxyVoteTable"],
+        accession_number=f.accession_number,
+        filing_year=int(f.filing_date[:4]),
+    )
+    if len(docs["proxyVoteTable"]) > 1:
+        report.warnings.append(f"proxyVoteTable 파일 {len(docs['proxyVoteTable'])}개 합산")
+    result.npx.append(report)
 
 
 def load_kic_filings(
@@ -179,21 +234,9 @@ def load_kic_filings(
     company = list_filings(client, cik, forms=(FormType.FORM_13F_HR, FormType.N_PX), since=since)
     result = KicFilings()
     for f in company.filings:
-        docs = filing_xml_by_root(client, f)
-        if f.form_type is FormType.FORM_13F_HR:
-            result.thirteen_f.append(
-                parse_13f(
-                    docs["edgarSubmission"],
-                    docs["informationTable"],
-                    accession_number=f.accession_number,
-                    value_in_dollars=f.filing_date >= DOLLAR_VALUE_SINCE,
-                )
-            )
-        elif "proxyVoteTable" in docs:
-            year = int(f.filing_date[:4])
-            result.npx.append(
-                parse_npx_vote_table(
-                    docs["proxyVoteTable"], accession_number=f.accession_number, filing_year=year
-                )
-            )
+        try:
+            _load_one(client, f, result)
+        except (ET.ParseError, KeyError, ValueError) as e:
+            # 공시 하나의 형식 문제로 나머지까지 버리지 않는다
+            result.failed.append(f"{f.accession_number} ({f.form_type.value}): {e!r}")
     return result

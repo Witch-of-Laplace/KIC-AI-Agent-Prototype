@@ -55,4 +55,17 @@
       <voteRecord><howVoted>AGAINST</howVoted><sharesVoted>200</sharesVoted><managementRecommendation>FOR</managementRecommendation></voteRecord>
     </vote>
   </proxyTable>
+  <proxyTable>
+    <issuerName>BETA SYNTH INC</issuerName>
+    <cusip>00000BB22</cusip>
+    <meetingDate>04/30/2025</meetingDate>
+    <voteDescription>Advisory vote to approve executive compensation</voteDescription>
+    <voteCategories>
+      <voteCategory><categoryType>COMPENSATION</categoryType></voteCategory>
+      <voteCategory><categoryType>SECTION 14A SAY-ON-PAY VOTES</categoryType></voteCategory>
+    </voteCategories>
+    <voteSource>ISSUER</voteSource>
+    <sharesVoted>800</sharesVoted>
+    <vote><voteRecord><howVoted>FOR</howVoted><sharesVoted>800</sharesVoted><managementRecommendation>FOR</managementRecommendation></voteRecord></vote>
+  </proxyTable>
 </proxyVoteTable>
