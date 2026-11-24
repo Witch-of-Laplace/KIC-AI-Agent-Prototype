@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from kic_proxy_agent.engine import quality_gate
 from kic_proxy_agent.ingest.__main__ import main
 from kic_proxy_agent.ingest.batch import (
     SampleEntry,
@@ -166,6 +167,29 @@ def test_default_stages_never_crash_on_fixture(tmp_path: Path) -> None:
     res = json.loads((tmp_path / "o" / "111_2026.json").read_text(encoding="utf-8"))
     assert set(res["stages"]) == {"fetch", "parse", "comp", "directors", "gate"}
     assert all(s["status"] in ("ok", "skipped") for s in res["stages"].values())
+
+
+def test_gate_not_passed_is_listed_as_failure_and_retried(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """게이트 불통과(XBRL mismatch)는 ok가 아니라 실패 목록에 오르고, 재실행 때 다시 돈다."""
+    monkeypatch.setattr(quality_gate, "reconcile_xbrl", lambda *a, **k: None, raising=False)
+
+    def mismatch_gate(parsed, bundle):
+        bundle.xbrl_reconciliation.status = "mismatch"
+        return default_stages()["gate"](parsed, bundle)
+
+    entries = [SampleEntry("111", 2026)]
+    for _ in range(2):
+        provider = EdgarSecProvider(make_client(tmp_path / "e", FakeTransport(_routes("111"))))
+        summary = run_batch(entries, provider, tmp_path / "o", stages={"gate": mismatch_gate})
+        assert (summary["ok"], summary["partial"]) == (0, 1)
+        assert summary["companies"][0]["from_cache"] is False
+        assert [f["key"] for f in summary["failures"]] == ["111_2026"]
+        assert "품질 게이트 불통과" in summary["failures"][0]["error"]
+    res = json.loads((tmp_path / "o" / "111_2026.json").read_text(encoding="utf-8"))
+    gate = res["stages"]["gate"]
+    assert gate["status"] == "failed" and gate["data"]["passed"] is False
 
 
 def test_cli_batch(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

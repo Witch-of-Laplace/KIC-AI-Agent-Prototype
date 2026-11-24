@@ -34,6 +34,14 @@ class StageSkipped(Exception):
     """선행 모듈·입력이 없어 이 단계를 돌릴 수 없음 (실패가 아니라 보류)."""
 
 
+class StageFailed(Exception):
+    """단계는 돌았지만 결과가 실패(예: 품질 게이트 불통과). data는 기록용으로 남긴다."""
+
+    def __init__(self, message: str, data: Any = None) -> None:
+        super().__init__(message)
+        self.data = data
+
+
 @dataclass(frozen=True)
 class SampleEntry:
     ref: str  # CIK(숫자) 또는 ticker(대문자)
@@ -96,10 +104,13 @@ def _gate_stage(parsed: ParsedDef14A, bundle: MeetingBundle) -> Any:
     if not hasattr(quality_gate, "reconcile_xbrl"):
         raise StageSkipped("XBRL 대조(#13 reconcile_xbrl) 없음")
     gate = quality_gate.run_quality_gate(bundle)
-    return {
+    data = {
         "xbrl_reconciliation": bundle.xbrl_reconciliation.model_dump(mode="json"),
         **gate.model_dump(mode="json"),
     }
+    if not gate.passed:  # 불통과는 실패 건으로 목록화하고 재실행 때 다시 시도한다
+        raise StageFailed("품질 게이트 불통과: " + "; ".join(gate.reasons), data)
+    return data
 
 
 def default_stages() -> dict[str, Stage]:
@@ -151,6 +162,8 @@ def collect_one(
             result["stages"][name] = {"status": "ok", "data": stage(parsed, bundle)}
         except StageSkipped as e:
             result["stages"][name] = {"status": "skipped", "reason": str(e)}
+        except StageFailed as e:
+            result["stages"][name] = {"status": "failed", "error": str(e), "data": e.data}
         except Exception as e:  # noqa: BLE001 — 실데이터에서 추출기 예외가 나도 다음 단계·회사로
             result["stages"][name] = {"status": "failed", "error": _error(e)}
     ok = all(s["status"] == "ok" for s in result["stages"].values())
