@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Protocol
 
 from kic_proxy_agent.ingest.additional_filings import build_additional_filing_event
+from kic_proxy_agent.ingest.comp_extractor import extract_sct, reconcile_xbrl
 from kic_proxy_agent.ingest.def14a_parser import ParsedDef14A, parse_def14a
 from kic_proxy_agent.ingest.edgar_client import EdgarClient
 from kic_proxy_agent.ingest.edgar_filings import (
@@ -120,6 +121,7 @@ class EdgarSecProvider:
             filing_hash=def14a.sha256_hash or "",
             collected_at=datetime.now(UTC).isoformat(),
             documents=parsed.to_chunks(),
+            xbrl_reconciliation=reconcile_xbrl(parsed, extract_sct(parsed)),
         )
         self.bundles[meeting_id] = bundle
         return bundle

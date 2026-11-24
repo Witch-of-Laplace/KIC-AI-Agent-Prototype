@@ -62,6 +62,9 @@ class XBRLReconciliation(BaseModel):
     company_tsr_pct: float | None = None
     peer_median_tsr_pct: float | None = None
     status: str = "matched"  # "matched" | "mismatch" | "missing"
+    # 실데이터 경로(#13)만 채운다. None이면 샘플 경로라 품질 게이트가 근거 검사를 건너뛴다.
+    evidence_doc_ids: list[str] | None = None  # SCT total 셀·각주·XBRL 사실의 원문 doc_id
+    extraction_confidence: str | None = None  # "high" | "fallback" | "low"
 
 
 class AgendaItem(BaseModel):

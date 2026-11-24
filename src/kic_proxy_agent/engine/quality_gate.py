@@ -26,6 +26,19 @@ def run_quality_gate(meeting: MeetingBundle) -> QualityGateResult:
         if diff > 1000.0:  # $1,000 초과 불일치 시 실패
             xbrl_failed = True
 
+    # 실데이터 경로(새 필드가 채워짐)만: 추출 근거·신뢰도 검사 (#13)
+    if xbrl.evidence_doc_ids is not None or xbrl.extraction_confidence is not None:
+        evidence = xbrl.evidence_doc_ids or []
+        bad = [d for d in evidence if d not in valid_doc_ids]
+        if not evidence or bad:
+            reasons.append(f"[GATE-001] 보수 추출 원문 ID 누락·불일치 {bad or evidence}")
+            xbrl_failed = True
+        if xbrl.extraction_confidence not in ("high", "fallback"):
+            reasons.append(f"[GATE-001] 보수 표 추출 신뢰도 {xbrl.extraction_confidence}")
+            xbrl_failed = True
+        if xbrl.ceo_total_comp_sct_usd is None or xbrl.ceo_total_comp_xbrl_usd is None:
+            xbrl_failed = True
+
     if xbrl_failed:
         reasons.append(
             f"[GATE-001] XBRL 보수 숫자 대조 실패 (status={xbrl.status}, "
