@@ -126,19 +126,45 @@ def estimate_cost_reduction_pct(baseline_calls: float, agent_calls: float) -> fl
     return round(((baseline_calls - agent_calls) / baseline_calls) * 100.0, 2)
 
 
+_CORP_SUFFIX_RE = re.compile(
+    r"(?:\s*\([^)]*\)|\s*,?\s*\b(?:inc|corp|corporation|co|ltd|limited|plc|llc|lp|holdings|group)\b\.?)+$",
+    re.IGNORECASE,
+)
+
+
+def _company_aliases(company_name: str) -> list[str]:
+    """기업명 원문과 법인 접미사·괄호 제거 약칭(예: 'AlphaTech Corp (A사)' -> 'AlphaTech')을 긴 순 반환."""
+    raw = company_name.strip()
+    if not raw:
+        return []
+    aliases = [raw]
+    no_paren = re.sub(r"\s*\([^)]*\)\s*", " ", raw).strip()
+    if no_paren and no_paren not in aliases:
+        aliases.append(no_paren)
+    core = _CORP_SUFFIX_RE.sub("", no_paren or raw).strip(" ,.-")
+    if len(core) >= 3 and core not in aliases:
+        aliases.append(core)
+    return sorted(aliases, key=len, reverse=True)
+
+
 def anonymize_meeting_for_eval(meeting: MeetingBundle) -> MeetingBundle:
-    """누수 방지(기획서 p.9): 기업명·티커·연도를 마스킹하여 사전 학습 지식 누수를 차단한다."""
+    """누수 방지(기획서 p.9): 기업명(약칭 포함)·티커·연도·과거 선례 메타를 마스킹한다."""
     masked_name = "[COMPANY_MASKED]"
     masked_ticker = "[TICKER]"
     # "FY2025"처럼 글자에 붙은 연도도 가린다 (\b는 FY와 2 사이를 경계로 보지 않음)
     year_pat = re.compile(r"(?<!\d)20(2[0-9])(?!\d)")
-    company = meeting.company_name.strip()
+    company_pats = [
+        re.compile(rf"(?<!\w){re.escape(alias)}(?!\w)", re.IGNORECASE)
+        for alias in _company_aliases(meeting.company_name)
+    ]
     ticker = meeting.ticker.strip()
     # 빈 문자열 치환으로 본문이 파괴되거나 1글자 티커("T" 등)가 일반 단어를 훼손하지 않게 경계 매칭
     ticker_pat = re.compile(rf"(?<!\w){re.escape(ticker)}(?!\w)") if ticker else None
 
     def _mask(text: str) -> str:
-        out = text.replace(company, masked_name) if company else text
+        out = text
+        for pat in company_pats:
+            out = pat.sub(masked_name, out)
         if ticker_pat is not None:
             out = ticker_pat.sub(masked_ticker, out)
         return year_pat.sub("20XX", out)
@@ -148,6 +174,16 @@ def anonymize_meeting_for_eval(meeting: MeetingBundle) -> MeetingBundle:
         for d in meeting.documents
     ]
     new_agendas = [a.model_copy(update={"title": _mask(a.title)}) for a in meeting.agendas]
+    new_priors = [
+        p.model_copy(
+            update={
+                "precedent_id": _mask(p.precedent_id),
+                "company_name": masked_name,
+                "rationale": _mask(p.rationale),
+            }
+        )
+        for p in meeting.prior_kic_votes
+    ]
     return meeting.model_copy(
         update={
             "company_name": masked_name,
@@ -155,6 +191,7 @@ def anonymize_meeting_for_eval(meeting: MeetingBundle) -> MeetingBundle:
             "meeting_date": "20XX-MM-DD",
             "documents": new_docs,
             "agendas": new_agendas,
+            "prior_kic_votes": new_priors,
         }
     )
 
@@ -164,7 +201,7 @@ def perturb_compensation_yoy(
 ) -> MeetingBundle:
     """누수 방지 수치 교란 대조(50건, 기획서 p.9): 보수 YoY·당해 보수액·원문 표 수치를 함께 교란한다."""
     new_agendas = []
-    doc_replacements: dict[str, tuple[str, str]] = {}
+    doc_replacements: dict[str, tuple[re.Pattern[str], float]] = {}
     for agenda in meeting.agendas:
         facts = dict(agenda.extracted_facts)
         if "ceo_pay_yoy_pct" in facts and facts["ceo_pay_yoy_pct"] is not None:
@@ -175,15 +212,20 @@ def perturb_compensation_yoy(
                 facts["ceo_pay_curr_usd"] = round(
                     float(facts["ceo_pay_prev_usd"]) * (1.0 + new_yoy / 100.0), 2
                 )
+            pat = re.compile(rf"([+-]?){re.escape(f'{abs(old_yoy):.1f}')}%")
             for doc_id in agenda.source_doc_ids:
-                doc_replacements[doc_id] = (f"{old_yoy:.1f}%", f"{new_yoy:.1f}%")
+                doc_replacements[doc_id] = (pat, new_yoy)
         new_agendas.append(agenda.model_copy(update={"extracted_facts": facts}))
 
     new_docs = []
     for doc in meeting.documents:
         if doc.doc_id in doc_replacements:
-            old_s, new_s = doc_replacements[doc.doc_id]
-            new_docs.append(doc.model_copy(update={"text": doc.text.replace(old_s, new_s)}))
+            pat, new_yoy = doc_replacements[doc.doc_id]
+
+            def _fmt(match: re.Match[str], val: float = new_yoy) -> str:
+                return f"{val:+.1f}%" if match.group(1) else f"{val:.1f}%"
+
+            new_docs.append(doc.model_copy(update={"text": pat.sub(_fmt, doc.text)}))
         else:
             new_docs.append(doc)
     return meeting.model_copy(update={"agendas": new_agendas, "documents": new_docs})
@@ -229,6 +271,8 @@ def run_agenda_eval(
 
         for raw_mtg in meetings:
             mtg = anonymize_meeting_for_eval(raw_mtg) if anonymize else raw_mtg
+            if mtg.prior_kic_votes:
+                mem.seed_precedents(mtg.prior_kic_votes)
             qg = run_quality_gate(mtg)
             valid_docs = {d.doc_id for d in mtg.documents}
             for agenda in mtg.agendas:
