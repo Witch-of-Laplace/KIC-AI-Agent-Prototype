@@ -28,6 +28,8 @@ class CompanyFilings:
     name: str
     tickers: list[str] = field(default_factory=list)
     filings: list[FilingMetadata] = field(default_factory=list)
+    # 원본 submissions JSON (위임장 경쟁 서식 등 대상 외 서식 확인용, #16)
+    submissions: dict[str, Any] = field(default_factory=dict, repr=False)
 
 
 def archive_url(cik: str, accession_number: str, primary_document: str) -> str:
@@ -104,6 +106,7 @@ def list_filings(
     body = client.get(SUBMISSIONS_URL.format(cik=normalize_cik(cik)), use_cache=False)
     raw = json.loads(body)
     company = parse_submissions(raw, forms=forms, since=since)
+    company.submissions = raw
     if FormType.DEF_14A in forms and latest(company.filings, FormType.DEF_14A) is None:
         for page in raw.get("filings", {}).get("files", []):
             name = page.get("name")
