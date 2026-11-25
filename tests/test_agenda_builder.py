@@ -77,6 +77,35 @@ def test_board_recommendation_sentences_with_source() -> None:
     assert _by(res.agendas, "7").extracted_facts["board_recommendation"] is None
 
 
+def test_missing_board_rec_leaves_management_rec_unset_for_b0() -> None:
+    from kic_proxy_agent.engine.baselines import predict_b0
+
+    res = _built()
+    for pn in ("4", "7"):  # 빈도 권고(ONE YEAR)·권고 문장 없음 → 원문에 FOR/AGAINST 없음
+        assert "management_rec" not in _by(res.agendas, pn).model_fields_set
+    assert "management_rec" in _by(res.agendas, "6").model_fields_set
+    m = MeetingBundle.model_construct(meeting_id="M", agendas=res.agendas)
+    b0 = {p.agenda_id: p.vote for p in predict_b0([m])}
+    assert b0[_by(res.agendas, "4").agenda_id] is None
+    assert b0[_by(res.agendas, "7").agenda_id] is None
+    assert b0[_by(res.agendas, "6").agenda_id] is VoteChoice.AGAINST
+
+
+def test_declassify_charter_amendment_not_director_election() -> None:
+    extra = (
+        "<p><b>PROPOSAL 8 &#8212; AMENDMENT TO THE CERTIFICATE OF INCORPORATION TO PROVIDE FOR"
+        " THE ANNUAL ELECTION OF DIRECTORS</b></p>"
+        "<p>The Board recommends a vote FOR this proposal.</p></body></html>"
+    )
+    parsed = parse_def14a(HTML.rsplit("</body></html>", 1)[0] + extra)
+    res = build_agendas(parsed, directors=extract_directors(parsed), comp=extract_sct(parsed))
+    p8 = _by(res.agendas, "8")
+    assert p8.agenda_type is AgendaType.CHARTER_AMENDMENT
+    assert p8.extracted_facts["proposal_kind"] == "charter_amendment"
+    pns = [a.proposal_number for a in res.agendas]
+    assert pns[:4] == ["1A", "1B", "1C", "1D"]  # 진짜 Proposal 1의 후보별 분리 유지
+
+
 def test_director_agendas_carry_extracted_facts_and_sources() -> None:
     res = _built()
     smith = _by(res.agendas, "1B")

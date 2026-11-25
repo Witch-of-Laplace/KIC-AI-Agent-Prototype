@@ -20,7 +20,9 @@ from typing import Any
 
 DEFAULT_CACHE_DIR = Path(__file__).resolve().parents[3] / "data" / "cache" / "llm"
 DEFAULT_USD_TO_KRW = 1400.0
+DEFAULT_TIMEOUT_SEC = 60.0
 _FENCE_RE = re.compile(r"^```(?:json)?\s*\n?(.*?)\n?```$", re.DOTALL | re.IGNORECASE)
+_FENCE_SEARCH_RE = re.compile(r"```(?:json)?\s*\n?(.*?)\n?```", re.DOTALL | re.IGNORECASE)
 _LOG = logging.getLogger(__name__)
 
 
@@ -115,8 +117,39 @@ def estimate_cost(
 
 
 def strip_json_fence(text: str) -> str:
-    m = _FENCE_RE.match(text.strip())
-    return m.group(1).strip() if m else text.strip()
+    """마크다운 코드펜스·앞뒤 설명 문구가 섞인 LLM 응답에서 유효한 JSON 객체를 추출한다."""
+    s = text.strip()
+    if not s:
+        return s
+    if m := _FENCE_RE.match(s):
+        return m.group(1).strip()
+    first_fenced: str | None = None
+    for m in _FENCE_SEARCH_RE.finditer(s):
+        cand = m.group(1).strip()
+        if first_fenced is None:
+            first_fenced = cand
+        try:
+            json.loads(cand)
+            return cand
+        except ValueError:
+            continue
+    decoder = json.JSONDecoder()
+    for i, ch in enumerate(s):
+        if ch == "{":
+            try:
+                _, end = decoder.raw_decode(s, i)
+                return s[i:end].strip()
+            except ValueError:
+                continue
+    return first_fenced if first_fenced is not None else s
+
+
+def is_retryable_llm_error(exc: Exception) -> bool:
+    """일시적 장애(429·5xx·네트워크)만 재시도하고 인증/스키마/요청 오류(4xx)는 즉시 실패한다."""
+    if isinstance(exc, (ValueError, TypeError, KeyError, AttributeError)):
+        return False
+    status = getattr(exc, "status_code", None)
+    return not (isinstance(status, int) and 400 <= status < 500 and status not in (408, 409, 429))
 
 
 class ResponseCache:
@@ -305,13 +338,20 @@ class LangfuseTracer:
             return
 
 
-def anthropic_caller(api_key: str) -> ProviderCaller:
-    """Anthropic SDK(Claude) 호출 래퍼 (lazy import)."""
+def anthropic_caller(api_key: str, *, timeout: float = DEFAULT_TIMEOUT_SEC) -> ProviderCaller:
+    """Anthropic SDK(Claude) 호출 래퍼 (lazy import + 클라이언트 연결 재사용·타임아웃)."""
+    client: Any = None
+    lock = threading.Lock()
 
     def _call(model: str, system: str, user: str, temp: float, max_tok: int) -> RawLLMResponse:
-        import anthropic  # type: ignore[import-not-found]
+        nonlocal client
+        if client is None:
+            with lock:
+                if client is None:
+                    import anthropic  # type: ignore[import-not-found]
 
-        r = anthropic.Anthropic(api_key=api_key).messages.create(
+                    client = anthropic.Anthropic(api_key=api_key, timeout=timeout)
+        r = client.messages.create(
             model=model,
             max_tokens=max_tok,
             temperature=temp,
@@ -332,16 +372,31 @@ def anthropic_caller(api_key: str) -> ProviderCaller:
     return _call
 
 
-def openai_caller(api_key: str) -> ProviderCaller:
-    """OpenAI SDK(GPT·mini) 호출 래퍼 (lazy import)."""
+def openai_caller(
+    api_key: str, *, timeout: float = DEFAULT_TIMEOUT_SEC, json_mode: bool = True
+) -> ProviderCaller:
+    """OpenAI SDK(GPT·mini) 호출 래퍼 (연결 재사용·JSON 모드·추론 모델 파라미터 호환)."""
+    client: Any = None
+    lock = threading.Lock()
 
     def _call(model: str, system: str, user: str, temp: float, max_tok: int) -> RawLLMResponse:
-        import openai  # type: ignore[import-not-found]
+        nonlocal client
+        if client is None:
+            with lock:
+                if client is None:
+                    import openai  # type: ignore[import-not-found]
 
+                    client = openai.OpenAI(api_key=api_key, timeout=timeout)
         msgs = [{"role": "system", "content": system}, {"role": "user", "content": user}]
-        r = openai.OpenAI(api_key=api_key).chat.completions.create(
-            model=model, max_tokens=max_tok, temperature=temp, messages=msgs
-        )
+        kwargs: dict[str, Any] = {"model": model, "messages": msgs}
+        if model.startswith(("o1", "o3", "o4")):
+            kwargs["max_completion_tokens"] = max_tok
+        else:
+            kwargs["max_tokens"] = max_tok
+            kwargs["temperature"] = temp
+        if json_mode and ("json" in system.lower() or "json" in user.lower()):
+            kwargs["response_format"] = {"type": "json_object"}
+        r = client.chat.completions.create(**kwargs)
         u = r.usage
         i_tok = int(getattr(u, "prompt_tokens", 0)) if u else 0
         o_tok = int(getattr(u, "completion_tokens", 0)) if u else 0

@@ -53,13 +53,16 @@ def retry_with_backoff(
     *,
     max_retries: int = 3,
     base_delay_sec: float = 0.05,
+    retry_if: Callable[[Exception], bool] | None = None,
 ) -> T:
     """API 호출 3회 재시도 래퍼 — 모두 실패하면 예외를 전파해 LangGraph 체크포인트에서 재개 (기획서 p.6)."""
     last_err: Exception | None = None
     for attempt in range(max_retries):
         try:
             return fn()
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
+            if retry_if is not None and not retry_if(exc):
+                raise
             last_err = exc
             if attempt < max_retries - 1 and base_delay_sec > 0:
                 time.sleep(base_delay_sec * (2**attempt))
@@ -682,27 +685,3 @@ class MockAgentLLMClient:
             issues=issues,
             recheck_agenda_ids=sorted(set(recheck_ids)),
         )
-
-
-class RealAgentLLMClient:
-    """실제 LLM SDK (Claude Sonnet + GPT 교차검토) 연결용 스텁.
-
-    Top-down 확장 시 이 클래스의 4개 메서드를 구현하고,
-    wrap_untrusted_document() + retry_with_backoff(max_retries=3)를 적용하여 전환한다.
-    """
-
-    def __init__(self, agent_model: str, auditor_model: str) -> None:
-        self.agent_model = agent_model
-        self.auditor_model = auditor_model
-
-    def plan_investigation(self, *args: Any, **kwargs: Any) -> InvestigationPlan:
-        raise NotImplementedError("TODO(Phase 2): Anthropic/OpenAI Structured Output 연동")
-
-    def draft_votes(self, *args: Any, **kwargs: Any) -> list[VoteDraft]:
-        raise NotImplementedError("TODO(Phase 2): Anthropic/OpenAI Structured Output 연동")
-
-    def audit_draft(self, *args: Any, **kwargs: Any) -> AuditResult:
-        raise NotImplementedError("TODO(Phase 2): 교차 검토 모델(GPT급) + 결정론적 인용 검사 연동")
-
-    def check_meeting_synthesis(self, *args: Any, **kwargs: Any) -> SynthesisReport:
-        raise NotImplementedError("TODO(Phase 2): 주총 단위 Synthesis LLM 점검 연동")

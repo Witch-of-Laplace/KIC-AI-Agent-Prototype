@@ -67,6 +67,8 @@ class EvalCase:
     supported_claims: int = 1
     total_claims: int = 1
     llm_calls: int = 4  # 대형 LLM 호출 횟수 (비용 실측용)
+    confidence: float = 1.0  # Auditor/Drafter 확신도 (0.0~1.0, #32 보정·곡선용)
+    cost_krw: float = 0.0  # 실측 LLM 비용(원화, #33 비용·지연 측정용)
 
 
 @dataclass
@@ -81,13 +83,15 @@ class EvalMetrics:
     tier1_rate_pct: float  # 목표 <= 20%
     citation_support_rate_pct: float  # 목표 >= 90%
     avg_llm_calls: float
+    total_cost_krw: float = 0.0
+    avg_cost_krw: float = 0.0
 
 
 def compute_metrics(baseline_name: str, cases: list[EvalCase]) -> EvalMetrics:
     """기획서 p.9 목표치 산식 계산 (포착 = 규칙·레드 플래그·LLM 반대 신호의 합집합 OR)."""
     total = len(cases)
     if total == 0:
-        return EvalMetrics(baseline_name, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0)
+        return EvalMetrics(baseline_name, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
 
     actual_against = [c for c in cases if c.ground_truth_kic_vote == VoteChoice.AGAINST]
     caught = [
@@ -101,6 +105,8 @@ def compute_metrics(baseline_name: str, cases: list[EvalCase]) -> EvalMetrics:
     total_claims = sum(c.total_claims for c in cases)
     supported_claims = sum(c.supported_claims for c in cases)
     avg_calls = sum(c.llm_calls for c in cases) / total
+    total_cost = round(sum(c.cost_krw for c in cases), 4)
+    avg_cost = round(total_cost / total, 4)
 
     recall = (len(caught) / len(actual_against) * 100.0) if actual_against else 0.0
     review_rate = len(human_reviewed) / total * 100.0
@@ -116,7 +122,121 @@ def compute_metrics(baseline_name: str, cases: list[EvalCase]) -> EvalMetrics:
         tier1_rate_pct=round(tier1_rate, 2),
         citation_support_rate_pct=round(cite_rate, 2),
         avg_llm_calls=round(avg_calls, 2),
+        total_cost_krw=total_cost,
+        avg_cost_krw=avg_cost,
     )
+
+
+@dataclass(frozen=True)
+class CalibrationBin:
+    """확신도 구간별 보정 통계 (기획서 p.9, #32)."""
+
+    lower: float
+    upper: float
+    count: int
+    mean_confidence: float
+    empirical_accuracy: float
+    gap: float
+
+
+@dataclass(frozen=True)
+class CalibrationReport:
+    """Expected Calibration Error(ECE) 및 확신도 구간별 보정 리포트 (#32)."""
+
+    total_cases: int
+    ece: float
+    mean_confidence: float
+    overall_accuracy: float
+    bins: list[CalibrationBin] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class ReviewRecallPoint:
+    """확신도 임계치별 검토량(Human Review %)–포착률(AGAINST Recall %) 곡선 지점 (#32)."""
+
+    confidence_threshold: float
+    human_review_rate_pct: float
+    against_recall_pct: float
+    reviewed_count: int
+    caught_against_count: int
+
+
+def compute_confidence_calibration(
+    cases: list[EvalCase], *, num_bins: int = 5
+) -> CalibrationReport:
+    """확신도 구간별 정확도와 Expected Calibration Error(ECE)를 계산한다 (#32)."""
+    n_bins = max(1, num_bins)
+    total = len(cases)
+    if total == 0:
+        return CalibrationReport(0, 0.0, 0.0, 0.0, [])
+
+    buckets: list[list[tuple[float, float]]] = [[] for _ in range(n_bins)]
+    sum_conf = 0.0
+    sum_acc = 0.0
+    for c in cases:
+        conf = min(1.0, max(0.0, float(c.confidence)))
+        acc = 1.0 if c.predicted_vote == c.ground_truth_kic_vote else 0.0
+        idx = min(n_bins - 1, int(conf * n_bins))
+        buckets[idx].append((conf, acc))
+        sum_conf += conf
+        sum_acc += acc
+
+    bins: list[CalibrationBin] = []
+    ece = 0.0
+    for b, items in enumerate(buckets):
+        lo, hi = round(b / n_bins, 4), round((b + 1) / n_bins, 4)
+        if not items:
+            bins.append(CalibrationBin(lo, hi, 0, 0.0, 0.0, 0.0))
+            continue
+        mean_c = sum(x[0] for x in items) / len(items)
+        emp_acc = sum(x[1] for x in items) / len(items)
+        gap = abs(emp_acc - mean_c)
+        ece += (len(items) / total) * gap
+        bins.append(
+            CalibrationBin(lo, hi, len(items), round(mean_c, 4), round(emp_acc, 4), round(gap, 4))
+        )
+
+    return CalibrationReport(
+        total_cases=total,
+        ece=round(ece, 4),
+        mean_confidence=round(sum_conf / total, 4),
+        overall_accuracy=round(sum_acc / total, 4),
+        bins=bins,
+    )
+
+
+DEFAULT_CONFIDENCE_THRESHOLDS: tuple[float, ...] = (0.0, 0.5, 0.6, 0.7, 0.8, 0.85, 0.9, 0.95, 1.01)
+
+
+def compute_review_recall_curve(
+    cases: list[EvalCase],
+    *,
+    thresholds: list[float] | tuple[float, ...] = DEFAULT_CONFIDENCE_THRESHOLDS,
+    include_tier_policy: bool = True,
+) -> list[ReviewRecallPoint]:
+    """확신도 임계치별 검토량–포착률 곡선을 산출한다 (임계치 미만이면 사람 검토로 상향, #32)."""
+    total = len(cases)
+    actual_against = [c for c in cases if c.ground_truth_kic_vote == VoteChoice.AGAINST]
+    pts: list[ReviewRecallPoint] = []
+    for tau in sorted(thresholds):
+        if total == 0:
+            pts.append(ReviewRecallPoint(round(tau, 4), 0.0, 0.0, 0, 0))
+            continue
+
+        def _is_reviewed(c: EvalCase, cutoff: float = tau) -> bool:
+            by_tier = include_tier_policy and c.predicted_tier in (Tier.TIER_1, Tier.TIER_2)
+            return by_tier or (float(c.confidence) < cutoff)
+
+        reviewed = [c for c in cases if _is_reviewed(c)]
+        caught = [
+            c
+            for c in actual_against
+            if _is_reviewed(c) or (include_tier_policy and c.predicted_vote == VoteChoice.AGAINST)
+        ]
+        rev_rate = round(len(reviewed) / total * 100.0, 2)
+        rec_rate = round((len(caught) / len(actual_against) * 100.0) if actual_against else 0.0, 2)
+        pts.append(ReviewRecallPoint(round(tau, 4), rev_rate, rec_rate, len(reviewed), len(caught)))
+    return pts
 
 
 def estimate_cost_reduction_pct(baseline_calls: float, agent_calls: float) -> float:
@@ -283,7 +403,9 @@ def run_agenda_eval(
                 out = graph.invoke({"meeting": mtg, "agenda": agenda, "quality_gate": qg})
                 res = out["result"]
                 if tracker is not None:
-                    calls = len(tracker.records()) - before_calls
+                    new_recs = tracker.records()[before_calls:]
+                    calls = len(new_recs)
+                    case_cost = round(sum(r.cost_krw for r in new_recs), 4)
                 else:
                     calls = (
                         (1 if cfg.enable_planner else 0)
@@ -291,10 +413,12 @@ def run_agenda_eval(
                         + 1
                         + res.replan_count * 2
                     )
+                    case_cost = 0.0
                 ok, _ = validate_citations_deterministic(
                     res.selected_draft, valid_docs, valid_rules
                 )
                 total_c = max(1, len(res.selected_draft.claims))
+                conf = min(1.0, max(0.0, float(res.audit.confidence)))
                 cases.append(
                     EvalCase(
                         case_id=cid,
@@ -304,6 +428,8 @@ def run_agenda_eval(
                         supported_claims=total_c if ok else 0,
                         total_claims=total_c,
                         llm_calls=calls,
+                        confidence=conf,
+                        cost_krw=case_cost,
                     )
                 )
 
