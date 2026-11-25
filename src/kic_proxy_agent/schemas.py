@@ -62,6 +62,7 @@ class XBRLReconciliation(BaseModel):
     company_tsr_pct: float | None = None
     peer_median_tsr_pct: float | None = None
     status: str = "matched"  # "matched" | "mismatch" | "missing"
+    missing_reason: str | None = None  # status=missing일 때 원인 (SCT 쪽 / XBRL 쪽)
 
 
 class AgendaItem(BaseModel):

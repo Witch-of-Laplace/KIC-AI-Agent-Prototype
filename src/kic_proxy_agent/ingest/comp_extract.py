@@ -173,13 +173,31 @@ def extract_sct(parsed: ParsedDef14A, fallback: CompFallback | None = None) -> C
     return ex
 
 
+_HONORIFIC = {"mr", "mrs", "ms", "dr", "miss", "mx", "jr", "sr", "ii", "iii", "iv", "md", "phd"}
+
+
+def _name_tokens(name: str) -> list[str]:
+    words = re.findall(r"[a-z]+(?:['’-][a-z]+)*", name.lower())
+    return [w for w in words if w not in _HONORIFIC]
+
+
+def peo_name_matches(peo_name: str, row_name: str) -> bool:
+    """XBRL ecd:PeoName("Mr. Ricks", "Jen-Hsun Huang")이 SCT 이름 칸("David A. Ricks")과 같은 사람인가.
+
+    PeoName의 경칭을 뺀 단어가 모두 이름 칸 단어에 있어야 한다 (성만 쓴 "Mr. Ricks"도 성으로 맞춘다).
+    """
+    want = _name_tokens(peo_name)
+    have = set(_name_tokens(row_name))
+    return bool(want) and all(w in have for w in want)
+
+
 def peo_total(ex: CompExtraction, parsed: ParsedDef14A) -> SctValue | None:
     """PEO의 최근 연도 Total. PEO는 XBRL ecd:PeoName, 없으면 CEO 직함으로만 찾는다."""
-    names = [f.text.lower() for f in parsed.facts if f.name == "ecd:PeoName" and f.text]
+    names = [f.text for f in parsed.facts if f.name == "ecd:PeoName" and f.text]
     rows = [
         r
         for r in ex.rows
-        if (any(n in r.name.lower() for n in names) if names else _PEO.search(r.name))
+        if (any(peo_name_matches(n, r.name) for n in names) if names else _PEO.search(r.name))
     ]
     if not rows:
         return None
