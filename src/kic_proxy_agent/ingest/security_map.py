@@ -64,6 +64,19 @@ def _pick_ticker(result: dict[str, Any]) -> str | None:
     return normalize_ticker(best["ticker"]) if best else None
 
 
+def id_type(cusip: str) -> str:
+    """첫 글자가 문자면 CINS(해외 설립 발행사: Linde G54950103 등), 숫자면 CUSIP.
+
+    OpenFIGI는 CINS를 ID_CUSIP으로 보내면 "No identifier found"를 돌려준다.
+    """
+    return "ID_CINS" if cusip[:1].isalpha() else "ID_CUSIP"
+
+
+def _cache_key(cusip: str) -> str:
+    # CINS는 별도 키: 예전에 ID_CUSIP으로 물어 None으로 캐시된 값을 다시 묻게 한다
+    return f"CINS:{cusip}" if id_type(cusip) == "ID_CINS" else cusip
+
+
 class OpenFigiClient:
     def __init__(
         self,
@@ -84,7 +97,7 @@ class OpenFigiClient:
 
     def map_cusips(self, cusips: Iterable[str]) -> dict[str, str | None]:
         wanted = list(dict.fromkeys(c.upper() for c in cusips))
-        todo = [c for c in wanted if c not in self.cache]
+        todo = [c for c in wanted if _cache_key(c) not in self.cache]
         headers = {"Content-Type": "application/json"}
         if self.api_key:
             headers["X-OPENFIGI-APIKEY"] = self.api_key
@@ -92,11 +105,11 @@ class OpenFigiClient:
             if n:
                 self._sleep(self.interval)
             chunk = todo[i : i + self.batch]
-            jobs = [{"idType": "ID_CUSIP", "idValue": c} for c in chunk]
+            jobs = [{"idType": id_type(c), "idValue": c} for c in chunk]
             for cusip, result in zip(chunk, self._post_retrying(jobs, headers), strict=True):
-                self.cache[cusip] = _pick_ticker(result)
+                self.cache[_cache_key(cusip)] = _pick_ticker(result)
             self._save()  # 배치마다 저장: 중간에 실패해도 앞서 받은 매핑은 남는다
-        return {c: self.cache[c] for c in wanted}
+        return {c: self.cache[_cache_key(c)] for c in wanted}
 
     def _post_retrying(self, jobs: list[dict[str, str]], headers: dict[str, str]) -> list[dict]:
         for attempt in range(RATE_LIMIT_RETRIES + 1):
