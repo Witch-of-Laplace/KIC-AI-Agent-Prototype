@@ -236,32 +236,32 @@ class _Person:
 
 # 직함 앞에 붙어도 이름으로 보지 않는 수식어
 _TITLE_PREFIX = {"senior", "group", "global", "interim", "acting", "co", "deputy", "lead"}
+_NAME_WORD = re.compile(r"^(?:[A-Z][\w.'’-]*|Jr\.?|Sr\.?|de|van|von|da|del|la)$")
 
 
-def _title_only(line: str) -> bool:
-    """이름 칸이 직함 줄인가: 직함 단어가 있고, 첫 직함 단어 앞에 이름처럼 보이는 대문자 단어가 없다."""
+def _starts_with_name(line: str) -> bool:
+    """이름 칸이 사람 이름으로 시작하나: 첫 직함 단어 앞(직함 수식어 제외)이 2~5개 이름 꼴 단어."""
     m = _TITLE.search(line)
-    if m is None:
-        return False
-    before = re.findall(r"[A-Z][\w.'’-]*", line[: m.start()])
-    return all(w.lower().strip(".-") in _TITLE_PREFIX for w in before)
+    words = line[: m.start() if m else None].replace(",", " ").split()
+    words = [w for w in words if w.lower().strip(".-") not in _TITLE_PREFIX]
+    return 2 <= len(words) <= 5 and all(_NAME_WORD.match(w) for w in words)
 
 
 def _continues(years: list[int], y: int, line: str) -> bool:
     """직전 사람의 다음 연도 행인가.
 
-    SCT의 NEO는 모두 최근 연도 행이 있으므로 한 사람의 행은 최근 연도에서 시작(내림차순)하거나
-    끝난다(오름차순). 행이 둘 이상이면 앞 두 행이 정한 방향으로 한 해씩 이어질 때만 같은 사람이다
-    (이름 칸은 직함이 줄바꿈된 줄). 행이 하나뿐이면 방향을 모르므로, 연도가 ±1이고 이름 칸이
-    비었거나 직함 줄일 때만 같은 사람이다 — 오름차순 표에서 1년치 임원 다음 임원의 첫 행을
-    합치지 않는다.
+    한 사람의 행은 한 해씩 한 방향(내림차순·오름차순)으로 이어진다. 행이 둘 이상이면 앞 두 행이
+    정한 방향으로, 하나뿐이면 ±1년일 때만 이어질 수 있다. 이어질 수 있어도 이름 칸이 사람 이름으로
+    시작하면 새 사람이다 — 오름차순 표에서 1년치 임원 다음 임원의 첫 행을 합치지 않는다. 그 밖의
+    줄("Technology Officer"·"Architect")은 줄바꿈된 직함으로 본다. 잘못 나눴거나 합쳤으면
+    _parse_table의 '사람마다 최근 연도 행' 검사가 low로 돌린다.
     """
     if not years or y in years:
         return False
     step = y - years[-1]
-    if len(years) >= 2:
-        return step == years[1] - years[0]
-    return abs(step) == 1 and (not line or _title_only(line))
+    if step != (years[1] - years[0] if len(years) >= 2 else step) or abs(step) != 1:
+        return False
+    return not _starts_with_name(line)
 
 
 def _parse_table(table: ParsedTable) -> CompExtraction:
@@ -329,8 +329,14 @@ def _parse_table(table: ParsedTable) -> CompExtraction:
             last.lines.append(line)  # 같은 사람의 직함 줄
             last.fns += line_fns
         last.rows.append(SctRow(name="", year=y, values=vals))
+    latest = max((x.year for p in people for x in p.rows), default=0)
     for person in people:
         name = " ".join(person.lines)
+        if latest not in {x.year for x in person.rows}:
+            # NEO는 모두 최근 연도 행이 있다 → 없으면 사람을 잘못 나눴거나 합쳤다
+            ex.issues.append(
+                f"{table.doc_id}: {name or '(이름 없음)'}에 최근 연도 {latest} 행 없음"
+            )
         fns = list(dict.fromkeys(person.fns))
         for row in person.rows:
             row.name, row.footnote_doc_ids = name, fns
@@ -387,17 +393,22 @@ def extract_sct(parsed: ParsedDef14A, fallback: CompFallback | None = None) -> C
     return ex
 
 
-_HONORIFIC = {"mr", "mrs", "ms", "dr", "jr", "sr", "ii", "iii", "iv", "md", "phd"}
+_HONORIFIC = {"mr", "mrs", "ms", "dr", "miss", "mx", "jr", "sr", "ii", "iii", "iv", "md", "phd"}
 
 
-def _words(s: str) -> list[str]:
-    return re.findall(r"[a-z][a-z'’-]*", s.lower())
+def _name_tokens(name: str) -> list[str]:
+    words = re.findall(r"[a-z]+(?:['’-][a-z]+)*", name.lower())
+    return [w for w in words if w not in _HONORIFIC]
 
 
-def _same_person(peo_name: str, sct_name: str) -> bool:
-    """ecd:PeoName의 의미 있는 단어(경칭·한 글자 이니셜 제외)가 모두 SCT 이름 칸 단어에 있나."""
-    want = [w for w in _words(peo_name) if w not in _HONORIFIC and len(w) > 1]
-    have = set(_words(sct_name))
+def peo_name_matches(peo_name: str, row_name: str) -> bool:
+    """XBRL ecd:PeoName("Mr. Ricks", "Lisa Su")이 SCT 이름 칸("David A. Ricks")과 같은 사람인가.
+
+    PeoName의 경칭·한 글자 이니셜을 뺀 단어가 모두 이름 칸 단어에 있어야 한다
+    (성만 쓴 "Mr. Ricks"도 성으로 맞춘다).
+    """
+    want = [w for w in _name_tokens(peo_name) if len(w) > 1]
+    have = set(_name_tokens(row_name))
     return bool(want) and all(w in have for w in want)
 
 
@@ -437,7 +448,7 @@ def peo_total(ex: CompExtraction, parsed: ParsedDef14A) -> SctValue | None:
         r
         for r in ex.rows
         if (
-            any(_same_person(n, r.name) for n in by_year.get(r.year, names))
+            any(peo_name_matches(n, r.name) for n in by_year.get(r.year, names))
             if names
             else _PEO.search(r.name)
         )

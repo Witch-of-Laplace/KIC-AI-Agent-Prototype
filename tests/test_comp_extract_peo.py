@@ -1,0 +1,108 @@
+"""이슈 #13 리뷰 반영: SCT 사람 묶기·ecd:PeoName으로 PEO 찾기 (합성 HTML, 네트워크 없음)."""
+
+from kic_proxy_agent.ingest.comp_extract import extract_sct, peo_name_matches, peo_total
+from kic_proxy_agent.ingest.def14a_parser import parse_def14a
+
+HEAD = "<tr><td>Name</td><td>Year</td><td>Salary ($)</td><td>Total ($)</td></tr>"
+
+
+def _sct(rows: str, xbrl: str = "") -> str:
+    return f"""<html><body>{xbrl}<p><b>Summary Compensation Table</b></p>
+    <table>{HEAD}{rows}</table></body></html>"""
+
+
+def _row(name: str, year: int, total: int) -> str:
+    return f"<tr><td>{name}</td><td>{year}</td><td>{total}</td><td>{total}</td></tr>"
+
+
+def test_ascending_years_new_name_after_one_year_officer_is_new_person() -> None:
+    # 오름차순 표: A는 2026 한 해, B는 2025부터. B 첫 행(2025)이 A(2026)에 합쳐지면 안 된다
+    html = _sct(
+        _row("Jane Roe, Chief Executive Officer", 2026, 300)
+        + _row("John Doe", 2025, 100)
+        + _row("Chief Financial Officer", 2026, 200)
+    )
+    ex = extract_sct(parse_def14a(html))
+    assert ex.confidence == "high", ex.issues
+    assert [(r.name, r.year) for r in ex.rows] == [
+        ("Jane Roe, Chief Executive Officer", 2026),
+        ("John Doe Chief Financial Officer", 2025),
+        ("John Doe Chief Financial Officer", 2026),
+    ]
+
+
+def test_wrapped_title_line_without_name_stays_with_same_person() -> None:
+    # 내림차순 표에서 둘째 행 이름 칸이 줄바꿈된 직함("Technology Officer"·"Architect")
+    html = _sct(
+        _row("Jane Roe Chief", 2026, 300)
+        + _row("Technology Officer", 2025, 250)
+        + _row("John Doe EVP, Chief Corporate", 2026, 200)
+        + _row("Architect", 2025, 150)
+    )
+    ex = extract_sct(parse_def14a(html))
+    assert ex.confidence == "high", ex.issues
+    assert {r.name for r in ex.rows} == {
+        "Jane Roe Chief Technology Officer",
+        "John Doe EVP, Chief Corporate Architect",
+    }
+
+
+def test_person_without_latest_year_row_is_low() -> None:
+    # 내림차순 표에서 이름 꼴 줄이 사람을 잘못 나누면 최근 연도 행 없는 사람이 생긴다 → low
+    html = _sct(_row("Jane Roe, CEO", 2026, 300) + _row("Amazon Web Services", 2025, 250))
+    ex = extract_sct(parse_def14a(html))
+    assert ex.confidence == "low"
+    assert any("최근 연도 2026 행 없음" in i for i in ex.issues)
+
+
+def test_peo_name_matches_short_forms() -> None:
+    assert peo_name_matches("Mr. Cook", "Timothy D. Cook Chief Executive Officer")
+    assert peo_name_matches("Lisa Su", "Lisa T. Su Chair, President and CEO")
+    assert peo_name_matches("Timothy D. Cook", "Tim Cook") is False  # 다른 단어(timothy)
+    assert peo_name_matches("Mr. Cook", "Jeff Williams") is False
+    assert peo_name_matches("Mr. Cook", "Cookson Smith") is False  # 단어 단위, 부분 문자열 아님
+
+
+CTX = """<div style="display:none"><ix:header><ix:resources>
+<xbrli:context id="fy26"><xbrli:period><xbrli:startDate>2025-10-01</xbrli:startDate>
+<xbrli:endDate>2026-09-30</xbrli:endDate></xbrli:period></xbrli:context>
+<xbrli:context id="fy25"><xbrli:period><xbrli:startDate>2024-10-01</xbrli:startDate>
+<xbrli:endDate>2025-09-30</xbrli:endDate></xbrli:period></xbrli:context>
+<xbrli:context id="fy26neo"><xbrli:entity><xbrli:segment>
+<xbrldi:explicitMember dimension="ecd:ExecutiveCategoryAxis">ecd:NonPeoNeoMember</xbrldi:explicitMember>
+</xbrli:segment></xbrli:entity><xbrli:period><xbrli:startDate>2025-10-01</xbrli:startDate>
+<xbrli:endDate>2026-09-30</xbrli:endDate></xbrli:period></xbrli:context>
+</ix:resources></ix:header></div>"""
+
+
+def _peo(name: str, ctx: str) -> str:
+    return f'<p><ix:nonNumeric name="ecd:PeoName" contextRef="{ctx}">{name}</ix:nonNumeric></p>'
+
+
+def test_non_peo_neo_tagged_peo_name_is_ignored() -> None:
+    # AAPL형: NonPeoNeo 멤버 context에도 ecd:PeoName을 단 공시 → 그 이름은 PEO 후보가 아니다
+    xbrl = CTX + _peo("Mr. Cook", "fy26") + _peo("Ms. Adams", "fy26neo")
+    html = _sct(
+        _row("Timothy D. Cook, Chief Executive Officer", 2026, 900)
+        + _row("Katherine Adams, Senior Vice President", 2026, 300),
+        xbrl,
+    )
+    parsed = parse_def14a(html)
+    peo = peo_total(extract_sct(parsed), parsed)
+    assert peo is not None and peo.amount == 900
+
+
+def test_peo_name_by_fiscal_year_picks_that_years_peo() -> None:
+    # PEO 교체: FY2026 PeoName은 새 CEO, FY2025는 전임. 최근 연도 Total은 새 CEO 행에서만 고른다
+    xbrl = CTX + _peo("Lisa Su", "fy26") + _peo("Mr. Roe", "fy25")
+    html = _sct(
+        _row("Lisa Su, Chief Executive Officer", 2026, 800)
+        + _row("Jane Roe, Former Chief Executive Officer", 2026, 500)
+        + _row("Officer", 2025, 400),
+        xbrl,
+    )
+    parsed = parse_def14a(html)
+    ex = extract_sct(parsed)
+    assert ex.confidence == "high", ex.issues
+    peo = peo_total(ex, parsed)
+    assert peo is not None and peo.amount == 800
