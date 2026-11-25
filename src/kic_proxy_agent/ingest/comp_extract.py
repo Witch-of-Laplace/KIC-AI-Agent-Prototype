@@ -234,6 +234,36 @@ class _Person:
         self.rows: list[SctRow] = []
 
 
+# 직함 앞에 붙어도 이름으로 보지 않는 수식어
+_TITLE_PREFIX = {"senior", "group", "global", "interim", "acting", "co", "deputy", "lead"}
+
+
+def _title_only(line: str) -> bool:
+    """이름 칸이 직함 줄인가: 직함 단어가 있고, 첫 직함 단어 앞에 이름처럼 보이는 대문자 단어가 없다."""
+    m = _TITLE.search(line)
+    if m is None:
+        return False
+    before = re.findall(r"[A-Z][\w.'’-]*", line[: m.start()])
+    return all(w.lower().strip(".-") in _TITLE_PREFIX for w in before)
+
+
+def _continues(years: list[int], y: int, line: str) -> bool:
+    """직전 사람의 다음 연도 행인가.
+
+    SCT의 NEO는 모두 최근 연도 행이 있으므로 한 사람의 행은 최근 연도에서 시작(내림차순)하거나
+    끝난다(오름차순). 행이 둘 이상이면 앞 두 행이 정한 방향으로 한 해씩 이어질 때만 같은 사람이다
+    (이름 칸은 직함이 줄바꿈된 줄). 행이 하나뿐이면 방향을 모르므로, 연도가 ±1이고 이름 칸이
+    비었거나 직함 줄일 때만 같은 사람이다 — 오름차순 표에서 1년치 임원 다음 임원의 첫 행을
+    합치지 않는다.
+    """
+    if not years or y in years:
+        return False
+    step = y - years[-1]
+    if len(years) >= 2:
+        return step == years[1] - years[0]
+    return abs(step) == 1 and (not line or _title_only(line))
+
+
 def _parse_table(table: ParsedTable) -> CompExtraction:
     ex = CompExtraction(table_doc_id=table.doc_id, section=table.section)
     head = _header(table)
@@ -290,9 +320,8 @@ def _parse_table(table: ParsedTable) -> CompExtraction:
         y = int(year.amount)
         last = people[-1] if people else None
         years = [x.year for x in last.rows] if last else []
-        # 새 사람: 이름만 있는 줄 뒤, 첫 행, 같은 사람에 이미 있는 연도,
-        # 또는 이름 칸이 차 있는데 연도가 바로 이어지지 않음 (이어지면 이름 칸은 직함 둘째 줄)
-        if pending or not years or y in years or (line and abs(y - years[-1]) != 1):
+        # 새 사람: 이름만 있는 줄 뒤, 첫 행, 또는 같은 사람으로 이어 볼 수 없는 행
+        if pending or not _continues(years, y, line):
             last = pending or _Person([], [])
             people.append(last)
             pending = None
