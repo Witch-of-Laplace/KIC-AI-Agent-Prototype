@@ -10,6 +10,7 @@ import json
 import os
 import time
 from collections.abc import Callable
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, TypeVar
 
@@ -27,20 +28,42 @@ from kic_proxy_agent.llm.client import (
 from kic_proxy_agent.llm.runtime import ModelRole, ProviderCaller, RawLLMResponse
 
 _M = TypeVar("_M", bound=BaseModel)
+DEFAULT_MAX_SNIPPET_CHARS = 8000
+_TRUNC_SUFFIX = "\n...[truncated]"
 
 
-def _wrap_evidences(evidences: list[s.EvidenceItem]) -> list[dict[str, Any]]:
-    """외부 공시 원문 조각을 프롬프트 인젝션 격리 데이터 칸으로 감싼다 (기획서 p.6)."""
+def _truncate_snippet(text: str, max_chars: int) -> str:
+    if max_chars <= 0 or len(text) <= max_chars:
+        return text
+    keep = max(0, max_chars - len(_TRUNC_SUFFIX))
+    return text[:keep] + _TRUNC_SUFFIX if keep > 0 else text[:max_chars]
+
+
+def _wrap_evidences(
+    evidences: list[s.EvidenceItem], *, max_snippet_chars: int = DEFAULT_MAX_SNIPPET_CHARS
+) -> list[dict[str, Any]]:
+    """외부 공시 원문 조각을 길이 제한 후 프롬프트 인젝션 격리 데이터 칸으로 감싼다 (기획서 p.6)."""
     return [
         {
             "doc_id": e.doc_id,
             "section": e.section,
             "page": e.page,
             "kind": e.kind,
-            "content": wrap_untrusted_document(e.doc_id, e.section, e.snippet),
+            "content": wrap_untrusted_document(
+                e.doc_id, e.section, _truncate_snippet(e.snippet, max_snippet_chars)
+            ),
         }
         for e in evidences
     ]
+
+
+@lru_cache(maxsize=16)
+def _schema_instruction(schema: type[BaseModel]) -> str:
+    spec = json.dumps(schema.model_json_schema(), ensure_ascii=False, separators=(",", ":"))
+    return (
+        f"\n\nReturn ONLY a single valid JSON object matching this {schema.__name__} JSON Schema "
+        f"(no extra prose, no markdown code fences):\n{spec}"
+    )
 
 
 def _enforce_plan_budget(
@@ -226,6 +249,8 @@ class RealAgentLLMClient:
         force_mock: bool = False,
         max_retries: int = 3,
         retry_delay_sec: float = 0.05,
+        max_snippet_chars: int = DEFAULT_MAX_SNIPPET_CHARS,
+        timeout_sec: float = rt.DEFAULT_TIMEOUT_SEC,
     ) -> None:
         self._anthropic_key = anthropic_api_key or os.environ.get("ANTHROPIC_API_KEY") or None
         self._openai_key = openai_api_key or os.environ.get("OPENAI_API_KEY") or None
@@ -237,11 +262,14 @@ class RealAgentLLMClient:
         self.cost_tracker = cost_tracker or rt.CostTracker(usd_to_krw=usd_to_krw)
         self.tracer = tracer or rt.LangfuseTracer()
         self._callers, self._mock = dict(callers or {}), fallback_mock or MockAgentLLMClient()
+        self._resolved_callers: dict[ModelRole, ProviderCaller] = {}
         self.force_mock, self.max_retries, self.retry_delay_sec = (
             force_mock,
             max_retries,
             retry_delay_sec,
         )
+        self.max_snippet_chars = max_snippet_chars
+        self.timeout_sec = timeout_sec
 
     def has_live_backend(self, role: ModelRole) -> bool:
         if self.force_mock:
@@ -251,12 +279,19 @@ class RealAgentLLMClient:
         return bool(self._anthropic_key if role is ModelRole.CLAUDE else self._openai_key)
 
     def _resolve_caller(self, role: ModelRole) -> tuple[str, ProviderCaller]:
+        provider = "anthropic" if role is ModelRole.CLAUDE else "openai"
         if role in self._callers:
-            return ("anthropic" if role is ModelRole.CLAUDE else "openai", self._callers[role])
+            return provider, self._callers[role]
+        if role in self._resolved_callers:
+            return provider, self._resolved_callers[role]
         if role is ModelRole.CLAUDE and self._anthropic_key:
-            return "anthropic", rt.anthropic_caller(self._anthropic_key)
+            caller = rt.anthropic_caller(self._anthropic_key, timeout=self.timeout_sec)
+            self._resolved_callers[role] = caller
+            return provider, caller
         if role in (ModelRole.GPT, ModelRole.MINI) and self._openai_key:
-            return "openai", rt.openai_caller(self._openai_key)
+            caller = rt.openai_caller(self._openai_key, timeout=self.timeout_sec)
+            self._resolved_callers[role] = caller
+            return provider, caller
         raise RuntimeError(f"{role.value} 호출용 API 키가 설정되지 않았습니다")
 
     def _finish(
@@ -308,6 +343,7 @@ class RealAgentLLMClient:
             lambda: caller(model, system_prompt, user_prompt, temperature, max_tokens),
             max_retries=self.max_retries,
             base_delay_sec=self.retry_delay_sec,
+            retry_if=rt.is_retryable_llm_error,
         )
         if not resp.provider:
             resp = RawLLMResponse(
@@ -372,14 +408,17 @@ class RealAgentLLMClient:
         *,
         temperature: float = 0.0,
         system_prompt: str | None = None,
+        metadata: dict[str, Any] | None = None,
     ) -> _M:
-        sp = system_prompt or f"Return valid JSON only conforming to {schema.__name__} schema."
+        base_sp = system_prompt or f"Return valid JSON only conforming to {schema.__name__} schema."
+        sp = base_sp + _schema_instruction(schema)
         resp = self.complete(
             role,
             sp,
             json.dumps(payload, ensure_ascii=False, default=str),
             operation=op,
             temperature=temperature,
+            metadata=metadata,
         )
         return schema.model_validate_json(rt.strip_json_fence(resp.text))
 
@@ -447,6 +486,7 @@ class RealAgentLLMClient:
             "plan_investigation",
             data,
             system_prompt=pr.PLANNER_SYSTEM_PROMPT,
+            metadata={"agenda_id": ag.agenda_id},
         )
         return _enforce_plan_budget(plan, ag, bgt, rules, pre)
 
@@ -475,7 +515,7 @@ class RealAgentLLMClient:
         base = {
             "agenda": ag.model_dump(mode="json"),
             "plan": plan.model_dump(mode="json"),
-            "evidences": _wrap_evidences(evs),
+            "evidences": _wrap_evidences(evs, max_snippet_chars=self.max_snippet_chars),
             "valid_doc_ids": valid_docs,
             "valid_rule_ids": valid_rules,
             "precedents": [p.model_dump(mode="json") for p in precs],
@@ -493,6 +533,7 @@ class RealAgentLLMClient:
         doc_set, rule_set = set(valid_docs), set(valid_rules)
         drafts: list[s.VoteDraft] = []
         for i in range(n):
+            meta = {"agenda_id": ag.agenda_id, "sample": i + 1}
             draft = self._model_call(
                 ModelRole.CLAUDE,
                 s.VoteDraft,
@@ -500,6 +541,7 @@ class RealAgentLLMClient:
                 {**base, "sample": i + 1},
                 temperature=0.0 if n == 1 else 0.2,
                 system_prompt=pr.DRAFTER_SYSTEM_PROMPT,
+                metadata=meta,
             ).model_copy(update={"agenda_id": ag.agenda_id, "sample_index": i + 1})
             if doc_set and rule_set:
                 ok, invalid = validate_citations_deterministic(draft, doc_set, rule_set)
@@ -516,6 +558,7 @@ class RealAgentLLMClient:
                         },
                         temperature=0.0,
                         system_prompt=pr.DRAFTER_CITATION_REPAIR_PROMPT,
+                        metadata=meta,
                     ).model_copy(update={"agenda_id": ag.agenda_id, "sample_index": i + 1})
             drafts.append(draft)
         return drafts
@@ -554,7 +597,7 @@ class RealAgentLLMClient:
         data = {
             "agenda": ag.model_dump(mode="json"),
             "draft": draft.model_dump(mode="json"),
-            "evidences": _wrap_evidences(evs),
+            "evidences": _wrap_evidences(evs, max_snippet_chars=self.max_snippet_chars),
             "valid_doc_ids": sorted(docs),
             "valid_rule_ids": sorted(rules),
             "replan_count": replan_count,
@@ -567,6 +610,7 @@ class RealAgentLLMClient:
             "audit_draft",
             data,
             system_prompt=pr.AUDITOR_SYSTEM_PROMPT,
+            metadata={"agenda_id": ag.agenda_id},
         )
         return _normalize_audit_result(res, replan_count)
 
@@ -607,6 +651,7 @@ class RealAgentLLMClient:
             "check_meeting_synthesis",
             data,
             system_prompt=pr.SYNTHESIS_SYSTEM_PROMPT,
+            metadata={"meeting_id": meeting.meeting_id},
         )
         return _enforce_synthesis_consistency(meeting, agenda_results, report)
 
