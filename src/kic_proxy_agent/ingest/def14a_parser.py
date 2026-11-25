@@ -46,7 +46,10 @@ CANONICAL_SECTIONS: list[tuple[str, str, re.Pattern[str]]] = [
 _PROPOSAL = re.compile(
     r"^(?:proposal|item)\s*(?:no\.?|number|#)?\s*(\d{1,2}|[a-z]+)\b", re.IGNORECASE
 )
-_WORDS = "one two three four five six seven eight nine ten"
+_WORDS = (
+    "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen "
+    "sixteen seventeen eighteen nineteen twenty"
+)
 _WORD_NUM = {w: i for i, w in enumerate(_WORDS.split(), 1)}
 _FN_DEF = re.compile(r"^\s*(\(\d{1,2}\)|\([a-z]\)|\*{1,3}|†|‡|§)\s*(\S.*)?$", re.DOTALL)
 _FN_REF = re.compile(r"\((\d{1,2}|[a-z])\)|\*{1,3}|†|‡|§")
@@ -54,6 +57,16 @@ _MEETING = re.compile(
     r"(?:will be|to be) held\s+(?:on\s+)?(?:[A-Z][a-z]+day,\s+)?([A-Z][a-z]+ \d{1,2}, \d{4})"
 )
 _MAX_HEADING = 150
+# 굵지 않은 안건 헤딩(글자 크기·색으로만 구분, 표 첫 행 등): "ITEM 1— ELECTION OF DIRECTORS",
+# "PROPOSAL NO. 1: ...", "Proposal 4 – ...". 나머지 글이 제목처럼(소문자 일반 단어가 적게) 보일 때만.
+_PROP_HEAD = re.compile(
+    rf"^(?:proposal|item)\s*(?:no\.?|number|#)?\s*(\d{{1,2}}|{_WORDS.replace(' ', '|')})\b\.?"
+    r"\s*[:\-–—]*\s*(.*)$",
+    re.IGNORECASE | re.DOTALL,
+)
+_PROP_BARE = re.compile(r"^(?:proposal|item)\s*(?:no\.?|number|#)?$", re.IGNORECASE)
+_SMALL = "a an and as at by for from in into of on or our its the to with regarding re vs"
+_SMALL_WORDS = set(_SMALL.split())
 _BLOCK_TAGS = {"p", "div", "li", "h1", "h2", "h3", "h4", "h5", "h6", "tr"}
 _VOID = {"br", "hr", "img", "meta", "link", "input", "col"}
 _SKIP = {"head", "script", "style", "title", "ix:header"}
@@ -450,6 +463,67 @@ def _heading_text(item: _Para | _Table) -> str | None:
     return None
 
 
+def _title_like(text: str) -> bool:
+    """제목 문구인가: 문장이 아니라 대부분 대문자로 시작하는 단어 (일반 소문자 단어 ≤ 1/4)."""
+    words = re.findall(r"[A-Za-z][\w’'&.-]*", text)
+    if not words or len(text) > _MAX_HEADING or text.rstrip().endswith((".", ";", ",")):
+        return False
+    lower = [w for w in words if w[0].islower() and w.lower() not in _SMALL_WORDS]
+    return len(lower) <= len(words) // 4
+
+
+def proposal_heading(text: str, bare_ok: bool = False) -> str | None:
+    """굵기와 상관없이 안건 헤딩으로 볼 문구면 그 텍스트. '(continued)' 쪽머리·본문 문장은 None."""
+    m = _PROP_HEAD.match(text)
+    if not m or re.search(r"continued", text, re.IGNORECASE) or len(text) > _MAX_HEADING:
+        return None
+    rest = m.group(2).strip()
+    if (not rest and bare_ok) or (rest and _title_like(rest)):
+        return text
+    return None
+
+
+def _proposal_marks(items: list[_Para | _Table]) -> tuple[dict[int, str], set[int]]:
+    """굵은 헤딩으로 안 잡히는 안건 헤딩 → {id(item): 헤딩}, 헤딩에 합쳐 버릴 item id.
+
+    - 문단: 제목 같은 "Proposal No. 1: Election of Directors" (쪽마다 반복되는 쪽머리도 같은 번호 안건)
+    - 세 문단으로 나뉜 "PROPOSAL" / "ONE" / "Election of Directors"
+    - 표: 첫 두 행 중 칸 하나짜리 행이 안건 헤딩("Item 1" 다음 행이 제목이면 합침). 표는 그 안건 섹션에 남긴다.
+    """
+    marks: dict[int, str] = {}
+    skip: set[int] = set()
+    for i, item in enumerate(items):
+        if _heading_text(item) and isinstance(item, _Para):
+            continue
+        if isinstance(item, _Para):
+            text = item.text
+            nxt = [it.text if isinstance(it, _Para) else "" for it in items[i + 1 : i + 3]]
+            if _PROP_BARE.match(text) and len(nxt) == 2 and _WORD_NUM.get(nxt[0].lower()):
+                if _title_like(nxt[1]):
+                    marks[id(item)] = f"{text} {nxt[0]} — {nxt[1]}"
+                    skip.update(id(it) for it in items[i + 1 : i + 3])
+            elif title := proposal_heading(text):
+                marks[id(item)] = title
+            continue
+        if _heading_text(item):
+            continue
+        # 빈 칸·폭 없는 공백(\u200b)만 든 칸은 빼고 본다
+        rows = [[c for c in r if c.strip("\u200b\ufeff ")] for r in item.text_rows()]
+        rows = [r for r in rows if r][:3]
+        for r, cells in enumerate(rows[:2]):
+            if len(cells) != 1:
+                continue
+            nxt = rows[r + 1] if r + 1 < len(rows) else []
+            bare = proposal_heading(cells[0], bare_ok=True) and not proposal_heading(cells[0])
+            if bare and len(nxt) == 1 and _title_like(nxt[0]):
+                marks[id(item)] = f"{cells[0]} — {nxt[0]}"
+                break
+            if title := proposal_heading(cells[0]):
+                marks[id(item)] = title
+                break
+    return marks, skip
+
+
 def _marker_id(marker: str) -> str:
     m = marker.strip("()")
     return _SYMBOLS.get(m, m.upper())
@@ -524,12 +598,33 @@ def parse_def14a(html: str | bytes, prefix: str = "SEC") -> ParsedDef14A:
     raw = [_RawSec("", "COVER", "Cover", 1)]
     last_fns: list | None = None  # 직전 표의 각주 목록 (표 바로 뒤 각주는 그 표에 붙는다)
     fn_open = False  # 직전 item이 각주 정의였나 (여러 문단 각주 이어 붙이기)
+    marks, merged = _proposal_marks(p.items)
     for i, item in enumerate(p.items):
-        title = _heading_text(item)
+        if id(item) in merged:
+            continue
+        title = _heading_text(item) or marks.get(id(item))
+        prev = raw[-1]
+        if (
+            title
+            and isinstance(item, _Para)
+            and prev.key.startswith("PROP-")
+            and not prev.paras
+            and not prev.tables
+            and proposal_heading(prev.heading.strip("\u200b﻿ "), bare_ok=True)
+            and not proposal_heading(prev.heading.strip("\u200b﻿ "))
+            and not classify_heading(title)[0].startswith("PROP-")
+            and _title_like(title)
+        ):
+            # 번호뿐인 헤딩("PROPOSAL NO. 1") 바로 뒤 굵은 제목("ELECTION OF DIRECTORS")은 한 헤딩으로
+            prev.heading = prev.name = f"{prev.heading.strip()} — {title}"
+            continue
         if title:
             raw.append(_RawSec(title, *classify_heading(title), item.page))
-            raw[-1].src = item
             last_fns, fn_open = None, False
+            if isinstance(item, _Table) and id(item) in marks:
+                raw[-1].tables.append((item, last_fns := []))  # 안건 헤딩 표는 그 섹션 표로 남긴다
+                continue
+            raw[-1].src = item
             continue
         sec = raw[-1]
         owner = sec.fns if last_fns is None else last_fns
@@ -581,7 +676,8 @@ def parse_def14a(html: str | bytes, prefix: str = "SEC") -> ParsedDef14A:
 
     for i, sec in enumerate(raw):
         later = any(r.key == sec.key for r in raw[i + 1 :])
-        if not sec.paras and not sec.tables and (later or sec.key == "COVER"):
+        rec_head = re.search(r"\brecommends?\b", sec.heading, re.IGNORECASE)  # 이사회 권고 헤딩
+        if not sec.paras and not sec.tables and (later or sec.key == "COVER") and not rec_head:
             continue  # 목차 줄처럼 본문 없이 뒤에 다시 나오는 헤딩
         seen[sec.key] = seen.get(sec.key, 0) + 1
         key = sec.key + (f"-{seen[sec.key]}" if seen[sec.key] > 1 else "")

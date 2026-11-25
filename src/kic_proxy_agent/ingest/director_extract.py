@@ -1,7 +1,8 @@
 """이사 겸직·출석 추출 (Block 3 · 이슈 #14).
 
 `parse_def14a` 결과(섹션·표·각주)에서 이사별 독립성·다른 상장사 이사직·위원회·출석을 뽑는다.
-- 로스터: 이사 선임 섹션(DIRECTOR-NOMINEES, 'director'가 든 PROP-n)의 이름 열 표. 없으면 이사 열이 있는 첫 표.
+- 로스터: 이사 선임 섹션(DIRECTOR-NOMINEES, 'director'가 든 PROP-n)의 이름 열 표(이사 보수 표 제외).
+  없으면 이사 열이 있는 첫 표(+같은 머리행의 다음 쪽 표) → 가로 이름 매트릭스 → 원문 위임장 후보 칸.
 - 표 열(Independent / Other Public Company Boards / Committees / 위원회 매트릭스 / Attendance),
   바이오(이름 헤딩 섹션 또는 이름으로 시작하는 줄의 'Other Public Company Boards:' 등 라벨)는 빈 값만 채운다.
 - 출석: "All directors attended at least 75%" 일괄 문장(예외 이름 제외) → 이름이 든 문장의 수치·"fewer than 75%".
@@ -17,19 +18,34 @@ from pydantic import BaseModel, Field
 
 from kic_proxy_agent.ingest.def14a_parser import ParsedDef14A, ParsedTable, parse_number
 
-_NAME_HDR = re.compile(r"^(?:name|director|nominee)s?\b", re.IGNORECASE)
+_NAME_HDR = re.compile(
+    r"^(?:name|director|nominee|board\s+member)s?\b|^board\s+of\s+directors\W*$", re.IGNORECASE
+)
 _COMMITTEE = re.compile(
     r"audit|compensation|remuneration|nominating|governance|risk|finance|executive|"
-    r"technology|sustainability|human capital|talent",
+    r"technology|sustainability|human capital|talent|public policy|environmental|science|"
+    r"ethics|compliance|regulatory|cyber|safety|innovation|independence",
     re.IGNORECASE,
 )
+# 다른 상장사 이사직 열 머리 ("Other Public Boards", "Public Company Directorships", "Outside Boards").
+# "closing market price … public" 같은 SCT·보상 표 머리는 아니다.
+_BOARDS_HDR = re.compile(
+    r"\b(?:public|other|outside)\b.{0,30}\b(?:boards?|directorships?)\b|^directorships?$",
+    re.IGNORECASE,
+)
+# 위임장(proxy card)의 후보 목록 칸 "1a. Marc N. Casper"
+_CARD = re.compile(r"^\s*1\s*([a-z])[.)]?\s+([A-Z][A-Za-z.'’\- ]{3,40})$")
 _NOT_COMMITTEE = re.compile(r"other|total|fees|awards|paid|earned|\$", re.IGNORECASE)
 _COMP = re.compile(r"compensation|remuneration", re.IGNORECASE)
 _DASH = {"-", "—", "–", "none", "n/a", "0"}
-_YES = {"yes", "y", "x", "✓", "✔", "•", "independent"}
+_YES = {"yes", "y", "x", "✓", "✔", "•", "ü", "independent"}
 _TITLE = re.compile(r"^(?:mr|ms|mrs|dr|director)\.?\s+", re.IGNORECASE)
 _SUFFIX = re.compile(r",?\s+(?:jr|sr|ii|iii|iv)\.?$", re.IGNORECASE)
 _CO_SUFFIX = re.compile(r"^(?:inc|corp|co|ltd|llc|plc|l\.?p|n\.?v|s\.?a|ag|se)\.?$", re.IGNORECASE)
+_CO_WORD = (
+    r"(?:inc|corp|corporation|co|company|incorporated|ltd|limited|llc|plc|l\.?p|n\.?v|s\.?a|ag|se)"
+)
+_ONE_CO = re.compile(rf"^(?:(?!\b{_CO_WORD}\b\.?\s).)*\b{_CO_WORD}\.?$", re.IGNORECASE)
 _PCT = re.compile(r"(\d{1,3}(?:\.\d+)?)\s*%")
 _ALL_DIRS = re.compile(
     r"\b(?:each|all|every)\b(?:\s+of\s+(?:our|the))?(?:\s+\w+)?\s+directors?\b", re.IGNORECASE
@@ -39,12 +55,67 @@ _GE75 = re.compile(
     re.IGNORECASE,
 )
 _BELOW = re.compile(r"\b(?:fewer|less)\s+than\s+75\s*%", re.IGNORECASE)
-_NOT_PERSON = re.compile(r"\b(?:total|group|all directors|subtotal)\b", re.IGNORECASE)
+# "Each member of the Board …", "Each Board member attended 75% or more"
+_ALL_MEMBERS = re.compile(
+    r"\b(?:each|all|every)\s+(?:board\s+members?|members?\s+of\s+(?:the|our)\s+board)\b",
+    re.IGNORECASE,
+)
+# "No director attended fewer than 75% …" (예외는 except·with the exception of로)
+_NO_BELOW = re.compile(
+    r"\bno\s+(?:\w+\s+)?(?:director|board\s+member|member\s+of\s+(?:the|our)\s+board)\b"
+    r"[^.]{0,40}?\b(?:fewer|less)\s+than\s+75\s*%",
+    re.IGNORECASE,
+)
+
+
+def _blanket(s: str) -> bool:
+    """이사 전원 출석 일괄 문장 (75% 이상)."""
+    return bool(
+        ((_ALL_DIRS.search(s) or _ALL_MEMBERS.search(s)) and _GE75.search(s)) or _NO_BELOW.search(s)
+    )
+
+
+_NOT_PERSON = re.compile(
+    r"\b(?:total|group|all directors|subtotal|number|meetings?|committees?|class|nominees?|"
+    r"directors?|average|members?|statistics|background)\b|\d|•",
+    re.IGNORECASE,
+)
+# 이름 칸 뒤에 붙은 직함("Reid G. Hoffman Partner, Greylock")을 자르는 첫 단어
+_TITLES = (
+    "Former Retired Chairman Chairwoman Chair Chairperson Chief CEO CFO COO CTO "
+    "President Vice Executive Senior EVP SVP Founder Co-Founder Cofounder Partner "
+    "Managing Lead Independent Director General Principal Professor Owner Head Interim "
+    "Non-Executive Presiding Board Group"
+)
+_TITLE_WORDS = set(_TITLES.split())
+_INVISIBLE = "\u200b﻿"
+_MARKS = {"●", "○", "◆", "■", "✓", "✔", "x", "•", "yes", "y"}
 _EXCEPT = re.compile(
     r"\b(?:except(?:\s+for)?|other than|with the exception of)\b(.*)", re.IGNORECASE | re.DOTALL
 )
+_INDEP_DET = re.compile(r"\bdetermin(?:ed|es)\b", re.IGNORECASE)
+# "… are independent", "is “independent”", "qualify as independent directors" (Lead Independent Director 아님)
+_INDEP_IS = re.compile(
+    r"\b(?:are|is|be|were|was|qualif(?:y|ies)\s+as)\b[^.;]{0,80}?(?<!lead )[“\"']?independent\b",
+    re.IGNORECASE,
+)
+_INDEP_SKIP = re.compile(
+    r"non-?\s?employee|non-?\s?management|committee members|members of (?:the|our|its) (?!board\b)|"
+    r"\bnot\b[^.]{0,30}\bindependent|\bnone of\b|independent judgment|would be independent",
+    re.IGNORECASE,
+)
+_NEW_NOMINEE = re.compile(
+    r"\bnew(?:ly)?\s+(?:director\s+)?nomin(?:ee|ated)\b|\bnot\s+currently\s+serv\w*|"
+    r"\bfirst\s+time\b[^.]{0,40}\b(?:election|nominat\w*|stand\w*)",
+    re.IGNORECASE,
+)
+_ALL_DIRS_INDEP = re.compile(
+    r"\b(?:all|each)\b(?:\s+of)?(?:\s+(?:the|our))?(?:\s+other)?(?:\s+current)?\s+"
+    r"(?:directors|board members|members of (?:the|our) board)\b",
+    re.IGNORECASE,
+)
 _PERSON = re.compile(r"\b(?:Mr|Ms|Mrs|Dr)\.\s+([A-Z][\w'-]+)|\bDirector\s+([A-Z][\w'-]+)")
-_SENT = re.compile(r"(?<!\bMr)(?<!\bMs)(?<!\bMrs)(?<!\bDr)(?<!\b[A-Z])\.\s+")
+_SENT = re.compile(r"(?<!\bMr)(?<!\bMs)(?<!\bMrs)(?<!\bDr)(?<!\bGen)(?<!\bAdm)(?<!\b[A-Z])\.\s+")
 _BOARDS_LABEL = re.compile(
     r"other\s+(?:current\s+)?public(?:\s+company)?\s+(?:boards?|directorships?)\s*:\s*([^\n]+)",
     re.IGNORECASE,
@@ -98,8 +169,18 @@ class DirectorExtraction(BaseModel):
 
 
 def _clean_name(text: str) -> str:
-    t = re.sub(r"\(.*?\)|[*†‡§]", "", text)
-    return re.sub(r"\s+", " ", t).strip(" ,")
+    t = re.sub(r"\(.*?\)|[*†‡§]|\(\d{1,2}\)?$", "", text.replace("\u200b", "").replace("﻿", ""))
+    t = re.sub(r"(?<=[a-z.])\d{1,2}$", "", re.sub(r"\s+", " ", t).strip(" ,"))  # 'Bezos1' 각주 숫자
+    return t.strip(" ,")
+
+
+def _trim_title(name: str) -> str:
+    """이름 칸에 직함이 이어 붙어 있으면 직함 앞까지 ("Satya Nadella Chairman and CEO" → 이름)."""
+    words = name.split()
+    for i, w in enumerate(words[2:], 2):
+        if w.strip(",.;:") in _TITLE_WORDS:
+            return " ".join(words[:i]).strip(" ,")
+    return name
 
 
 def _parts(name: str) -> list[str]:
@@ -114,7 +195,7 @@ def _surname(rec: DirectorRecord) -> str:
 
 def _is_person_name(name: str) -> bool:
     """이사 행 이름: 두 단어 이상이고 'Total'·'All directors as a group' 같은 합계 행이 아닐 것."""
-    return len(_parts(name)) >= 2 and not _NOT_PERSON.search(name)
+    return 2 <= len(_parts(name)) <= 6 and not _NOT_PERSON.search(name)
 
 
 def _match(roster: list[DirectorRecord], name: str) -> DirectorRecord | None:
@@ -140,6 +221,20 @@ def _mentioned(roster: list[DirectorRecord], sentence: str) -> list[DirectorReco
     return out
 
 
+def mentioned(roster: list[DirectorRecord], text: str) -> list[DirectorRecord]:
+    """문장에 나온 이사 (전체 이름, 또는 로스터 안에서 유일한 성)."""
+    return _mentioned(roster, text)
+
+
+def full_name_in(rec: DirectorRecord, text: str) -> bool:
+    """이름(첫 단어)과 성이 가까이(가운데 이름·이니셜 허용) 함께 나오는가."""
+    p = _parts(rec.name)
+    if len(p) < 2:
+        return False
+    pat = rf"\b{re.escape(p[0])}\b[\w.'’\s-]{{0,25}}?\b{re.escape(p[-1])}\b"
+    return rec.name in text or bool(re.search(pat, text, re.IGNORECASE))
+
+
 # --- 값 -----------------------------------------------------------------------
 
 
@@ -153,8 +248,8 @@ def _set(
 
 def _set_boards(rec: DirectorRecord, text: str, src: SourceRef) -> None:
     t = _clean_name(text)
-    if not t or rec.outside_boards is not None:
-        return
+    if not t or rec.outside_boards is not None or t.lower() in _MARKS:
+        return  # 표시 기호(●)만으로는 다른 상장사 이사직 수를 알 수 없다
     n = parse_number(t)
     if t.lower() in _DASH:
         count, names = 0, []
@@ -162,12 +257,16 @@ def _set_boards(rec: DirectorRecord, text: str, src: SourceRef) -> None:
         count, names = int(n), []
     else:
         names = []
-        for part in t.split(";") if ";" in t else t.split(","):
+        for part in re.split(r"[;•●]", t) if re.search(r"[;•●]", t) else t.split(","):
             part = part.strip()
             if names and _CO_SUFFIX.match(part):
                 names[-1] += ", " + part
             elif part:
                 names.append(part)
+        if len(names) == 1 and not _ONE_CO.search(names[0]):
+            # 구분자 없는 한 덩어리("Honeywell International Royal Philips" = 2곳, 줄바꿈 소실)는
+            # 회사 수를 알 수 없다 — 끝이 회사 접미사(Inc.·Corp.·Co.…) 하나일 때만 1곳
+            return
         count = len(names)
     _set(rec, "outside_boards", count, src)
     _set(rec, "outside_board_names", names, src)
@@ -188,14 +287,51 @@ def _committee_name(text: str) -> str:
     return re.sub(r"\s+", " ", t).strip(" -–—")
 
 
-def _set_committees(rec: DirectorRecord, text: str, src: SourceRef) -> None:
+def _split_known(name: str, known: frozenset[str]) -> list[str] | None:
+    """구분자가 사라져 붙은 위원회 이름("Leadership Development and Compensation Security")을
+    원문의 위원회 이름 목록으로 빈틈없이 나눌 수 있으면 그 목록, 아니면 None."""
+    low = name.lower()
+    if low in known:
+        return [name]
+    for k in sorted(known, key=len, reverse=True):
+        if low.startswith(k + " ") and (rest := _split_known(name[len(k) + 1 :], known)):
+            return [name[: len(k)], *rest]
+    return None
+
+
+def _set_committees(
+    rec: DirectorRecord, text: str, src: SourceRef, known: frozenset[str] = frozenset()
+) -> None:
+    """위원회 목록 값 → committees·committee_chairs. 원문 위원회 이름(known)을 알 때, 목록에 없는
+    이름이 둘 이상의 위원회 이름을 품고 있는데 나눌 수 없으면 값 전체를 넣지 않는다(모름)."""
     if not text.strip():
         return
+    out: list[tuple[str, bool]] = []
+    # 괄호 위원장 표시 "(Chair)"·"(C)"는 바로 앞 위원회 이름에 붙는다 (줄바꿈이 사라진 칸에서도)
+    marker = re.compile(r"(\((?:co-?)?chair\w*\)|\(c\))", re.IGNORECASE)
+    for part in re.split(r"[;,\n•●▪]|(?<!\w)ü", text):  # 'ü'는 Wingdings 체크 표시
+        pieces = marker.split(part)
+        for i in range(0, len(pieces), 2):
+            piece = pieces[i]
+            name = _committee_name(piece)
+            if not name or name.lower() in _DASH:
+                continue
+            # 괄호 표시가 뒤따르거나 "Chair" 낱말(Vice Chair 제외)이 있으면 위원장
+            chair = i + 1 < len(pieces) or bool(
+                re.search(r"(?<!vice )\bchair", piece, re.IGNORECASE)
+            )
+            names = _split_known(name, known) if known else [name]
+            if names is None:
+                if (
+                    sum(1 for k in known if re.search(rf"\b{re.escape(k)}\b", name, re.IGNORECASE))
+                    >= 2
+                ):
+                    return  # 붙어 버린 두 위원회를 나눌 수 없다 — 위원회·위원장을 모른다
+                names = [name]
+            out += [(n, chair and j == len(names) - 1) for j, n in enumerate(names)]
     rec.sources.setdefault("committees", src)
-    for part in re.split(r"[;,\n]", text):
-        name = _committee_name(part)
-        if name and name.lower() not in _DASH:
-            _add_committee(rec, name, bool(re.search(r"\bchair", part, re.IGNORECASE)), src)
+    for n, chair in out:
+        _add_committee(rec, n, chair, src)
 
 
 def _set_pct(rec: DirectorRecord, pct: float, src: SourceRef) -> None:
@@ -206,18 +342,34 @@ def _set_pct(rec: DirectorRecord, pct: float, src: SourceRef) -> None:
 # --- 표·바이오·출석 문장 ------------------------------------------------------
 
 
-def _columns(header: list[str]) -> dict[int, str]:
+def _columns(header: list[str], committee_ctx: bool = False) -> dict[int, str]:
     cols: dict[int, str] = {}
     for j, h in enumerate(header):
-        if re.search(r"independen", h, re.IGNORECASE):
+        if re.search(r"independen", h, re.IGNORECASE) and not (
+            committee_ctx
+            and re.fullmatch(r"independence(?:\s+committee)?", h.strip(), re.IGNORECASE)
+        ):  # 위원회 표의 'Independence' 열은 독립성 위원회(Oracle)
             cols[j] = "indep"
-        elif re.search(r"public|boards?\b|directorships", h, re.IGNORECASE):
+        elif _BOARDS_HDR.search(h.strip()):
+            # 'Board of Directors' 열(이 회사 이사회 구성원 표시)은 다른 상장사 이사직이 아니다
             cols[j] = "boards"
         elif re.search(r"attend", h, re.IGNORECASE):
             cols[j] = "attendance"
-        elif re.fullmatch(r"committees?(?:\s+memberships?)?", h.strip(), re.IGNORECASE):
+        elif re.fullmatch(
+            r"(?:current\s+|board\s+)?committees?(?:\(s\))?(?:\s+memberships?)?",
+            h.strip(),
+            re.IGNORECASE,
+        ):  # "Committee(s)" (Welltower)
             cols[j] = "committees"
-        elif _COMMITTEE.search(h) and not _NOT_COMMITTEE.search(h) and len(h.split()) <= 5:
+        elif (
+            _committee_name(h)
+            and (
+                (_COMMITTEE.search(h) or re.search(r"\bcommittee\b", h, re.IGNORECASE))
+                and not _NOT_COMMITTEE.search(h)
+                and len(h.split()) <= 6
+                and (committee_ctx or re.search(r"committee", h, re.IGNORECASE))
+            )
+        ):  # 기술·경력 매트릭스("Auditing or Accounting")를 위원회로 읽지 않게 'Committee' 문맥 필요
             cols[j] = "matrix:" + _committee_name(h)
     return cols
 
@@ -225,29 +377,96 @@ def _columns(header: list[str]) -> dict[int, str]:
 def _name_table(t: ParsedTable) -> tuple[int, int] | None:
     for i, row in enumerate(t.rows[:3]):
         for j, cell in enumerate(row):
-            if _NAME_HDR.match(cell.strip()):
+            if _NAME_HDR.match(cell.strip(" " + _INVISIBLE)):
                 return i, j
     return None
 
 
+def _pay_table(t: ParsedTable) -> bool:
+    hdr = " ".join(t.rows[_name_table(t)[0]])
+    return bool(re.search(r"fees|awards|\(\$\)|\btotal\b|salary", hdr, re.IGNORECASE))
+
+
+def _row_name(row: list[str], nj: int) -> tuple[str, bool]:
+    """행의 이사 이름과 열 정렬 여부. 이름 칸이 비고 바로 오른쪽 칸이 이름이면(머리행 colspan으로
+    한 칸 밀린 행) 그 이름을 쓰되 정렬은 False — 이때 다른 열 값은 읽지 않는다."""
+    cell = _trim_title(_clean_name(row[nj])) if nj < len(row) else ""
+    if _is_person_name(cell):
+        return cell, True
+    if not cell and nj + 1 < len(row):
+        nxt = _trim_title(_clean_name(row[nj + 1]))
+        if _is_person_name(nxt):
+            return nxt, False
+    return "", False
+
+
 def _read_table(
-    t: ParsedTable, roster: list[DirectorRecord], build: bool, warns: list[str]
+    t: ParsedTable,
+    roster: list[DirectorRecord],
+    build: bool,
+    warns: list[str],
+    known: frozenset[str] = frozenset(),
 ) -> None:
     pos = _name_table(t)
     if pos is None:
         return
     hi, nj = pos
-    cols = _columns(t.rows[hi])
+    rows = [[c.strip(_INVISIBLE) for c in r] for r in t.rows]  # 폭 없는 공백만 든 칸 = 빈 칸
+    ctx = bool(re.search(r"committee", t.section + " ".join(rows[hi]), re.IGNORECASE))
+    cols = _columns(rows[hi], ctx)
     if not cols and not build:
         return
     src = SourceRef(doc_id=t.doc_id, section=t.section)
-    body = [r for r in t.rows[hi + 1 :] if nj < len(r) and _is_person_name(r[nj])]
+    if build and not cols and sum(1 for c in rows[hi] if c.strip()) == 1 and hi + 1 < len(rows):
+        # 머리행 "Nominees" 한 칸 아래에 이름이 가로로 놓인 후보 목록 (값 열 없음)
+        cells = [_trim_title(_clean_name(c)) for c in rows[hi + 1] if c.strip()]
+        if len(cells) >= 2 and all(_is_person_name(c) for c in cells):
+            for name in cells:
+                if _match(roster, name) is None:
+                    roster.append(DirectorRecord(name=name, sources={"name": src}))
+            return
+    header = rows[hi]
+    body = [(r, *_row_name(r, nj)) for r in rows[hi + 1 :]]
+    body = [(r, name, aligned) for r, name, aligned in body if name]
+
+    def cell(row: list[str], j: int) -> str:
+        """j열 값. 행이 머리행보다 길어(colspan) 값이 오른쪽 빈 머리 칸 밑으로 한 칸 밀렸으면 그 칸."""
+        v = row[j].strip() if j < len(row) else ""
+        shifted = not v and len(row) != len(header) and j + 1 < len(row)
+        if shifted and (j + 1 >= len(header) or not header[j + 1].strip()):
+            return row[j + 1].strip()
+        return v
+
     marked = {
-        j for j, k in cols.items() if k == "indep" for r in body if j < len(r) and r[j].strip()
+        j
+        for j, k in cols.items()
+        if k == "indep"
+        for r, _, aligned in body
+        if aligned and cell(r, j)
     }
-    for row in body:
-        name = _clean_name(row[nj])
+    # 위원회 매트릭스는 위원 표시(●·Member)와 위원장 표시(C·Chair)가 모두 글자로 있을 때만 읽고,
+    # 그때 빈 칸 = '위원 아님'. 어느 한쪽이 그림이면(Oracle: 위원 그림, PANW: 위원장 그림) 빈 칸이
+    # 그림일 수 있어 위원회를 모른다 — 그 열들은 읽지 않고 바이오 라벨에 맡긴다.
+    marks = [
+        cell(r, j).lower()
+        for j, k in cols.items()
+        if k.startswith("matrix:")
+        for r, _, aligned in body
+        if aligned and cell(r, j)
+    ]
+    chair_mark = re.compile(r"c|chair(?:man|person)?|co-?chair")
+    has_matrix = any(not chair_mark.fullmatch(m) for m in marks) and any(
+        chair_mark.fullmatch(m) or re.search(r"\bchair", m) for m in marks
+    )
+    if not has_matrix:
+        cols = {j: k for j, k in cols.items() if not k.startswith("matrix:")}
+    for row, name, aligned in body:
         rec = _match(roster, name)
+        if rec is None and not build:
+            # 로스터 이름 칸에 직함이 붙어 남은 경우("Michael J. Boskin Tully M. Friedman Professor")
+            longer = [r for r in roster if r.name.startswith(name + " ")]
+            if len(longer) == 1:
+                rec, rec.name = longer[0], name
         if rec is None:
             if not build:
                 warns.append(f"이사 이름 매칭 실패: '{name}' ({t.doc_id}) — 값 미배정")
@@ -255,8 +474,17 @@ def _read_table(
             rec = DirectorRecord(name=name)
             roster.append(rec)
             rec.sources["name"] = src
+        name_cell = next(
+            (_clean_name(c) for c in row[nj : nj + 2] if _clean_name(c).startswith(name)), ""
+        )
+        if re.match(r"\s*(?:Lead\s+)?Independent\b", name_cell[len(name) :]):
+            _set(rec, "is_independent", True, src)  # 이름 칸 "Jon Moeller Independent Director"
+        if not aligned:
+            continue  # 이름 칸이 머리행과 어긋난 행: 다른 열 값의 위치를 믿을 수 없다
+        if has_matrix:  # 위원회 매트릭스 행이 있으면 빈 칸뿐이어도 '위원회 없음'이 원문 값
+            rec.sources.setdefault("committees", src)
         for j, kind in cols.items():
-            v = row[j].strip() if j < len(row) else ""
+            v = cell(row, j)
             if kind == "indep":
                 low = v.lower()
                 val = (
@@ -269,20 +497,123 @@ def _read_table(
             elif kind == "attendance" and (n := parse_number(v)) is not None:
                 _set_pct(rec, n, src)
             elif kind == "committees":
-                _set_committees(rec, v, src)
+                _set_committees(rec, v, src, known)
             elif v and v.lower() not in _DASH:
-                _add_committee(
-                    rec, kind[7:], v.lower() == "c" or v.lower().startswith("chair"), src
-                )
+                chair = re.match(r"(?:c|chair(?:man|person)?|co-?chair)\b", v, re.IGNORECASE)
+                _add_committee(rec, kind[7:], bool(chair), src)
 
 
-def _read_bio(rec: DirectorRecord, text: str, src: SourceRef) -> None:
+def _transposed_names(t: ParsedTable) -> list[str]:
+    """첫 두 행 중 셋 이상 칸이 사람 이름인 행(첫 칸은 'Skills' 같은 라벨) → 이름들. 아니면 []."""
+    ctx = re.compile(r"skill|experience|qualif|director|nominee|board", re.IGNORECASE)
+    for row in t.rows[:2]:
+        cells = [_trim_title(_clean_name(c)) for c in row]
+        cells = [c for c in cells if c]
+        names = [c for c in cells[1:] if _is_person_name(c) and len(c.split()) <= 4]
+        if len(names) >= 3 and len(names) == len(cells) - 1 and ctx.search(cells[0] + t.section):
+            return list(dict.fromkeys(names))
+    return []
+
+
+def _known_committees(parsed: ParsedDef14A, named: list[ParsedTable]) -> frozenset[str]:
+    """원문에 나온 위원회 이름(소문자): 'X Committee' 헤딩·문단 줄, 위원회 매트릭스 머리."""
+    out: set[str] = set()
+    lines = [s.heading for s in parsed.sections]
+    lines += [ln for s in parsed.sections for ln in s.text.split("\n") if len(ln) <= 80]
+    lines += [c for t in parsed.tables for r in t.rows for c in r if len(c) <= 80]
+    for ln in lines:
+        if m := re.fullmatch(r"\s*(?:[Tt]he\s+)?([A-Z][\w&,/\- ]{2,60}?)\s+Committee\s*", ln):
+            out.add(re.sub(r"\s+", " ", m.group(1)).lower())
+    for t in named:
+        hi = _name_table(t)[0]
+        for k in _columns(t.rows[hi]).values():  # 'Committee'가 머리에 든 열만
+            if k.startswith("matrix:"):
+                out.add(k[7:].lower())
+    junk = re.compile(r":|^(?:the|report|letter|annual|our|this)\b")
+    return frozenset(n for n in out if n and not junk.search(n))
+
+
+def _card_nominees(parsed: ParsedDef14A) -> tuple[ParsedTable, list[str]] | None:
+    """원문에 실린 위임장의 후보 칸 "1a. Name", "1b. Name"… (a부터 빠짐없이 둘 이상) → (표, 이름들)."""
+    for t in parsed.tables:
+        hits = [m for r in t.rows for c in r if (m := _CARD.match(c))]
+        letters = [m.group(1) for m in hits]
+        if len(hits) >= 2 and letters == [chr(ord("a") + i) for i in range(len(hits))]:
+            names = [_clean_name(m.group(2)) for m in hits]
+            if all(_is_person_name(n) for n in names):
+                return t, names
+    return None
+
+
+def _label_value(v: str) -> str:
+    """라벨 값에서 같은 칸에 이어진 다음 라벨("… Other Current Public Company Boards: …") 앞까지."""
+    return re.split(r"\s+(?=[A-Z][A-Za-z ]{2,40}:)", v.strip(), maxsplit=1)[0]
+
+
+def _read_bio(
+    rec: DirectorRecord, text: str, src: SourceRef, known: frozenset[str] = frozenset()
+) -> None:
     if m := _BOARDS_LABEL.search(text):
-        _set_boards(rec, m.group(1), src)
+        _set_boards(rec, _label_value(m.group(1)), src)
     if (m := _COMMITTEES_LABEL.search(text)) and "committees" not in rec.sources:
-        _set_committees(rec, m.group(1), src)
+        _set_committees(rec, _label_value(m.group(1)), src, known)
     if m := _INDEP_LABEL.search(text):
         _set(rec, "is_independent", m.group(1).lower() == "yes", src)
+
+
+def _new_nominees(parsed: ParsedDef14A, roster: list[DirectorRecord]) -> list[DirectorRecord]:
+    """새 후보로 보이는 이사: 이름이 든 표 행에 'New Nominee' 등, 또는 그런 문장에 이름이 나온 이사."""
+    out: list[DirectorRecord] = []
+    for t in parsed.tables:
+        for r in t.rows:
+            if any(_NEW_NOMINEE.search(c) for c in r):
+                out += [d for d in roster for c in r[:3] if full_name_in(d, c) and d not in out]
+    for s in parsed.sections:
+        for sent in _SENT.split(s.text):
+            if _NEW_NOMINEE.search(sent):
+                out += [d for d in _mentioned(roster, sent) if d not in out]
+    return out
+
+
+def _read_independence(
+    texts: list[tuple[str, SourceRef]],
+    roster: list[DirectorRecord],
+    new_nominees: list[DirectorRecord],
+) -> None:
+    """이사회 독립성 판단 문장 → 표에서 못 채운 is_independent.
+
+    - "determined that, except for Mr. Huang, all of our directors … are independent"
+      → 예외 이름은 False, 나머지 로스터는 True
+    - "determined that the following directors are independent: Gen. Alexander, Ms. Cooper, …"
+      → 나온 이름(둘 이상)만 True. 'non-employee'·위원회 한정 문장은 대상을 알 수 없어 건너뛴다.
+    - 판단 뒤 콜론 나열("… are independent …: Steven D. Black, Mark A. Chancy, …")이면 나열된 이름만 True.
+    - 전원 적용 문장에 'nominee'가 없으면 새 후보(new_nominees)는 현 이사가 아니라 빼고 None.
+    """
+    for text, src in texts:
+        for s in _SENT.split(text):
+            if not (_INDEP_DET.search(s) and _INDEP_IS.search(s)):
+                continue
+            if _INDEP_SKIP.search(s):
+                continue
+            exc = _EXCEPT.search(s)
+            clause = re.split(r"\b(?:all|each|are|is)\b", exc.group(1))[0] if exc else ""
+            excepted = _mentioned(roster, clause) if clause else []
+            tail = s[_INDEP_IS.search(s).end() :].partition(":")[2]
+            listed = [r for r in _mentioned(roster, tail) if r not in excepted]
+            if len(listed) >= 2:  # 콜론 뒤 이름 나열
+                pairs = [(r, True) for r in listed] + [(r, False) for r in excepted]
+            elif _ALL_DIRS_INDEP.search(s):
+                if not excepted:
+                    continue  # 예외 없는 "all … directors"는 한정어를 놓칠 수 있어 쓰지 않는다
+                skip = [] if re.search(r"\bnominees?\b", s, re.IGNORECASE) else new_nominees
+                pairs = [(r, r not in excepted) for r in roster if r not in skip]
+            else:
+                listed = [r for r in _mentioned(roster, s) if r not in excepted]
+                if len(listed) < 2:
+                    continue
+                pairs = [(r, True) for r in listed] + [(r, False) for r in excepted]
+            for rec, val in pairs:
+                _set(rec, "is_independent", val, src)
 
 
 def _read_attendance(
@@ -296,7 +627,7 @@ def _read_attendance(
     ]
     surnames = {_surname(r) for r in roster}
     for s, src in sents:  # 1단계: 일괄 문장 (예외로 이름이 나온 이사는 75% 미만)
-        if _ALL_DIRS.search(s) and _GE75.search(s):
+        if _blanket(s):
             exc = _EXCEPT.search(s)
             excepted = _mentioned(roster, exc.group(1)) if exc else []
             ambiguous: set[str] = set()  # 성이 같은 이사가 여럿 → 그 후보들은 값 미배정
@@ -323,7 +654,7 @@ def _read_attendance(
                 below = rec in excepted
                 _set(rec, "attendance_below_75", below, src, override=below)
     for s, src in sents:  # 2단계: 이름이 든 문장 (일괄 문장보다 우선)
-        if _ALL_DIRS.search(s) and _GE75.search(s):
+        if _blanket(s):
             continue
         for m in _PERSON.finditer(s):
             who = m.group(1) or m.group(2)
@@ -357,26 +688,63 @@ def extract_directors(parsed: ParsedDef14A) -> DirectorExtraction:
     roster: list[DirectorRecord] = []
     warns: list[str] = []
     named = [t for t in parsed.tables if _name_table(t)]
-    # 이사 선임 섹션 표가 없으면 이사 열(독립성·겸직·위원회·출석)이 있는 첫 표 (SCT 등 임원 표 제외)
-    fallback = [t for t in named if _columns(t.rows[_name_table(t)[0]])][:1]
-    first = [t for t in named if is_director_sec(t.section_doc_id)] or fallback
+    known = _known_committees(parsed, named)
+    # 이사 보수 표(Fees·Stock Awards·Total 열)는 사외이사만 실려 로스터로 쓰지 않는다
+    first = [t for t in named if is_director_sec(t.section_doc_id) and not _pay_table(t)]
     for t in first:
-        _read_table(t, roster, True, warns)
+        _read_table(t, roster, True, warns, known)
+    if not roster:
+        # 이사 선임 섹션 표에서 이사를 못 찾으면 이사 열(독립성·겸직·위원회·출석)이 있는 표를 차례로
+        # (SCT 등 임원 표 제외). 이사가 나온 첫 표만 로스터로 쓴다.
+        # 쪽이 넘어가 같은 머리행으로 이어지는 표(후보 표 2쪽)는 함께 로스터로 쓴다.
+        first = []
+        for t in named:
+            if _columns(t.rows[_name_table(t)[0]]) and not _COMP.search(t.section):
+                _read_table(t, roster, True, warns, known)
+                if roster:
+                    hdr = t.rows[_name_table(t)[0]]
+                    first = [u for u in named if u.rows[_name_table(u)[0]] == hdr]
+                    for u in first[first.index(t) + 1 :]:
+                        _read_table(u, roster, True, warns, known)
+                    break
+    if not roster:
+        first = []
+        for t in parsed.tables:  # 이름이 머리행에 가로로 놓인 기술·경력 매트릭스
+            if not _COMP.search(t.section) and (names := _transposed_names(t)):
+                src = SourceRef(doc_id=t.doc_id, section=t.section)
+                roster += [DirectorRecord(name=n, sources={"name": src}) for n in names]
+                first = [t]
+                break
+    if not roster and (card := _card_nominees(parsed)):
+        t, names = card
+        src = SourceRef(doc_id=t.doc_id, section=t.section)
+        roster += [DirectorRecord(name=n, sources={"name": src}) for n in names]
+        first = [t]
     for t in named:
         if t not in first:
-            _read_table(t, roster, False, warns)
+            _read_table(t, roster, False, warns, known)
 
     for s in parsed.sections:
         src = SourceRef(doc_id=s.doc_id, section=s.name)
         if len(s.heading) <= 60 and (rec := _match(roster, s.heading)):
-            _read_bio(rec, s.text, src)
+            _read_bio(rec, s.text, src, known)
         elif is_director_sec(s.doc_id):
             for line in s.text.split("\n"):
                 if rec := next((r for r in roster if line.startswith(r.name)), None):
-                    _read_bio(rec, line, src)
+                    _read_bio(rec, line, src, known)
+    # 이사 한 명의 바이오 상자 표 ("Other current public company boards: None")
+    for t in parsed.tables:
+        cells = [c.strip(_INVISIBLE + " ") for r in t.rows for c in r]
+        # 표 어느 칸에든 이름이 나오는 이사가 정확히 한 명일 때만 (두 명이 든 상자는 값 주인을 모른다)
+        who = {id(r): r for c in cells for r in roster if full_name_in(r, c)}
+        if len(who) == 1:
+            rec = next(iter(who.values()))
+            for c in cells:
+                _read_bio(rec, c, SourceRef(doc_id=t.doc_id, section=t.section), known)
 
     texts = [(s.text, SourceRef(doc_id=s.doc_id, section=s.name)) for s in parsed.sections]
     texts += [(f.text, SourceRef(doc_id=f.doc_id, section=f.section)) for f in parsed.footnotes]
+    _read_independence(texts, roster, _new_nominees(parsed, roster))
     _read_attendance(texts, roster, warns)
     if not roster:
         warns.append("이사 로스터 표(Name/Director/Nominee 열)를 찾지 못함")
