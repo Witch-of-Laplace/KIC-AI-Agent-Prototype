@@ -89,6 +89,28 @@ def test_provider_picks_def14a_of_year(tmp_path: Path) -> None:
         provider.fetch_meeting("111", year=2019)
 
 
+def test_provider_picks_def14a_before_meeting_date(tmp_path: Path) -> None:
+    """N-PX 연도(7월~6월) ≠ 접수 연도: 주총일 이전 1년 안의 가장 최근 DEF 14A를 고른다."""
+    provider = EdgarSecProvider(make_client(tmp_path, FakeTransport(_routes("111"))))
+    # 2025-11 주총 → 2025-04-01 접수분 (2026-04-01 접수분은 주총 뒤라 제외)
+    b = provider.fetch_meeting("111", year=2026, meeting_date="2025-11-06")
+    assert b.filing_url.endswith("def14a_25.htm")
+    assert provider.fetch_meeting("111", meeting_date="2026-05-20").filing_url.endswith(
+        "/def14a.htm"
+    )
+    with pytest.raises(LookupError, match="2024-03-01"):
+        provider.fetch_meeting("111", meeting_date="2024-03-01")
+
+
+def test_sample_list_reads_meeting_date(tmp_path: Path) -> None:
+    f = tmp_path / "s.csv"
+    f.write_text("cik,ticker,year,meeting_date\n111,,2026,2025-11-06\n", encoding="utf-8")
+    assert load_sample_list(f) == [SampleEntry("111", 2026, "2025-11-06")]
+    f.write_text("cik,year,meeting_date\n111,2026,11/06/2025\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="meeting_date"):
+        load_sample_list(f)
+
+
 # --- 일괄 실행 -----------------------------------------------------------------
 
 

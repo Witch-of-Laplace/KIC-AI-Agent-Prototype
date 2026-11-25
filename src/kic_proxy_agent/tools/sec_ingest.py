@@ -124,15 +124,27 @@ class EdgarSecProvider:
         # meeting_id -> MeetingBundle. 파서(#12)가 agendas를 채우면 여기 bundle도 갱신한다.
         self.bundles: dict[str, MeetingBundle] = {}
 
-    def fetch_meeting(self, meeting_ref: str, *, year: int | None = None) -> MeetingBundle:
-        """meeting_ref = CIK. 가장 최근 DEF 14A(`year`가 있으면 그해 접수분 중 최근) 기준."""
+    def fetch_meeting(
+        self, meeting_ref: str, *, year: int | None = None, meeting_date: str | None = None
+    ) -> MeetingBundle:
+        """meeting_ref = CIK. 가장 최근 DEF 14A 기준.
+
+        - `meeting_date`(YYYY-MM-DD, 예: N-PX 주총일)가 있으면 그 주총일 이전 1년 안에 접수된
+          DEF 14A 중 가장 최근 것 (N-PX 연도는 7월~6월이라 접수 연도와 다를 수 있다).
+        - 아니면 `year`가 있으면 그해 접수분 중 최근, 둘 다 없으면 최신.
+        """
         company = list_filings(self.client, meeting_ref)
-        candidates = [
-            f for f in company.filings if year is None or f.filing_date.startswith(f"{year}-")
-        ]
+        if meeting_date:
+            since = _year_before(meeting_date)
+            candidates = [f for f in company.filings if since <= f.filing_date <= meeting_date]
+            when = f" (주총일 {meeting_date} 이전 1년 접수)"
+        else:
+            candidates = [
+                f for f in company.filings if year is None or f.filing_date.startswith(f"{year}-")
+            ]
+            when = f" ({year}년 접수)" if year is not None else ""
         def14a = latest(candidates, FormType.DEF_14A)
         if def14a is None:
-            when = f" ({year}년 접수)" if year is not None else ""
             raise LookupError(f"CIK {company.cik}의 DEF 14A{when}가 없습니다")
         def14a, body = download_filing(self.client, def14a)
         meeting_id = f"MTG-{company.cik}-{def14a.accession_number}"
