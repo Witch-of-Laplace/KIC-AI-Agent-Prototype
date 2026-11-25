@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import date
 from typing import Any, Literal, Protocol
 
 from pydantic import BaseModel, Field
@@ -19,23 +20,61 @@ from kic_proxy_agent.schemas import AgendaItem
 
 # 열 KEY와 머리말 패턴 (위에서부터 먼저 맞는 것). total 외 7개가 SCT 구성 항목.
 COLUMNS: list[tuple[str, re.Pattern[str]]] = [
-    ("name", re.compile(r"\bname\b", re.IGNORECASE)),
+    ("name", re.compile(r"\bnamed?\b", re.IGNORECASE)),  # "Named Executive and …" (MSFT)
     ("year", re.compile(r"^(fiscal )?year\b", re.IGNORECASE)),
-    ("non_equity_incentive", re.compile(r"non[- ]?equity", re.IGNORECASE)),
+    # "Non-Stock Incentive Plan Compensation" (LLY)도 같은 SCT 열 (Item 402(c)(2)(vii))
+    ("non_equity_incentive", re.compile(r"non[- ]?(equity|stock) incentive", re.IGNORECASE)),
     ("pension_nqdc_change", re.compile(r"pension|nonqualified|deferred comp", re.IGNORECASE)),
     ("all_other", re.compile(r"all other", re.IGNORECASE)),
     ("stock_awards", re.compile(r"stock awards?", re.IGNORECASE)),
     ("option_awards", re.compile(r"option awards?", re.IGNORECASE)),
-    ("salary", re.compile(r"\bsalary\b", re.IGNORECASE)),
-    ("bonus", re.compile(r"\bbonus\b", re.IGNORECASE)),
+    # 머리말 뒤에 붙은 각주 숫자("Bonus1 ($)", WFC)도 같은 열
+    ("salary", re.compile(r"\bsalary(?![a-z])", re.IGNORECASE)),
+    ("bonus", re.compile(r"\bbonus(?![a-z])", re.IGNORECASE)),
     ("total", re.compile(r"^total\b", re.IGNORECASE)),
 ]
 _VALUE_KEYS = {k for k, _ in COLUMNS[2:]}
 COMPONENTS = [k for k, _ in COLUMNS if k not in ("name", "year", "total")]
 _DASH = re.compile(r"^[—–-]+$")
 _MARKERS = re.compile(r"\(\d{1,2}\)|[*†‡§]")
-_PEO = re.compile(r"\bCEO\b|chief executive|principal executive", re.IGNORECASE)
+_MARK_ONLY = re.compile(r"^(?:\(\d{1,2}\)|\([a-z]\)|[*†‡§])+$")  # 각주 마커만 든 칸
+_TRAIL_MARKS = re.compile(r"(?<=[\d)])\s*(?:\(\d{1,2}\)|\([a-z]\)|[*†‡§])+$")
+_ZERO_WIDTH = re.compile("[\u200b\u200c\u200d\u2060\ufeff]")
+_CURRENCY = {"$", "US$", "USD"}
+_NON_DOLLAR_UNIT = re.compile(r"million|thousand|['‘’(]000\b", re.IGNORECASE)
+_PRO_FORMA = re.compile(r"pro\s*forma", re.IGNORECASE)
+_SCT_TITLE = re.compile(r"summary compensation table", re.IGNORECASE)
+# CEO 직함 (PeoName이 없을 때만). "CEO Microsoft Commercial"·"CEO of CIB"(사업부 CEO)·"Former CEO" 제외
+_PEO = re.compile(
+    r"(?<![Ff]ormer )(?:\bCEO\b|(?i:chief executive|principal executive)(?i: officer)?)"
+    r"(?!\s+(?:of\b|[A-Z][a-z]))"
+)
+# 이름 칸에 값 없이 한 줄만 있을 때 직함인지 (직함이면 위 사람, 아니면 아래 값 행의 사람 이름)
+_TITLE = re.compile(
+    r"\b(officer|president|chair\w*|vice|chief|executive|director|counsel|secretary|treasurer"
+    r"|former|founder|head|general manager|[CES]VP|C[EFOT]O)\b",
+    re.IGNORECASE,
+)
 _SUM_TOLERANCE = 1.0  # SCT는 달러 단위 반올림
+_MIN_PARTIAL_COMPONENTS = 3  # 열이 생략된 표도 구성 항목이 이만큼 있으면 합계를 본다
+
+
+def _txt(raw: str) -> str:
+    """칸 텍스트에서 폭 없는 공백(\u200b 등)을 지운다 (원문 값은 raw에 그대로 남긴다)."""
+    return _ZERO_WIDTH.sub("", raw).strip()
+
+
+def _kind(raw: str) -> str:
+    """칸 종류: "" (빈 칸·통화 기호 칸) / "mark" (각주 마커만) / "val"."""
+    t = _txt(raw)
+    if not t or t in _CURRENCY:
+        return ""
+    return "mark" if _MARK_ONLY.match(t) else "val"
+
+
+def _amount(raw: str) -> float | None:
+    """값 칸 숫자: 폭 없는 공백·끝에 붙은 각주 마커 여러 개((2)(3)…)를 떼고 parse_number."""
+    return parse_number(_TRAIL_MARKS.sub("", _txt(raw)))
 
 
 class SctValue(BaseModel):
@@ -84,42 +123,115 @@ def _fns(table: ParsedTable, *cells: tuple[int, int]) -> list[str]:
     return list(dict.fromkeys(ids))
 
 
-def _value(table: ParsedTable, r: int, c: int, header: tuple[int, int] = (-1, -1)) -> SctValue:
-    """[r][c] 칸 값. header = 그 열 머리말 칸 (머리말 각주도 이 값에 붙인다)."""
+def _value(
+    table: ParsedTable,
+    r: int,
+    c: int,
+    header: tuple[int, int] = (-1, -1),
+    marks: tuple[tuple[int, int], ...] = (),
+) -> SctValue:
+    """[r][c] 칸 값. header = 그 열 머리말 칸, marks = 값 옆 각주 마커 칸 (둘 다 각주를 붙인다)."""
     raw = table.rows[r][c]
     return SctValue(
-        amount=parse_number(raw),
+        amount=_amount(raw),
         raw=raw,
         doc_id=table.doc_id,
         section=table.section,
         row=r,
         col=c,
-        footnote_doc_ids=_fns(table, (r, c), header),
+        footnote_doc_ids=_fns(table, (r, c), header, *marks),
     )
 
 
-def _header(table: ParsedTable) -> tuple[int, list[tuple[int, str | None]]] | None:
+_Head = tuple[int, list[tuple[int, str | None]]]
+
+
+def _header(table: ParsedTable) -> _Head | None:
+    """Year·Total 열이 있는 첫 행 → (행 번호, [(칸 번호, 열 KEY)]) (빈 칸·통화 기호 칸 제외)."""
     for r, row in enumerate(table.rows):
-        cells = [(c, t) for c, t in enumerate(row) if t and t != "$"]
+        cells = [(c, _txt(t)) for c, t in enumerate(row) if _kind(t)]
         keys = [next((k for k, p in COLUMNS if p.search(t)), None) for _, t in cells]
         if "total" in keys and "year" in keys:
             return r, [(c, k) for (c, _), k in zip(cells, keys, strict=True)]
     return None
 
 
-def _check(row: SctRow, issues: list[str]) -> None:
+# 행 배치: 값 칸 번호 → (머리말 칸 번호, 열 KEY), 각주 마커 칸 → 그 마커가 붙는 값 칸 번호
+_Layout = tuple[dict[int, tuple[int, str | None]], dict[int, int]]
+
+
+def _attach_marks(row: list[str], vals: list[int]) -> dict[int, int] | None:
+    marks = {}
+    for c in (c for c, t in enumerate(row) if _kind(t) == "mark"):
+        left = [v for v in vals if v < c]
+        if not left:
+            return None
+        marks[c] = left[-1]
+    return marks
+
+
+def _grid_layout(table: ParsedTable, head: _Head, r: int) -> _Layout | None:
+    """colspan·rowspan을 펼친 격자 위치로 값 칸을 머리말 열에 맞춘다. 못 맞추면 None."""
+    hr, cols = head
+    grid = table.grid
+    if len(grid) != len(table.rows) or any(len(grid[i]) != len(table.rows[i]) for i in (hr, r)):
+        return None
+    if not grid[r] or grid[r][-1][1] != grid[hr][-1][1]:
+        return None  # 행 폭이 다르면 격자가 맞지 않는다 (colspan 없이 '$' 칸만 따로 있는 표 등)
+    spans = [(grid[hr][hc], hc, key) for hc, key in cols]
+    row = table.rows[r]
+    vals = [c for c, t in enumerate(row) if _kind(t) == "val"]
+    out: dict[int, tuple[int, str | None]] = {}
+    for c in vals:
+        start = grid[r][c][0]
+        hit = [(hc, key) for (s, e), hc, key in spans if s <= start < e]
+        if len(hit) != 1 or any(v[0] == hit[0][0] for v in out.values()):
+            return None  # 머리말 사이 빈 열에 떨어졌거나 한 열에 값이 둘
+        out[c] = hit[0]
+    marks = _attach_marks(row, vals)
+    return None if marks is None else (out, marks)
+
+
+def _positional_layout(table: ParsedTable, head: _Head, r: int, carry: bool) -> _Layout | None:
+    """값 칸 수가 머리말 칸 수와 같을 때 순서대로 맞춘다 (carry: 이름 칸이 빈 다음 연도 행 허용)."""
+    _, cols = head
+    row = table.rows[r]
+    vals = [c for c, t in enumerate(row) if _kind(t) == "val"]
+    if carry and len(vals) == len(cols) - 1 and cols[0][1] == "name":
+        cols = cols[1:]
+    if len(vals) != len(cols):
+        return None
+    marks = _attach_marks(row, vals)
+    return None if marks is None else (dict(zip(vals, cols, strict=True)), marks)
+
+
+def _layout(table: ParsedTable, head: _Head, r: int, carry: bool = True) -> _Layout | None:
+    return _grid_layout(table, head, r) or _positional_layout(table, head, r, carry)
+
+
+def _check(row: SctRow, issues: list[str], header_keys: set[str] | None = None) -> None:
     total = row.values.get("total")
     where = f"{row.name} {row.year}"
     if total is None or total.amount is None:
         issues.append(f"{where}: Total 값을 읽지 못함")
         return
     for k, v in row.values.items():
-        if v.amount is None and not _DASH.match(v.raw):
+        if v.amount is None and not _DASH.match(_txt(v.raw)):
             issues.append(f"{where}: {k} 칸 숫자 아님 ({v.raw!r})")
+    comps = [k for k in COMPONENTS if k in (header_keys or set())]
     if all(k in row.values for k in COMPONENTS):
-        s = sum(row.values[k].amount or 0.0 for k in COMPONENTS)
-        if abs(s - total.amount) > _SUM_TOLERANCE:
-            issues.append(f"{where}: 구성 항목 합계 {s:,.0f} ≠ Total {total.amount:,.0f}")
+        comps = COMPONENTS
+    elif len(comps) < _MIN_PARTIAL_COMPONENTS:
+        return  # 구성 항목이 너무 적게 실린 발췌 표는 합계를 볼 수 없다
+    s = sum((row.values[k].amount or 0.0) if k in row.values else 0.0 for k in comps)
+    if abs(s - total.amount) > _SUM_TOLERANCE:
+        issues.append(f"{where}: 구성 항목 합계 {s:,.0f} ≠ Total {total.amount:,.0f}")
+
+
+class _Person:
+    def __init__(self, lines: list[str], fns: list[str]) -> None:
+        self.lines, self.fns = lines, fns
+        self.rows: list[SctRow] = []
 
 
 def _parse_table(table: ParsedTable) -> CompExtraction:
@@ -129,42 +241,115 @@ def _parse_table(table: ParsedTable) -> CompExtraction:
         ex.issues.append(f"{table.doc_id}: Year·Total 머리행 없음")
         return ex
     hr, cols = head
-    name = ""
-    name_fns: list[str] = []
+    header_keys = {k for _, k in cols if k}
+    for hc, _ in cols:
+        if _NON_DOLLAR_UNIT.search(table.rows[hr][hc]):
+            ex.issues.append(f"{table.doc_id}: 달러 단위가 아닌 열 ({_txt(table.rows[hr][hc])!r})")
+    people: list[_Person] = []
+    pending: _Person | None = None  # 연도 없이 이름만 있는 행 (다음 행이 직함·값)
     for r in range(hr + 1, len(table.rows)):
-        cells = [c for c, t in enumerate(table.rows[r]) if t and t != "$"]
-        if len(cells) == len(cols) - 1 and cols[0][1] == "name" and name:
-            cells = [-1, *cells]  # 같은 사람의 다음 연도 행 (이름 칸 빔)
-        if len(cells) != len(cols):
-            ex.issues.append(f"{table.doc_id} 행 {r}: 칸 수 {len(cells)} ≠ 머리행 {len(cols)}")
+        if not any(_kind(t) == "val" for t in table.rows[r]):
+            continue  # 값 없는 행: 열 기호 줄 "(a) (b) …"·마커만 있는 줄
+        lay = _layout(table, head, r, carry=bool(people))
+        if lay is None:
+            n = sum(1 for t in table.rows[r] if _kind(t) == "val")
+            ex.issues.append(f"{table.doc_id} 행 {r}: 칸 수 {n} ≠ 머리행 {len(cols)}")
+            pending = None
             continue
+        cells, marks = lay
+        line, line_fns, unknown = "", [], []
         vals: dict[str, SctValue] = {}
-        for c, (hc, key) in zip(cells, cols, strict=True):
-            if key == "name" and c >= 0:
-                name = _MARKERS.sub("", table.rows[r][c]).strip()
-                name_fns = _fns(table, (r, c))
-            elif key not in (None, "name"):
-                vals[key] = _value(table, r, c, (hr, hc))
+        for c, (hc, key) in cells.items():
+            mk = tuple((r, m) for m, v in marks.items() if v == c)
+            if key == "name":
+                line = _MARKERS.sub("", _txt(table.rows[r][c])).strip()
+                line_fns = _fns(table, (r, c), *mk)
+            elif key is None:
+                t = _txt(table.rows[r][c])
+                if _amount(t) is not None or not _DASH.match(t):
+                    unknown.append(t)  # 열 KEY를 모르는 칸의 값 → 합계를 믿을 수 없다
+            else:
+                vals[key] = _value(table, r, c, (hr, hc), mk)
         year = vals.pop("year", None)
+        if year is None and not vals and not unknown and line:
+            if pending is None and people and _TITLE.search(line):
+                people[-1].lines.append(line)  # 값 행 아래 직함만 있는 줄 (ORCL)
+                people[-1].fns += line_fns
+                continue
+            if pending is None:
+                pending = _Person([], [])
+            pending.lines.append(line)  # 이름만 있는 줄
+            pending.fns += line_fns
+            continue
         if year is None or year.amount is None or not 1990 <= year.amount <= 2100:
             ex.issues.append(f"{table.doc_id} 행 {r}: 연도 없음")
+            pending = None
             continue
-        row = SctRow(name=name, year=int(year.amount), values=vals, footnote_doc_ids=name_fns)
-        _check(row, ex.issues)
-        ex.rows.append(row)
+        if unknown:
+            ex.issues.append(f"{table.doc_id} 행 {r}: 알 수 없는 열 값 {unknown}")
+        y = int(year.amount)
+        last = people[-1] if people else None
+        years = [x.year for x in last.rows] if last else []
+        # 새 사람: 이름만 있는 줄 뒤, 첫 행, 같은 사람에 이미 있는 연도,
+        # 또는 이름 칸이 차 있는데 연도가 바로 이어지지 않음 (이어지면 이름 칸은 직함 둘째 줄)
+        if pending or not years or y in years or (line and abs(y - years[-1]) != 1):
+            last = pending or _Person([], [])
+            people.append(last)
+            pending = None
+        if line:
+            last.lines.append(line)  # 같은 사람의 직함 줄
+            last.fns += line_fns
+        last.rows.append(SctRow(name="", year=y, values=vals))
+    for person in people:
+        name = " ".join(person.lines)
+        fns = list(dict.fromkeys(person.fns))
+        for row in person.rows:
+            row.name, row.footnote_doc_ids = name, fns
+            _check(row, ex.issues, header_keys)
+            ex.rows.append(row)
     if not ex.rows:
         ex.issues.append(f"{table.doc_id}: 데이터 행 없음")
     ex.confidence = "low" if ex.issues else "high"
     return ex
 
 
+def _sct_like(table: ParsedTable) -> bool:
+    head = _header(table)
+    return head is not None and {"name", "year", "salary", "total"} <= {k for _, k in head[1]}
+
+
+def _sct_candidates(parsed: ParsedDef14A) -> list[ParsedTable]:
+    """SCT 후보 표: 머리행에 Name·Year·Salary·Total이 있고, 제목이 'Summary Compensation Table'.
+
+    제목은 섹션 헤딩 또는 표 바로 앞 문단(굵지 않은 헤딩)에서 본다. Pro Forma 표는 뺀다.
+    제목 없는 비슷한 표는 SCT로 보지 않는다 (섹션 없음 → 게이트 Tier 1).
+    """
+    heads = {s.doc_id: s.heading for s in parsed.sections}
+
+    def titled(t: ParsedTable) -> bool:
+        texts = [heads.get(t.section_doc_id, ""), t.caption]
+        return any(_SCT_TITLE.search(x) for x in texts) and not any(
+            _PRO_FORMA.search(x) for x in texts
+        )
+
+    return [t for t in parsed.tables if _sct_like(t) and titled(t)]
+
+
+def _rank(ex: CompExtraction) -> tuple[int, int]:
+    return (max((r.year for r in ex.rows), default=0), len(ex.rows))
+
+
 def extract_sct(parsed: ParsedDef14A, fallback: CompFallback | None = None) -> CompExtraction:
-    """SCT 섹션의 첫 보수 표를 추출. low confidence면 폴백을 한 번 시도한다."""
-    tables = parsed.tables_in("SCT")
+    """SCT 표를 찾아 추출. 후보가 여럿이면 가장 최근 연도(같으면 행이 많은) 표.
+
+    low confidence면 폴백을 한 번 시도한다.
+    """
+    tables = _sct_candidates(parsed) or parsed.tables_in("SCT")
     if not tables:
         return CompExtraction(issues=["Summary Compensation Table 섹션·표 없음"])
     results = [_parse_table(t) for t in tables]
-    ex = next((x for x in results if x.rows), results[0])
+    with_rows = [x for x in results if x.rows]
+    ex = max(with_rows, key=_rank) if with_rows else results[0]
     if ex.confidence == "low" and fallback is not None:
         table = next(t for t in tables if t.doc_id == ex.table_doc_id)
         alt = fallback.extract(table)
@@ -173,13 +358,60 @@ def extract_sct(parsed: ParsedDef14A, fallback: CompFallback | None = None) -> C
     return ex
 
 
+_HONORIFIC = {"mr", "mrs", "ms", "dr", "jr", "sr", "ii", "iii", "iv", "md", "phd"}
+
+
+def _words(s: str) -> list[str]:
+    return re.findall(r"[a-z][a-z'’-]*", s.lower())
+
+
+def _same_person(peo_name: str, sct_name: str) -> bool:
+    """ecd:PeoName의 의미 있는 단어(경칭·한 글자 이니셜 제외)가 모두 SCT 이름 칸 단어에 있나."""
+    want = [w for w in _words(peo_name) if w not in _HONORIFIC and len(w) > 1]
+    have = set(_words(sct_name))
+    return bool(want) and all(w in have for w in want)
+
+
+def _fiscal_year(ctx: Any) -> int | None:
+    """1년짜리 기간 context의 끝 연도 (여러 해에 걸친 context는 연도를 정하지 않는다)."""
+    if ctx is None or not ctx.end_date:
+        return None
+    try:
+        end = date.fromisoformat(ctx.end_date)
+        start = date.fromisoformat(ctx.start_date) if ctx.start_date else None
+    except ValueError:
+        return None
+    if start is not None and not 300 <= (end - start).days <= 400:
+        return None
+    return end.year
+
+
 def peo_total(ex: CompExtraction, parsed: ParsedDef14A) -> SctValue | None:
-    """PEO의 최근 연도 Total. PEO는 XBRL ecd:PeoName, 없으면 CEO 직함으로만 찾는다."""
-    names = [f.text.lower() for f in parsed.facts if f.name == "ecd:PeoName" and f.text]
+    """PEO의 최근 연도 Total. PEO는 XBRL ecd:PeoName, 없으면 CEO 직함으로만 찾는다.
+
+    ecd:PeoName은 "Mr. Cook"·"Lisa Su"처럼 줄여 쓰므로 경칭·이니셜을 뺀 단어가 모두 SCT 이름에
+    있으면 같은 사람으로 본다. PeoName context의 회계연도가 SCT 행 연도와 같으면 그 해 이름만 쓴다.
+    """
+    names: list[str] = []
+    by_year: dict[int, list[str]] = {}
+    for f in parsed.facts:
+        if f.name != "ecd:PeoName" or not f.text:
+            continue
+        ctx = parsed.contexts.get(f.context_ref)
+        if ctx and "NonPeo" in ctx.dims.get("ecd:ExecutiveCategoryAxis", ""):
+            continue  # PeoName 태그를 PEO 아닌 NEO에도 쓴 공시 (AAPL)
+        names.append(f.text)
+        year = _fiscal_year(ctx)
+        if year:
+            by_year.setdefault(year, []).append(f.text)
     rows = [
         r
         for r in ex.rows
-        if (any(n in r.name.lower() for n in names) if names else _PEO.search(r.name))
+        if (
+            any(_same_person(n, r.name) for n in by_year.get(r.year, names))
+            if names
+            else _PEO.search(r.name)
+        )
     ]
     if not rows:
         return None
@@ -272,20 +504,14 @@ _SYSTEM = (
     "row/col are the [r][c] indexes of the source cell (name, year, amount). Never invent values."
 )
 
-_Head = tuple[int, list[tuple[int, str | None]]]
-
 
 def _row_keys(table: ParsedTable, head: _Head, r: int) -> dict[int, tuple[int, str | None]]:
     """행 r의 칸 번호 → (머리말 칸 번호, 열 KEY). _parse_table과 같은 위치 맞춤, 안 맞으면 빈 dict."""
-    hr, cols = head
+    hr, _ = head
     if not hr < r < len(table.rows):
         return {}
-    cells = [c for c, t in enumerate(table.rows[r]) if t and t != "$"]
-    if len(cells) == len(cols) - 1 and cols[0][1] == "name":
-        cols = cols[1:]  # 이름 칸이 빈 다음 연도 행
-    if len(cells) != len(cols):
-        return {}
-    return dict(zip(cells, cols, strict=True))
+    lay = _layout(table, head, r)
+    return lay[0] if lay else {}
 
 
 def _cell(table: ParsedTable, rc: Any) -> tuple[int, int, str]:
