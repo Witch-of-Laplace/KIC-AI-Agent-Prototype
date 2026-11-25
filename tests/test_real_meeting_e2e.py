@@ -133,6 +133,23 @@ def test_without_auto_approve_stops_at_approval_and_writes_no_deliverable(online
     assert '"human_approval"' in res.written[0].read_text(encoding="utf-8")
 
 
+class _BrokenLLM(MockAgentLLMClient):
+    """Planner 단계에서 예외를 내는 Mock (그래프 내부 실패 재현용)."""
+
+    def plan_investigation(self, *args, **kwargs):
+        raise RuntimeError("planner down")
+
+    def draft_votes(self, *args, **kwargs):
+        raise RuntimeError("drafter down")
+
+
+def test_graph_exception_becomes_meeting_run_error(online_client, tmp_path):
+    """그래프 내부 예외는 traceback으로 죽지 않고 회사 단위 실패(MeetingRunError)가 된다."""
+    client, _ = online_client
+    with pytest.raises(rrm.MeetingRunError, match="그래프 실행 실패"):
+        _run(client, tmp_path, llm=_BrokenLLM())
+
+
 def test_missing_meeting_date_stops_before_graph(tmp_path, monkeypatch):
     monkeypatch.setenv("SEC_USER_AGENT", "Dokseo Team dokseo@school.ac.kr")
     body = HTML.replace("will be held on May 14, 2026", "will be held as announced")

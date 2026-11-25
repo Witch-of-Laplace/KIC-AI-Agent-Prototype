@@ -17,6 +17,7 @@ import sys
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
@@ -131,6 +132,7 @@ def run_meeting(
     year: int | None = None,
     auto_approve_demo: bool = False,
     memory_dir: Path | None = None,
+    llm: Any | None = None,
 ) -> RunResult:
     bundle = provider.fetch_meeting(cik, year=year)
     warnings = list(provider.agenda_warnings.get(bundle.meeting_id, []))
@@ -148,13 +150,21 @@ def run_meeting(
     graph = build_meeting_graph(
         sec_provider=_FetchedProvider(provider, bundle),
         rule_engine=RuleEngine(),
-        llm=MockAgentLLMClient(),
+        llm=llm or MockAgentLLMClient(),
         memory=LocalJsonMemoryStore(base_dir=memory_dir or out_dir / "memory"),
     )
     cfg = {"configurable": {"thread_id": f"real-{bundle.meeting_id}"}}
-    state = graph.invoke(
-        {"meeting_ref": cik, "user_goal": f"{bundle.company_name} 주총 안건 검토"}, config=cfg
-    )
+
+    def invoke(arg: Any) -> dict:
+        # 그래프 내부 예외(#53 날짜 파싱 등)도 회사 단위 실패로 바꿔 일괄 실행을 멈추지 않게 한다
+        try:
+            return graph.invoke(arg, config=cfg)
+        except Exception as e:
+            raise MeetingRunError(
+                f"{bundle.meeting_id}: 그래프 실행 실패 ({type(e).__name__}: {e})"
+            ) from e
+
+    state = invoke({"meeting_ref": cik, "user_goal": f"{bundle.company_name} 주총 안건 검토"})
     result = RunResult(bundle=bundle, state=state, warnings=warnings)
     stem = bundle.meeting_id
 
@@ -169,7 +179,7 @@ def run_meeting(
             result.written.append(_write(out_dir, f"{stem}_pending.json", body.encode("utf-8")))
             result.state = state
             return result
-        state = graph.invoke(Command(resume=demo_decisions(state)), config=cfg)
+        state = invoke(Command(resume=demo_decisions(state)))
     result.state = state
 
     deliverable = state.get("deliverable")
