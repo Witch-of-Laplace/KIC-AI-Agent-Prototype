@@ -6,11 +6,16 @@ from pathlib import Path
 
 from kic_proxy_agent.ingest import batch
 from kic_proxy_agent.ingest.agenda_builder import _KINDS
-from kic_proxy_agent.ingest.comp_extract import CompExtraction, extract_sct, peo_pay_yoy
+from kic_proxy_agent.ingest.comp_extract import (
+    CompExtraction,
+    enrich_say_on_pay,
+    extract_sct,
+    peo_pay_yoy,
+)
 from kic_proxy_agent.ingest.def14a_parser import parse_def14a
 from kic_proxy_agent.ingest.kic_filings import parse_npx_vote_table
 from kic_proxy_agent.ingest.security_map import resolve_ciks
-from kic_proxy_agent.schemas import HoldingRecord
+from kic_proxy_agent.schemas import AgendaItem, AgendaType, HoldingRecord
 
 FIX = Path(__file__).parent / "fixtures"
 
@@ -88,3 +93,27 @@ def test_batch_default_stages_reuse_provider_extractions() -> None:
 
     stages = batch.default_stages(_P())  # type: ignore[arg-type]
     assert stages["comp"](None, _B())["table_doc_id"] == "FROM-PROVIDER"  # type: ignore[arg-type]
+
+
+def test_enrich_say_on_pay_fills_ceo_pay_facts() -> None:
+    parsed = parse_def14a((FIX / "def14a_sct_full.htm").read_bytes())
+    agenda = AgendaItem(
+        agenda_id="PROP-2",
+        proposal_number="2",
+        title="Say on Pay",
+        agenda_type=AgendaType.SAY_ON_PAY,
+        source_doc_ids=["SEC-PROP-2"],
+    )
+    facts = enrich_say_on_pay(agenda, parsed, extract_sct(parsed)).extracted_facts
+    assert facts["ceo_pay_prev_usd"] == 9_000_000 and facts["ceo_pay_curr_usd"] == 10_800_000
+    assert facts["ceo_pay_yoy_pct"] == 20.0 and len(facts["ceo_pay_sources"]) == 2
+
+
+def test_peo_pay_yoy_empty_when_prior_year_is_other_person() -> None:
+    parsed = parse_def14a((FIX / "def14a_sct_full.htm").read_bytes())
+    ex = extract_sct(parsed)
+    rows = [
+        r.model_copy(update={"name": "Someone Else, Former CEO"}) if r.year == 2024 else r
+        for r in ex.rows
+    ]
+    assert peo_pay_yoy(ex.model_copy(update={"rows": rows}), parsed) == {}
