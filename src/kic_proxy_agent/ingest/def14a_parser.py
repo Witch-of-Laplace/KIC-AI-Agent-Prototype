@@ -250,6 +250,7 @@ class _Html(HTMLParser):
         self.contexts: dict[str, XbrlContext] = {}
         self._ctx: XbrlContext | None = None
         self._ctx_field: str | None = None
+        self.ns: dict[str, str] = {}  # xmlns 접두사 → 네임스페이스 URI
 
     @property
     def skipping(self) -> bool:
@@ -276,6 +277,9 @@ class _Html(HTMLParser):
 
     def handle_starttag(self, tag: str, attrs_list: list[tuple[str, str | None]]) -> None:
         attrs = {k: v or "" for k, v in attrs_list}
+        for k, v in attrs.items():
+            if k.startswith("xmlns:"):
+                self.ns.setdefault(k[6:], v)
         style = attrs.get("style", "").replace(" ", "").lower()
         if "page-break-before:always" in style or "break-before:page" in style:
             self._page_break()
@@ -454,6 +458,17 @@ def _fn_follows(items: list[_Para | _Table], start: int) -> bool:
     return False
 
 
+_ECD_NS = "http://xbrl.sec.gov/ecd/"
+
+
+def _ecd_name(name: str, ns: dict[str, str]) -> str:
+    """SEC ECD 네임스페이스(http://xbrl.sec.gov/ecd/YYYY)에 묶인 접두사는 'ecd:'로 통일한다."""
+    pre, sep, local = name.partition(":")
+    if sep and pre != "ecd" and ns.get(pre, "").startswith(_ECD_NS):
+        return f"ecd:{local}"
+    return name
+
+
 def parse_def14a(html: str | bytes, prefix: str = "SEC") -> ParsedDef14A:
     """DEF 14A HTML → 섹션·표·각주·XBRL 사실. 같은 입력이면 doc_id가 항상 같다."""
     if isinstance(html, bytes):
@@ -560,7 +575,7 @@ def parse_def14a(html: str | bytes, prefix: str = "SEC") -> ParsedDef14A:
         scale = int(attrs.get("scale") or 0)
         nil = attrs.get("xsi:nil", "").lower() == "true"
         fact = XbrlFact(
-            name=attrs.get("name", ""),
+            name=_ecd_name(attrs.get("name", ""), p.ns),
             kind=kind,
             context_ref=attrs.get("contextref", ""),
             raw_text=_clean(raw_text),
