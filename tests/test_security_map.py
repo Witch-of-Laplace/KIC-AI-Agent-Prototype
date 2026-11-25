@@ -107,3 +107,26 @@ def test_openfigi_retries_429_and_saves_cache_per_batch(
         "00000AA11": "ALSY",
         "00000BB22": "BTA-B",
     }
+
+
+def test_cins_cusip_uses_id_cins_and_requeries_old_none_cache(tmp_path: Path) -> None:
+    """해외 설립 발행사(CINS, 문자 시작)는 ID_CINS로 묻는다. 예전 ID_CUSIP 실패 캐시는 무시."""
+    cache = tmp_path / "figi.json"
+    cache.write_text('{"G0000AA11": null}', encoding="utf-8")  # 예전 실행이 남긴 실패
+    calls: list[list[dict]] = []
+
+    def post(url: str, jobs: list[dict], headers: dict[str, str]) -> list[dict]:
+        calls.append(jobs)
+        return [
+            {"data": [{"ticker": "LNX", "exchCode": "US"}]}
+            if j["idType"] == "ID_CINS"
+            else {"warning": "No identifier found."}
+            for j in jobs
+        ]
+
+    figi = OpenFigiClient(cache_path=cache, post=post, sleep=lambda _: None)
+    assert figi.map_cusips(["g0000aa11", "000000AA1"]) == {"G0000AA11": "LNX", "000000AA1": None}
+    assert [(j["idType"], j["idValue"]) for j in calls[0]] == [
+        ("ID_CINS", "G0000AA11"),
+        ("ID_CUSIP", "000000AA1"),
+    ]
