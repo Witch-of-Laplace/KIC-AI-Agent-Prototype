@@ -65,9 +65,8 @@ _PROP_HEAD = re.compile(
     re.IGNORECASE | re.DOTALL,
 )
 _PROP_BARE = re.compile(r"^(?:proposal|item)\s*(?:no\.?|number|#)?$", re.IGNORECASE)
-_SMALL_WORDS = set(
-    "a an and as at by for from in into of on or our its the to with regarding re vs".split()
-)
+_SMALL = "a an and as at by for from in into of on or our its the to with regarding re vs"
+_SMALL_WORDS = set(_SMALL.split())
 _BLOCK_TAGS = {"p", "div", "li", "h1", "h2", "h3", "h4", "h5", "h6", "tr"}
 _VOID = {"br", "hr", "img", "meta", "link", "input", "col"}
 _SKIP = {"head", "script", "style", "title", "ix:header"}
@@ -571,8 +570,8 @@ def parse_def14a(html: str | bytes, prefix: str = "SEC") -> ParsedDef14A:
             and prev.key.startswith("PROP-")
             and not prev.paras
             and not prev.tables
-            and proposal_heading(prev.heading.strip("​﻿ "), bare_ok=True)
-            and not proposal_heading(prev.heading.strip("​﻿ "))
+            and proposal_heading(prev.heading.strip("\u200b﻿ "), bare_ok=True)
+            and not proposal_heading(prev.heading.strip("\u200b﻿ "))
             and not classify_heading(title)[0].startswith("PROP-")
             and _title_like(title)
         ):

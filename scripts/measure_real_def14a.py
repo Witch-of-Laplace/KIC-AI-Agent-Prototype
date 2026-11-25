@@ -75,7 +75,9 @@ def measure(path: Path) -> dict[str, Any]:
             if d.attendance_pct is not None or d.attendance_below_75 is not None
         ),
         "fee_ratio": fees["non_audit_fee_ratio"] if fees else None,
-        "titles": [f"{a.proposal_number}:{a.agenda_type.value}:{a.title[:60]}" for a in built.agendas],
+        "titles": [
+            f"{a.proposal_number}:{a.agenda_type.value}:{a.title[:60]}" for a in built.agendas
+        ],
         "warnings": built.warnings + dirs.warnings,
     }
 

@@ -23,7 +23,12 @@ from kic_proxy_agent.ingest.def14a_parser import (
     Section,
     parse_number,
 )
-from kic_proxy_agent.ingest.director_extract import DirectorExtraction, DirectorRecord
+from kic_proxy_agent.ingest.director_extract import (
+    DirectorExtraction,
+    DirectorRecord,
+    full_name_in,
+    mentioned,
+)
 from kic_proxy_agent.schemas import AgendaItem, AgendaType, VoteChoice
 
 _I = re.IGNORECASE
@@ -42,8 +47,10 @@ _KINDS = [
             "say_on_frequency",
         ),
         (
-            r"executive (?:officer )?compensation|say[- ]on[- ]pay|"
-            r"compensation (?:paid to |of )?(?:our |the )?named executive",
+            (
+                r"executive (?:officer )?compensation|say[- ]on[- ]pay|"
+                r"compensation (?:paid to |of )?(?:our |the )?named executive"
+            ),
             _T.SAY_ON_PAY,
             "say_on_pay",
         ),
@@ -85,6 +92,25 @@ _ROW_NUM = re.compile(
     r"^\W*(?:(?:proposal|item)s?\s*(?:no\.?\s*)?)?(\d{1,2})(?:\s*[-–—]\s*(\d{1,2}))?(?![\d,])", _I
 )
 _BOARD = r"\b(?:board|directors)\b"
+_NUMW = rf"\d{{1,2}}|{'|'.join(_WORD_NUM)}"
+# 후보 수 문구: "the following eleven nominees", "each of the 13 director nominees",
+# "the Board’s eight nominees", "Election of 12 Directors", "Elect Three Class III Directors"
+_COUNT = re.compile(
+    rf"\b(?:the|our|all|following|these|board[’']s)\s+({_NUMW})\s+(?:board\s+|director\s+)?"
+    r"nominees\b"
+    rf"|\b(?:elect(?:ion\s+of)?|nominated)\s+({_NUMW})\s+(?:\(\d{{1,2}}\)\s+)?"
+    r"(?:class\s+[ivx]+\s+)?(?:director\s+)?(?:directors|nominees|individuals|persons)\b",
+    _I,
+)
+_NOMINATED = re.compile(
+    r"\bnominees?\b|\bnominated\b|\bstand(?:ing)?\s+for\s+(?:re-?)?election", _I
+)
+# 특정 이사의 불출마 사실 ("may not stand for re-election after age 75" 같은 일반 규정은 아니다)
+_NOT_STANDING = re.compile(
+    r"\b(?:will|is|are|was|has|have|had|would|does|did)\s+not\s+(?:be\s+)?(?:stand(?:ing)?|seek(?:ing)?|being\s+(?:re)?nominated|"
+    r"been\s+(?:re)?nominated|(?:re)?nominated)\s+(?:for\s+)?re-?\s*election",
+    _I,
+)
 _VOTE_CELL = re.compile(r"^\W*(FOR|AGAINST)\b", _I)
 _REC = re.compile(r"\brecommends?\b.{0,160}?\bvot(?:e|es|ing)\s+[\"“”']?\s*(FOR|AGAINST)\b", _I)
 _FIRM = re.compile(r"\b(?:LLP|LLC|L\.L\.P\.)")
@@ -231,7 +257,7 @@ def board_recommendation(
 
 
 def _invisible(cell: str) -> bool:
-    return not cell.strip("​﻿ ")
+    return not cell.strip("\u200b﻿ ")
 
 
 def summary_recommendation(parsed: ParsedDef14A, num: int) -> dict[str, Any] | None:
@@ -285,9 +311,14 @@ def _title(sec: Section) -> str:
 
 
 def _prop_title(prop: _Prop) -> str:
-    """번호뿐인 헤딩("Proposal No. 1")이면 바로 다음 소제목을 제목으로."""
-    if _bare(prop.head.heading) and len(prop.span) > 1 and len(prop.span[1].heading) <= 150:
-        return prop.span[1].heading
+    """번호뿐인 헤딩("Proposal One")이면 헤딩 바로 아래 제목 줄("Tesla Proposal to Elect …"),
+    없으면 바로 다음 소제목을 제목으로."""
+    if _bare(prop.head.heading):
+        first = prop.head.text.strip().split("\n", 1)[0].strip()
+        if first and len(first) <= 250 and not first.endswith((".", ":", ";")):
+            return first
+        if len(prop.span) > 1 and len(prop.span[1].heading) <= 150:
+            return prop.span[1].heading
     return _title(prop.head)
 
 
@@ -325,6 +356,10 @@ def _fee_values(cells: list[str]) -> list[float]:
     return out
 
 
+def _year_cell(cell: str) -> bool:
+    return len(cell) <= 30 and bool(_YEAR.search(cell))
+
+
 def _fee_label(cell: str) -> str:
     return re.sub(r"\(.*?\)|[*†‡§:]|\d+$", "", cell).strip()
 
@@ -341,8 +376,9 @@ def audit_fees(tables: list[ParsedTable], warns: list[str]) -> dict[str, Any] | 
         labels = [_fee_label(r[0]) if r else "" for r in rows]
         if not any(_FEE_ROWS[1][0].match(lb) for lb in labels):
             continue
-        header = next((r for r in rows if any(_YEAR.search(c) for c in r)), [])
-        years = [int(y) for c in header for y in _YEAR.findall(c)[:1]]
+        # 연도 머리행: 짧은 연도 칸("2025", "Fiscal 2025")이 있는 첫 행 (설명 문장 칸의 연도는 아니다)
+        header = next((r for r in rows if any(_year_cell(c) for c in r)), [])
+        years = [int(y) for c in header if _year_cell(c) for y in _YEAR.findall(c)[:1]]
         pick = years.index(max(years)) if years else 0
         values: dict[str, float] = {}
         for label, row in zip(labels, rows, strict=True):
@@ -402,19 +438,74 @@ def _span_ids(prop: _Prop, parsed: ParsedDef14A) -> set[str]:
     return secs | {t.doc_id for t in parsed.tables if t.section_doc_id in secs}
 
 
+def stated_nominee_count(parsed: ParsedDef14A) -> int | None:
+    """원문이 밝힌 후보 수 ("the following eleven nominees", "Election of 12 Directors").
+    문구가 없거나 서로 다른 수가 나오면 None."""
+    found: set[int] = set()
+    texts = [t for s in parsed.sections for t in (s.heading, s.text)]
+    texts += [c for t in parsed.tables for r in t.rows for c in r]
+    for text in texts:
+        for m in _COUNT.finditer(text):
+            n = (m.group(1) or m.group(2)).lower()
+            found.add(int(n) if n.isdigit() else _WORD_NUM[n])
+    return found.pop() if len(found) == 1 else None
+
+
+def not_standing(parsed: ParsedDef14A, roster: list[DirectorRecord]) -> list[DirectorRecord]:
+    """ "is not standing for re-election"·"will not be nominated for re-election" 문장에 나온 이사."""
+    out: list[DirectorRecord] = []
+    for s in parsed.sections:
+        for sent in _SENT.split(s.text):
+            if _NOT_STANDING.search(sent):
+                out += [d for d in mentioned(roster, sent) if d not in out]
+    return out
+
+
+def _span_paras(prop: _Prop, parsed: ParsedDef14A) -> list[str]:
+    """안건 범위의 문단(헤딩·본문 줄·표 칸)."""
+    secs = {s.doc_id for s in prop.span}
+    paras = [p for s in prop.span for p in (s.heading, *s.text.split("\n"))]
+    paras += [c for t in parsed.tables if t.section_doc_id in secs for r in t.rows for c in r]
+    return [p.replace("\u200b", " ") for p in paras if p.strip("\u200b ")]
+
+
 def _nominees(
-    prop: _Prop, parsed: ParsedDef14A, directors: DirectorExtraction, only_director_prop: bool
+    prop: _Prop,
+    parsed: ParsedDef14A,
+    directors: DirectorExtraction,
+    only_director_prop: bool,
+    warns: list[str],
 ) -> list[DirectorRecord]:
-    own = _span_ids(prop, parsed)
+    """이 안건의 후보. 원문에 후보 수가 있으면 그 수와 맞는 후보 목록만 쓰고(안 맞으면 [] + 경고),
+    재선임에 나서지 않는다고 적힌 이사는 뺀다."""
     named = [d for d in directors.directors if "name" in d.sources]
-    hits = [d for d in named if d.sources["name"].doc_id in own]
-    if hits or not only_director_prop:
-        return hits
+    out = not_standing(parsed, named)
+    pool = [d for d in named if d not in out]
+    own = _span_ids(prop, parsed)
+    hits = [d for d in pool if d.sources["name"].doc_id in own]
     nominee_secs = {s.doc_id for s in parsed.sections if s.key.startswith("DIRECTOR-NOMINEES")}
     nominee_ids = nominee_secs | {
         t.doc_id for t in parsed.tables if t.section_doc_id in nominee_secs
     }
-    return [d for d in named if d.sources["name"].doc_id in nominee_ids]
+    in_nominee_secs = [d for d in pool if d.sources["name"].doc_id in nominee_ids]
+    count = stated_nominee_count(parsed) if only_director_prop else None
+    if count is None:
+        return hits or (in_nominee_secs if only_director_prop else [])
+    # 시차 이사회(classified board)처럼 일부만 후보일 때: 범위 안에서 '후보·지명' 문단에 이름이 나온 이사
+    # (한 문단이 후보를 모두 나열하면 그 문단, 아니면 그런 문단들의 합집합)
+    paras = [p for p in _span_paras(prop, parsed) if _NOMINATED.search(p)]
+    per_para = [[d for d in pool if full_name_in(d, p)] for p in paras]
+    exact = {tuple(id(d) for d in ms): ms for ms in per_para if len(ms) == count}
+    one_para = next(iter(exact.values())) if len(exact) == 1 else []  # 서로 다른 목록이면 안 고른다
+    union = [d for d in pool if any(d in ms for ms in per_para)]
+    for cands in (hits, in_nominee_secs, one_para, union, pool):
+        if len(cands) == count:
+            return cands
+    warns.append(
+        f"Proposal {prop.num} 후보 수 불일치: 원문 {count}명, 추출 로스터 {len(pool)}명 "
+        f"(재선임 불출마 {len(out)}명 제외) — 후보별 안건 미생성"
+    )
+    return []
 
 
 def build_agendas(
@@ -445,9 +536,13 @@ def build_agendas(
                 f"Proposal {num} ({sec.doc_id}) 유형 분류 실패 — OTHER: {sec.heading[:80]}"
             )
         vote, rec = board_recommendation(prop, parsed)
-        if vote is None and pkind != "say_on_frequency":
-            if summ := summary_recommendation(parsed, num):  # 본문에 FOR/AGAINST 문장이 없을 때
-                vote, rec = VoteChoice(summ["vote"]), summ
+        # 본문에 FOR/AGAINST 문장이 없을 때 안건 요약표의 권고 열
+        if (
+            vote is None
+            and pkind != "say_on_frequency"
+            and (summ := summary_recommendation(parsed, num))
+        ):
+            vote, rec = VoteChoice(summ["vote"]), summ
         if pkind == "say_on_frequency" and rec:  # 빈도(1·2·3년) 권고는 FOR/AGAINST로 읽지 않는다
             vote, rec = None, {**rec, "vote": None}
         if vote is None:
@@ -463,7 +558,7 @@ def build_agendas(
             base["management_rec"] = vote
 
         if kind is AgendaType.DIRECTOR_ELECTION:
-            noms = _nominees(prop, parsed, directors, n_dir == 1) if directors else []
+            noms = _nominees(prop, parsed, directors, n_dir == 1, out.warnings) if directors else []
             if not noms:
                 out.warnings.append(
                     f"Proposal {num} ({sec.doc_id}) 이사 후보 표를 찾지 못함 — 단일 안건"
@@ -494,9 +589,7 @@ def build_agendas(
                 for t in parsed.tables
                 if t.section_doc_id == s.doc_id
             ]
-            fees = audit_fees(fee_tables, out.warnings) or _fee_table_anywhere(
-                parsed, out.warnings
-            )
+            fees = audit_fees(fee_tables, out.warnings) or _fee_table_anywhere(parsed, out.warnings)
             if fees is None:
                 out.warnings.append(
                     f"Proposal {num}: 감사·비감사 보수 표 없음 — 비감사 보수 비율 미기재"
