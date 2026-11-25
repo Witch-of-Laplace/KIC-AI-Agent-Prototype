@@ -190,6 +190,46 @@ def peo_total(ex: CompExtraction, parsed: ParsedDef14A) -> SctValue | None:
     return latest[0].values.get("total")
 
 
+def peo_pay_yoy(ex: CompExtraction, parsed: ParsedDef14A) -> dict[str, Any]:
+    """같은 PEO의 연속 2개년 Total → ceo_pay_prev/curr_usd·ceo_pay_yoy_pct (L2-COMP-01, #72).
+
+    신뢰도가 낮거나, PEO가 바뀌었거나(이름 불일치), 전년 값이 없거나 0 이하면 빈 dict.
+    """
+    if ex.confidence != "high":
+        return {}
+    curr = peo_total(ex, parsed)
+    if curr is None or curr.amount is None:
+        return {}
+    curr_row = next(r for r in ex.rows if r.values.get("total") is curr)
+    prev_row = next(
+        (r for r in ex.rows if r.name == curr_row.name and r.year == curr_row.year - 1), None
+    )
+    prev = prev_row.values.get("total") if prev_row else None
+    if prev is None or prev.amount is None or prev.amount <= 0:
+        return {}
+    return {
+        "ceo_pay_curr_usd": curr.amount,
+        "ceo_pay_prev_usd": prev.amount,
+        "ceo_pay_yoy_pct": round((curr.amount - prev.amount) / prev.amount * 100, 2),
+        "ceo_pay_sources": [
+            {
+                "year": curr_row.year,
+                "doc_id": curr.doc_id,
+                "section": curr.section,
+                "row": curr.row,
+                "col": curr.col,
+            },
+            {
+                "year": prev_row.year,
+                "doc_id": prev.doc_id,
+                "section": prev.section,
+                "row": prev.row,
+                "col": prev.col,
+            },
+        ],
+    }
+
+
 def enrich_say_on_pay(agenda: AgendaItem, parsed: ParsedDef14A, ex: CompExtraction) -> AgendaItem:
     """보수 안건에 SCT 추출 결과·레드 플래그(CDA·SCT 각주 원문)·원문 ID를 붙인 사본."""
     hits = []
@@ -200,6 +240,7 @@ def enrich_say_on_pay(agenda: AgendaItem, parsed: ParsedDef14A, ex: CompExtracti
         hits += detect_red_flags(fn.text, doc_id=fn.doc_id, section=fn.section)
     peo = peo_total(ex, parsed)
     facts = dict(agenda.extracted_facts)
+    facts.update(peo_pay_yoy(ex, parsed))
     facts["sct"] = {
         "confidence": ex.confidence,
         "source": ex.source,

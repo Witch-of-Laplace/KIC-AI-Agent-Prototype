@@ -113,8 +113,20 @@ def _gate_stage(parsed: ParsedDef14A, bundle: MeetingBundle) -> Any:
     return data
 
 
-def default_stages() -> dict[str, Stage]:
-    return {"comp": _comp_stage, "directors": _director_stage, "gate": _gate_stage}
+def default_stages(provider: EdgarSecProvider | None = None) -> dict[str, Stage]:
+    """provider를 주면 fetch_meeting이 이미 만든 SCT·이사 추출(comp_fallback 포함)을 재사용한다."""
+    if provider is None:
+        return {"comp": _comp_stage, "directors": _director_stage, "gate": _gate_stage}
+
+    def comp(parsed: ParsedDef14A, bundle: MeetingBundle) -> Any:
+        ex = provider.comp_extractions.get(bundle.meeting_id)
+        return ex.model_dump(mode="json") if ex is not None else _comp_stage(parsed, bundle)
+
+    def directors(parsed: ParsedDef14A, bundle: MeetingBundle) -> Any:
+        ex = provider.director_extractions.get(bundle.meeting_id)
+        return ex.model_dump(mode="json") if ex is not None else _director_stage(parsed, bundle)
+
+    return {"comp": comp, "directors": directors, "gate": _gate_stage}
 
 
 # --- 실행 ----------------------------------------------------------------------
@@ -209,7 +221,7 @@ def run_batch(
     force: bool = False,
 ) -> dict[str, Any]:
     """표본 전체를 돌리고 요약(summary.json과 같은 dict)을 돌려준다."""
-    stages = default_stages() if stages is None else stages
+    stages = default_stages(provider) if stages is None else stages
     ticker_ciks: dict[str, str] | None = None
 
     def resolve_ticker(ticker: str) -> str:

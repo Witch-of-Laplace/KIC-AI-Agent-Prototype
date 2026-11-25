@@ -84,8 +84,14 @@ def _children(root: ET.Element, name: str) -> list[ET.Element]:
     return [c for c in root if _local(c.tag) == name]
 
 
-def _iso(value: str, fmt: str) -> str:
-    return datetime.strptime(value, fmt).strftime("%Y-%m-%d")
+def _iso(value: str, *fmts: str) -> str:
+    """주어진 형식 중 맞는 것으로 YYYY-MM-DD. 모두 안 맞으면 ValueError."""
+    for fmt in fmts:
+        try:
+            return datetime.strptime(value.strip(), fmt).strftime("%Y-%m-%d")
+        except ValueError:
+            continue
+    raise ValueError(f"날짜 형식을 알 수 없음: {value!r}")
 
 
 def _rows(xml: bytes | list[bytes], name: str) -> list[ET.Element]:
@@ -166,11 +172,16 @@ def parse_npx_vote_table(
             report.skipped.append(f"{loc}: howVoted={sorted(how)}")
             continue
         mgmt = {_text(r, "managementRecommendation").upper() for r in records}
+        try:  # 한 행의 날짜가 다르거나 비어도 공시 전체를 버리지 않는다 (#72)
+            meeting_date = _iso(_text(row, "meetingDate"), "%m/%d/%Y", "%Y-%m-%d")
+        except ValueError as e:
+            report.skipped.append(f"{loc}: {e}")
+            continue
         report.records.append(
             NpxVoteRecord(
                 issuer_name=_text(row, "issuerName"),
                 cusip=_text(row, "cusip") or None,
-                meeting_date=_iso(_text(row, "meetingDate"), "%m/%d/%Y"),
+                meeting_date=meeting_date,
                 proposal_desc=_text(row, "voteDescription"),
                 agenda_type=_agenda_type(row),
                 management_rec=_VOTES.get(mgmt.pop()) if len(mgmt) == 1 else None,

@@ -29,7 +29,12 @@ _KINDS = [
     (re.compile(pat, _I), kind, name)
     for pat, kind, name in [
         (r"(?:share|stock)holder proposal", _T.SHAREHOLDER_PROPOSAL, "shareholder_proposal"),
-        (r"frequency", _T.OTHER, "say_on_frequency"),
+        # 보수 문맥의 빈도 투표만 (일반 본문의 "frequency"로 오분류하지 않게, #69 리뷰)
+        (
+            r"say[- ]on[- ]frequency|frequency\b.*(?:compensation|say[- ]on[- ]pay|advisory)",
+            _T.OTHER,
+            "say_on_frequency",
+        ),
         (r"executive (?:officer )?compensation|say[- ]on[- ]pay", _T.SAY_ON_PAY, "say_on_pay"),
         (
             r"ratif\w*.*(?:auditor|accounting firm|accountants)",

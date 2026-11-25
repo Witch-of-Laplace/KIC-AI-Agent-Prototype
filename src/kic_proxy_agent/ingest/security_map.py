@@ -128,10 +128,11 @@ def resolve_ciks(
     unmatched: list[str] = []
     for r in records:
         cusip = getattr(r, "cusip", None)
-        ticker = tickers.get(cusip) if cusip else None
+        key = cusip.upper() if cusip else None  # map_cusips는 대문자 키로 저장한다 (#72)
+        ticker = tickers.get(key) if key else None
         cik = ticker_ciks.get(ticker) if ticker else None
-        if cusip and cik is None and cusip not in unmatched:
-            unmatched.append(cusip)
+        if key and cik is None and key not in unmatched:
+            unmatched.append(key)
         update: dict[str, str | None] = {"cik": cik or getattr(r, "cik", None)}
         if "ticker" in type(r).model_fields:
             update["ticker"] = ticker
