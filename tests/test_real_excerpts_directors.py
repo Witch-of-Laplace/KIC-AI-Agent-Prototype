@@ -14,7 +14,13 @@ import pytest
 
 from kic_proxy_agent.ingest.agenda_builder import build_agendas
 from kic_proxy_agent.ingest.def14a_parser import parse_def14a
-from kic_proxy_agent.ingest.director_extract import extract_directors
+from kic_proxy_agent.ingest.director_extract import (
+    DirectorRecord,
+    SourceRef,
+    _read_independence,
+    _set_committees,
+    extract_directors,
+)
 from kic_proxy_agent.schemas import AgendaType
 
 DIR = Path(__file__).parent / "fixtures" / "real_excerpts"
@@ -74,12 +80,12 @@ def test_panw_classified_board_attendance_and_fees() -> None:
     assert _nominees(built) == ["John M. Donovan", "James J. Goetz", "Helle Thorning-Schmidt"]
     assert _by_name(dirs, "Aparna Bawa").attendance_below_75 is True
     assert _by_name(dirs, "John M. Donovan").attendance_below_75 is False
-    assert _by_name(dirs, "Aparna Bawa").committees == [
-        "Audit",
-        "Compensation and People",
-        "Corporate Development",
-        "Security",
-    ]
+    # 위원회 표는 위원 '●'만 글자이고 위원장 표시는 그림(빈 칸) — 위원장 위원회가 빠지므로 읽지 않는다
+    assert "committees" not in _by_name(dirs, "Aparna Bawa").sources
+    assert "committees" not in _by_name(dirs, "Rt Hon Sir John Key").sources
+    # 바이오 상자 라벨 "Committee Membership: •Audit Committee (Chair) …"는 읽는다
+    mccarthy = _by_name(dirs, "Mary Pat McCarthy")
+    assert mccarthy.committee_chairs == ["Audit"] and "Audit" in mccarthy.committees
     aud = next(a for a in built.agendas if a.agenda_type is AgendaType.AUDITOR_RATIFICATION)
     f = aud.extracted_facts
     assert f["audit_fees_usd"] == 7_059_000
@@ -150,6 +156,94 @@ def test_msft_group_ceo_title_is_trimmed() -> None:
     assert len(dirs.directors) == 12
     mac = _by_name(dirs, "Catherine MacGregor")
     assert mac.name == "Catherine MacGregor" and mac.outside_boards == 1
+
+
+def test_well_committees_column_header_with_s() -> None:
+    """WELL: 머리 'Committee(s)' 열의 '•Investment •Nom/Gov', '• Executive(C)'(C = 위원장)."""
+    _, dirs, _ = _run("well_committees.htm")
+    bacon = _by_name(dirs, "Kenneth J. Bacon")
+    assert bacon.committees == ["Executive"] and bacon.committee_chairs == ["Executive"]
+    assert _by_name(dirs, "Karen B. DeSalvo").committees == ["Investment", "Nom/Gov"]
+    assert all("" not in d.committees for d in dirs.directors)
+
+
+def test_nvda_row_shifted_one_cell_right() -> None:
+    """NVDA: 행이 머리행보다 한 칸 길어 값이 빈 머리 칸 밑으로 밀림 → 'AC Chairperson'은 AC 위원장."""
+    _, dirs, _ = _run("nvda_nominees.htm")
+    seawell = _by_name(dirs, "A. Brooke Seawell")
+    assert seawell.committees == ["AC"] and seawell.committee_chairs == ["AC"]
+    assert _by_name(dirs, "Stephen C. Neal").committee_chairs == ["NCGC"]
+    assert seawell.is_independent is True
+    assert _by_name(dirs, "Jen-Hsun Huang").is_independent is False  # 같은 열 다른 행엔 'ü'
+
+
+def _rec(name: str) -> DirectorRecord:
+    return DirectorRecord(name=name)
+
+
+_SRC = SourceRef(doc_id="SEC-X", section="X")
+# AMZN 바이오 상자 칸 (원문 <br/>이 사라져 한 줄로 붙은 그대로)
+_AMZN_KNOWN = frozenset(
+    {
+        "audit",
+        "leadership development and compensation",
+        "nominating and corporate governance",
+        "security",
+    }
+)
+
+
+def test_amzn_merged_committee_cell_split_by_known_names() -> None:
+    """'Leadership Development and Compensation Security (Chair)' → 두 위원회, Security만 위원장."""
+    hut = _rec("Daniel P. Huttenlocher")
+    _set_committees(
+        hut, "Leadership Development and Compensation Security (Chair)", _SRC, _AMZN_KNOWN
+    )
+    assert hut.committees == ["Leadership Development and Compensation", "Security"]
+    assert hut.committee_chairs == ["Security"]
+    rub = _rec("Jonathan J. Rubinstein")
+    _set_committees(rub, "Nominating and Corporate Governance (Chair) Security", _SRC, _AMZN_KNOWN)
+    assert rub.committees == ["Nominating and Corporate Governance", "Security"]
+    assert rub.committee_chairs == ["Nominating and Corporate Governance"]
+
+
+def test_merged_committee_cell_without_known_split_is_left_unknown() -> None:
+    """원문 위원회 이름으로 나눌 수 없는데 두 위원회 이름이 들어 있으면 값을 넣지 않는다."""
+    rec = _rec("Daniel P. Huttenlocher")
+    known = frozenset(
+        {"compensation", "security"}
+    )  # 'Leadership Development and Compensation' 없음
+    _set_committees(rec, "Leadership Development and Compensation Security (Chair)", _SRC, known)
+    assert "committees" not in rec.sources and rec.committee_chairs == []
+
+
+def test_independence_colon_list_and_new_nominee() -> None:
+    """WFC: 콜론 뒤 나열 이름만 True(예외 Scharf는 False), NVDA 전원 문장은 새 후보를 빼고 적용."""
+    black, scharf, other = (
+        _rec("Steven D. Black"),
+        _rec("Charles W. Scharf"),
+        _rec("Mark A. Chancy"),
+    )
+    outsider = _rec("Pat Q. Newcomer")  # 나열에 없는 로스터 이사 → 값 없음
+    wfc = (
+        "After reviewing the information presented to it and considering the recommendation of "
+        "the GNC, our Board determined that, except for Charles W. Scharf, who is a Wells Fargo "
+        "employee, all other current directors and director nominees are independent under the "
+        "Director Independence Standards: Steven D. Black, Mark A. Chancy, Celeste A. Clark."
+    )
+    _read_independence([(wfc, _SRC)], [black, scharf, other, outsider], [])
+    assert (black.is_independent, other.is_independent) == (True, True)
+    assert scharf.is_independent is False and outsider.is_independent is None
+
+    huang, coxe, new = _rec("Jen-Hsun Huang"), _rec("Tench Coxe"), _rec("Pat Q. Newcomer")
+    nvda = (
+        "After considering all relevant relationships and transactions, our Board determined "
+        "that, except for Mr. Huang, all of our directors who currently serve on the Board are, "
+        "and all of our directors who served on the Board during Fiscal 2026 were, “independent” "
+        "as defined by Nasdaq’s rules and regulations."
+    )
+    _read_independence([(nvda, _SRC)], [huang, coxe, new], [new])
+    assert (huang.is_independent, coxe.is_independent, new.is_independent) == (False, True, None)
 
 
 # --- opt-in: 실원문 15건 ------------------------------------------------------------
