@@ -47,6 +47,10 @@ SAMPLE_REGISTRY = {
 }
 
 
+# 표본(N-PX) 주총일과 DEF 14A 원문 주총일의 허용 차이 (연기·속개 주총 감안)
+MEETING_DATE_TOLERANCE_DAYS = 45
+
+
 def _year_before(iso_date: str) -> str:
     return (date.fromisoformat(iso_date) - timedelta(days=365)).isoformat()
 
@@ -152,10 +156,25 @@ class EdgarSecProvider:
         self._filings_by_meeting[meeting_id] = company.filings
         self.raw_documents[meeting_id] = body
         parsed = self.parsed_documents[meeting_id] = parse_def14a(body)
+        if meeting_date and parsed.meeting_date:
+            gap = abs(
+                (date.fromisoformat(parsed.meeting_date) - date.fromisoformat(meeting_date)).days
+            )
+            if gap > MEETING_DATE_TOLERANCE_DAYS:
+                # 임시주총(DEFM14A 등)이거나 다음 정기주총 위임장이 먼저 나온 경우: 다른 주총을 평가하지 않는다
+                raise LookupError(
+                    f"CIK {company.cik}: DEF 14A 주총일 {parsed.meeting_date}이 "
+                    f"표본 주총일 {meeting_date}과 {gap}일 차이 — 다른 주총의 위임장"
+                )
         comp = self.comp_extractions[meeting_id] = extract_sct(parsed, self.comp_fallback)
         dirs = self.director_extractions[meeting_id] = extract_directors(parsed)
         built = build_agendas(parsed, directors=dirs, comp=comp)
         self.agenda_warnings[meeting_id] = built.warnings
+        if meeting_date and not parsed.meeting_date:
+            # 원문에서 주총일을 못 찾으면 표본(N-PX) 날짜로 채우지 않고 경고만 남긴다
+            self.agenda_warnings[meeting_id].append(
+                f"원문에서 주총일을 못 찾음 — 표본 주총일 {meeting_date}과 대조하지 못함"
+            )
         bundle = MeetingBundle(
             meeting_id=meeting_id,
             cik=company.cik,

@@ -16,6 +16,7 @@ import json
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -66,8 +67,12 @@ def _entry(row: dict[str, Any], where: str) -> SampleEntry:
     if raw_year and not re.fullmatch(r"\d{4}", raw_year):
         raise ValueError(f"{where}: 연도는 4자리 숫자여야 합니다 ({raw_year})")
     raw_date = str(row.get("meeting_date") or "").strip()
-    if raw_date and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", raw_date):
-        raise ValueError(f"{where}: meeting_date는 YYYY-MM-DD여야 합니다 ({raw_date})")
+    if raw_date:
+        try:
+            if date.fromisoformat(raw_date).isoformat() != raw_date:
+                raise ValueError(raw_date)
+        except ValueError as e:
+            raise ValueError(f"{where}: meeting_date는 YYYY-MM-DD여야 합니다 ({raw_date})") from e
     ref = str(int(cik)) if cik else normalize_ticker(ticker)
     return SampleEntry(ref, int(raw_year) if raw_year else None, raw_date or None)
 
