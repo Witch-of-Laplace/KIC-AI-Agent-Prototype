@@ -39,7 +39,19 @@ _GE75 = re.compile(
     re.IGNORECASE,
 )
 _BELOW = re.compile(r"\b(?:fewer|less)\s+than\s+75\s*%", re.IGNORECASE)
-_NOT_PERSON = re.compile(r"\b(?:total|group|all directors|subtotal)\b", re.IGNORECASE)
+_NOT_PERSON = re.compile(
+    r"\b(?:total|group|all directors|subtotal|number|meetings?|committees?|class|nominees?|"
+    r"directors?|average|members?|statistics|background)\b|\d|•",
+    re.IGNORECASE,
+)
+# 이름 칸 뒤에 붙은 직함("Reid G. Hoffman Partner, Greylock")을 자르는 첫 단어
+_TITLE_WORDS = set(
+    "Former Retired Chairman Chairwoman Chair Chairperson Chief CEO CFO COO CTO President Vice "
+    "Executive Senior EVP SVP Founder Co-Founder Cofounder Partner Managing Lead Independent "
+    "Director General Principal Professor Owner Head Interim Non-Executive Presiding Board".split()
+)
+_INVISIBLE = "​﻿"
+_MARKS = {"●", "○", "◆", "■", "✓", "✔", "x", "•", "yes", "y"}
 _EXCEPT = re.compile(
     r"\b(?:except(?:\s+for)?|other than|with the exception of)\b(.*)", re.IGNORECASE | re.DOTALL
 )
@@ -98,8 +110,18 @@ class DirectorExtraction(BaseModel):
 
 
 def _clean_name(text: str) -> str:
-    t = re.sub(r"\(.*?\)|[*†‡§]", "", text)
-    return re.sub(r"\s+", " ", t).strip(" ,")
+    t = re.sub(r"\(.*?\)|[*†‡§]|\(\d{1,2}\)?$", "", text.replace("​", "").replace("﻿", ""))
+    t = re.sub(r"(?<=[a-z.])\d{1,2}$", "", re.sub(r"\s+", " ", t).strip(" ,"))  # 'Bezos1' 각주 숫자
+    return t.strip(" ,")
+
+
+def _trim_title(name: str) -> str:
+    """이름 칸에 직함이 이어 붙어 있으면 직함 앞까지 ("Satya Nadella Chairman and CEO" → 이름)."""
+    words = name.split()
+    for i, w in enumerate(words[2:], 2):
+        if w.strip(",.;:") in _TITLE_WORDS:
+            return " ".join(words[:i]).strip(" ,")
+    return name
 
 
 def _parts(name: str) -> list[str]:
@@ -114,7 +136,7 @@ def _surname(rec: DirectorRecord) -> str:
 
 def _is_person_name(name: str) -> bool:
     """이사 행 이름: 두 단어 이상이고 'Total'·'All directors as a group' 같은 합계 행이 아닐 것."""
-    return len(_parts(name)) >= 2 and not _NOT_PERSON.search(name)
+    return 2 <= len(_parts(name)) <= 6 and not _NOT_PERSON.search(name)
 
 
 def _match(roster: list[DirectorRecord], name: str) -> DirectorRecord | None:
@@ -153,8 +175,8 @@ def _set(
 
 def _set_boards(rec: DirectorRecord, text: str, src: SourceRef) -> None:
     t = _clean_name(text)
-    if not t or rec.outside_boards is not None:
-        return
+    if not t or rec.outside_boards is not None or t.lower() in _MARKS:
+        return  # 표시 기호(●)만으로는 다른 상장사 이사직 수를 알 수 없다
     n = parse_number(t)
     if t.lower() in _DASH:
         count, names = 0, []
@@ -206,18 +228,25 @@ def _set_pct(rec: DirectorRecord, pct: float, src: SourceRef) -> None:
 # --- 표·바이오·출석 문장 ------------------------------------------------------
 
 
-def _columns(header: list[str]) -> dict[int, str]:
+def _columns(header: list[str], committee_ctx: bool = False) -> dict[int, str]:
     cols: dict[int, str] = {}
     for j, h in enumerate(header):
         if re.search(r"independen", h, re.IGNORECASE):
             cols[j] = "indep"
-        elif re.search(r"public|boards?\b|directorships", h, re.IGNORECASE):
+        elif re.search(
+            r"public|other\s+(?:current\s+)?boards?|outside\s+boards?|directorships", h, re.IGNORECASE
+        ):  # 'Board of Directors' 열(이 회사 이사회 구성원 표시)은 다른 상장사 이사직이 아니다
             cols[j] = "boards"
         elif re.search(r"attend", h, re.IGNORECASE):
             cols[j] = "attendance"
         elif re.fullmatch(r"committees?(?:\s+memberships?)?", h.strip(), re.IGNORECASE):
             cols[j] = "committees"
-        elif _COMMITTEE.search(h) and not _NOT_COMMITTEE.search(h) and len(h.split()) <= 5:
+        elif (
+            _COMMITTEE.search(h)
+            and not _NOT_COMMITTEE.search(h)
+            and len(h.split()) <= 6
+            and (committee_ctx or re.search(r"committee", h, re.IGNORECASE))
+        ):  # 기술·경력 매트릭스("Auditing or Accounting")를 위원회로 읽지 않게 'Committee' 문맥 필요
             cols[j] = "matrix:" + _committee_name(h)
     return cols
 
@@ -225,7 +254,7 @@ def _columns(header: list[str]) -> dict[int, str]:
 def _name_table(t: ParsedTable) -> tuple[int, int] | None:
     for i, row in enumerate(t.rows[:3]):
         for j, cell in enumerate(row):
-            if _NAME_HDR.match(cell.strip()):
+            if _NAME_HDR.match(cell.strip(" " + _INVISIBLE)):
                 return i, j
     return None
 
@@ -237,16 +266,20 @@ def _read_table(
     if pos is None:
         return
     hi, nj = pos
-    cols = _columns(t.rows[hi])
+    rows = [[c.strip(_INVISIBLE) for c in r] for r in t.rows]  # 폭 없는 공백만 든 칸 = 빈 칸
+    ctx = bool(re.search(r"committee", t.section + " ".join(rows[hi]), re.IGNORECASE))
+    cols = _columns(rows[hi], ctx)
     if not cols and not build:
         return
     src = SourceRef(doc_id=t.doc_id, section=t.section)
-    body = [r for r in t.rows[hi + 1 :] if nj < len(r) and _is_person_name(r[nj])]
+    body = [
+        r for r in rows[hi + 1 :] if nj < len(r) and _is_person_name(_trim_title(_clean_name(r[nj])))
+    ]
     marked = {
         j for j, k in cols.items() if k == "indep" for r in body if j < len(r) and r[j].strip()
     }
     for row in body:
-        name = _clean_name(row[nj])
+        name = _trim_title(_clean_name(row[nj]))
         rec = _match(roster, name)
         if rec is None:
             if not build:
@@ -274,6 +307,18 @@ def _read_table(
                 _add_committee(
                     rec, kind[7:], v.lower() == "c" or v.lower().startswith("chair"), src
                 )
+
+
+def _transposed_names(t: ParsedTable) -> list[str]:
+    """첫 두 행 중 셋 이상 칸이 사람 이름인 행(첫 칸은 'Skills' 같은 라벨) → 이름들. 아니면 []."""
+    ctx = re.compile(r"skill|experience|qualif|director|nominee|board", re.IGNORECASE)
+    for row in t.rows[:2]:
+        cells = [_trim_title(_clean_name(c)) for c in row]
+        cells = [c for c in cells if c]
+        names = [c for c in cells[1:] if _is_person_name(c) and len(c.split()) <= 4]
+        if len(names) >= 3 and len(names) == len(cells) - 1 and ctx.search(cells[0] + t.section):
+            return list(dict.fromkeys(names))
+    return []
 
 
 def _read_bio(rec: DirectorRecord, text: str, src: SourceRef) -> None:
@@ -357,11 +402,27 @@ def extract_directors(parsed: ParsedDef14A) -> DirectorExtraction:
     roster: list[DirectorRecord] = []
     warns: list[str] = []
     named = [t for t in parsed.tables if _name_table(t)]
-    # 이사 선임 섹션 표가 없으면 이사 열(독립성·겸직·위원회·출석)이 있는 첫 표 (SCT 등 임원 표 제외)
-    fallback = [t for t in named if _columns(t.rows[_name_table(t)[0]])][:1]
-    first = [t for t in named if is_director_sec(t.section_doc_id)] or fallback
+    first = [t for t in named if is_director_sec(t.section_doc_id)]
     for t in first:
         _read_table(t, roster, True, warns)
+    if not roster:
+        # 이사 선임 섹션 표에서 이사를 못 찾으면 이사 열(독립성·겸직·위원회·출석)이 있는 표를 차례로
+        # (SCT 등 임원 표 제외). 이사가 나온 첫 표만 로스터로 쓴다.
+        first = []
+        for t in named:
+            if _columns(t.rows[_name_table(t)[0]]):
+                _read_table(t, roster, True, warns)
+                if roster:
+                    first = [t]
+                    break
+    if not roster:
+        first = []
+        for t in parsed.tables:  # 이름이 머리행에 가로로 놓인 기술·경력 매트릭스
+            if names := _transposed_names(t):
+                src = SourceRef(doc_id=t.doc_id, section=t.section)
+                roster += [DirectorRecord(name=n, sources={"name": src}) for n in names]
+                first = [t]
+                break
     for t in named:
         if t not in first:
             _read_table(t, roster, False, warns)

@@ -16,7 +16,13 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from kic_proxy_agent.ingest.comp_extract import CompExtraction, enrich_say_on_pay
-from kic_proxy_agent.ingest.def14a_parser import ParsedDef14A, ParsedTable, Section, parse_number
+from kic_proxy_agent.ingest.def14a_parser import (
+    _WORD_NUM,
+    ParsedDef14A,
+    ParsedTable,
+    Section,
+    parse_number,
+)
 from kic_proxy_agent.ingest.director_extract import DirectorExtraction, DirectorRecord
 from kic_proxy_agent.schemas import AgendaItem, AgendaType, VoteChoice
 
@@ -35,9 +41,14 @@ _KINDS = [
             _T.OTHER,
             "say_on_frequency",
         ),
-        (r"executive (?:officer )?compensation|say[- ]on[- ]pay", _T.SAY_ON_PAY, "say_on_pay"),
         (
-            r"ratif\w*.*(?:auditor|accounting firm|accountants)",
+            r"executive (?:officer )?compensation|say[- ]on[- ]pay|"
+            r"compensation (?:paid to |of )?(?:our |the )?named executive",
+            _T.SAY_ON_PAY,
+            "say_on_pay",
+        ),
+        (
+            r"ratif\w*.*(?:auditor|accounting firm|accountants|\bLLP\b)",
             _T.AUDITOR_RATIFICATION,
             "auditor_ratification",
         ),
@@ -52,9 +63,33 @@ _KINDS = [
     ]
 ]
 _SENT = re.compile(r"(?<=[.!?])\s+")
+# 마지막 안건 범위를 끝내는 일반 섹션 (Q&A·기타 안건·부록 등)
+_STOP = re.compile(
+    r"other matters|questions and answers|general information|frequently asked|"
+    r"information about (?:the|this|our) (?:annual )?meeting|annual meeting information|"
+    r"householding|^appendix|^annex\b|^exhibit\b|"
+    r"(?:share|stock)holder proposals?\b.{0,40}\b(?:20\d\d|next year)",
+    _I,
+)
+_PROPONENT = re.compile(
+    r"\bproponents?\b|rule 14a-8|(?:has|have) (?:advised|notified) (?:us|the company)"
+    r"|(?:submitted|intends to present) (?:the following|a|this) "
+    r"(?:shareholder |stockholder )?proposal",
+    _I,
+)
+_PROPONENT_WINDOW = 3000
+_PROP_REF = re.compile(
+    rf"\b(?:proposals?|items?)\s+(?:no\.?\s*|number\s+)?(\d{{1,2}}|{'|'.join(_WORD_NUM)})\b", _I
+)
+_ROW_NUM = re.compile(
+    r"^\W*(?:(?:proposal|item)s?\s*(?:no\.?\s*)?)?(\d{1,2})(?:\s*[-–—]\s*(\d{1,2}))?(?![\d,])", _I
+)
+_BOARD = r"\b(?:board|directors)\b"
+_VOTE_CELL = re.compile(r"^\W*(FOR|AGAINST)\b", _I)
 _REC = re.compile(r"\brecommends?\b.{0,160}?\bvot(?:e|es|ing)\s+[\"“”']?\s*(FOR|AGAINST)\b", _I)
 _FIRM = re.compile(r"\b(?:LLP|LLC|L\.L\.P\.)")
 _YEAR = re.compile(r"\b((?:19|20)\d\d)\b")
+_FN_CELL = re.compile(r"\((?:\d|[a-z])\)")
 _DASH = {"—", "–", "-", "--"}
 _FEE_ROWS = [
     (re.compile(r"^audit[- ]related", _I), "audit_related_fees_usd"),
@@ -74,57 +109,186 @@ def _src(doc_id: str, section: str) -> dict[str, str]:
     return {"doc_id": doc_id, "section": section}
 
 
-def _proposals(parsed: ParsedDef14A) -> list[tuple[int, Section]]:
-    """안건 번호별 섹션 하나 (같은 번호가 여럿이면 본문·표가 가장 많은 것 — 요약표 대신 본문)."""
-    best: dict[int, tuple[int, Section]] = {}
+@dataclass
+class _Prop:
+    """안건 하나: PROP-n 헤딩부터 다음 안건 헤딩(또는 끝 섹션) 전까지의 섹션들 (소제목·본문 표 포함)."""
+
+    num: int
+    span: list[Section]
+
+    @property
+    def head(self) -> Section:
+        return self.span[0]
+
+
+def _size(sec: Section, parsed: ParsedDef14A) -> int:
+    return len(sec.text) + sum(
+        len(str(t.rows)) for t in parsed.tables if t.section_doc_id == sec.doc_id
+    )
+
+
+def _proposals(parsed: ParsedDef14A) -> list[_Prop]:
+    """안건 번호별 범위 하나. 같은 번호 헤딩이 이어지면(쪽머리·제안자 제목) 한 범위로 묶고,
+    같은 번호 범위가 여럿이면(요약표·목차 대신 본문) 본문·표가 가장 많은 범위를 쓴다."""
+    groups: list[_Prop] = []
+    cur: _Prop | None = None
     for s in parsed.sections:
         m = _PROP_KEY.match(s.key)
-        if not m:
-            continue
-        num = int(m.group(1))
-        size = len(s.text) + sum(
-            len(str(t.rows)) for t in parsed.tables if t.section_doc_id == s.doc_id
-        )
-        if num not in best or size > best[num][0]:
-            best[num] = (size, s)
-    return [(n, best[n][1]) for n in sorted(best)]
+        if m:
+            num = int(m.group(1))
+            if cur is None or cur.num != num:
+                cur = _Prop(num, [])
+                groups.append(cur)
+            cur.span.append(s)
+        elif cur is not None:
+            if _STOP.search(s.heading):
+                cur = None
+            else:
+                cur.span.append(s)
+    best: dict[int, tuple[int, _Prop]] = {}
+    for g in groups:
+        size = sum(_size(s, parsed) for s in g.span)
+        if g.num not in best or size > best[g.num][0]:
+            best[g.num] = (size, g)
+    return [best[n][1] for n in sorted(best)]
 
 
-def classify(sec: Section) -> tuple[AgendaType, str] | None:
-    """헤딩(못 맞추면 본문 앞 300자) → (유형, proposal_kind). 못 하면 None."""
-    for text in (sec.heading, sec.text[:300]):
+def _bare(heading: str) -> bool:
+    return not _PREFIX.sub("", heading).strip(" —–-:\u200b\ufeff")
+
+
+def classify(sec: Section, nxt: Section | None = None) -> tuple[AgendaType, str] | None:
+    """헤딩 → 본문 앞 300자 (번호뿐인 헤딩이면 다음 소제목·본문까지) → (유형, proposal_kind)."""
+    texts = [sec.heading, sec.text[:300]]
+    if nxt is not None and _bare(sec.heading):
+        texts += [nxt.heading, nxt.text[:300]]
+    for text in texts:
         for pat, kind, name in _KINDS:
             if pat.search(text):
                 return kind, name
     return None
 
 
+def _classify_prop(prop: _Prop) -> tuple[AgendaType, str] | None:
+    cls = classify(prop.head, prop.span[1] if len(prop.span) > 1 else None)
+    if cls is None:
+        # 헤딩에 'shareholder proposal'이 없는 주주제안: 범위 앞부분에 제안자·Rule 14a-8 문구
+        lead = "\n".join(s.text for s in prop.span)[:_PROPONENT_WINDOW]
+        if _PROPONENT.search(lead):
+            return AgendaType.SHAREHOLDER_PROPOSAL, "shareholder_proposal"
+    return cls
+
+
+def _mentioned_numbers(sent: str) -> set[int]:
+    out = set()
+    for m in _PROP_REF.finditer(sent):
+        n = m.group(1).lower()
+        out.add(int(n) if n.isdigit() else _WORD_NUM.get(n, 0))
+    return out
+
+
+def _rec_vote(sent: str, num: int | None) -> re.Match[str] | None:
+    """이 안건의 이사회 권고 문장이면 FOR/AGAINST 매치. 다른 번호만 가리키거나 둘이 섞이면 None."""
+    nums = _mentioned_numbers(sent)
+    if num is not None and nums and num not in nums:
+        return None
+    m = _REC.search(sent)
+    return m if m and len(set(re.findall(r"\b(FOR|AGAINST)\b", sent))) <= 1 else None
+
+
 def board_recommendation(
-    sec: Section, parsed: ParsedDef14A
+    sec: Section | _Prop, parsed: ParsedDef14A
 ) -> tuple[VoteChoice | None, dict[str, Any] | None]:
-    """본문(→ 그 섹션 표 칸)의 이사회 권고 문장. (FOR/AGAINST 또는 None, 문장·위치)."""
-    texts = [(sec.text, sec.doc_id)]
-    texts += [
-        (" ".join(c for r in t.rows for c in r), t.doc_id)
-        for t in parsed.tables
-        if t.section_doc_id == sec.doc_id
-    ]
-    for text, doc_id in texts:
+    """안건 범위의 헤딩·본문·표 칸에서 이사회 권고 문장. (FOR/AGAINST 또는 None, 문장·위치).
+
+    다른 안건 번호만 가리키거나 FOR와 AGAINST가 섞인 문장(전체 안건 요약)은 건너뛴다.
+    """
+    span = sec.span if isinstance(sec, _Prop) else [sec]
+    num = sec.num if isinstance(sec, _Prop) else None
+    texts: list[tuple[str, str, str]] = []
+    for s in span:
+        texts += [(s.heading, s.doc_id, s.name), (s.text, s.doc_id, s.name)]
+        texts += [
+            (" ".join(c for r in t.rows for c in r), t.doc_id, s.name)
+            for t in parsed.tables
+            if t.section_doc_id == s.doc_id
+        ]
+    fallback: dict[str, Any] | None = None
+    for text, doc_id, name in texts:
         for sent in _SENT.split(text):
             if not re.search(r"\brecommend", sent, _I):
                 continue
-            m = _REC.search(sent)
-            info = {"sentence": sent.strip()[:300], **_src(doc_id, sec.name)}
-            if m:
+            nums = _mentioned_numbers(sent)
+            if num is not None and nums and num not in nums:
+                continue
+            info = {"sentence": sent.strip()[:300], **_src(doc_id, name)}
+            if m := _rec_vote(sent, num):
                 vote = VoteChoice(m.group(1).lower())
                 return vote, {"vote": vote.value, **info}
-            if re.search(r"\b(?:board|directors)\b", sent, _I):
-                return None, {"vote": None, **info}
-    return None, None
+            if not _REC.search(sent) and fallback is None and re.search(_BOARD, sent, _I):
+                fallback = {"vote": None, **info}
+    return None, fallback
+
+
+def _invisible(cell: str) -> bool:
+    return not cell.strip("​﻿ ")
+
+
+def summary_recommendation(parsed: ParsedDef14A, num: int) -> dict[str, Any] | None:
+    """요약표(머리행에 'Recommend' 열, 행 첫 칸이 안건 번호 "1"·"Item 1"·"4-7.")의 그 열 값.
+
+    머리행과 데이터 행의 칸 수가 colspan 때문에 다를 수 있어, 빈 칸을 뺀 순서에서 권고 열 위치 ±1
+    안의 FOR/AGAINST 칸만 본다 (그 범위에 서로 다른 값이 있거나 표끼리 다르면 None).
+    """
+    found: dict[str, dict[str, Any]] = {}
+    for t in parsed.tables:
+        rows = [[c for c in r if not _invisible(c)] for r in t.rows]
+        hdr = next(
+            (
+                (i, j)
+                for i, r in enumerate(rows[:2])
+                for j, c in enumerate(r)
+                if re.search(r"recommend", c, _I) and len(c) <= 40  # 문장 칸은 머리행이 아니다
+            ),
+            None,
+        )
+        if hdr is not None and hdr[1] == 0:
+            continue
+        for row in rows[hdr[0] + 1 :] if hdr else rows:
+            m = _ROW_NUM.match(row[0]) if row else None
+            if not m:
+                continue
+            lo = int(m.group(1))
+            if not lo <= num <= int(m.group(2) or lo):
+                continue
+            if hdr:
+                near = row[max(1, hdr[1] - 1) : hdr[1] + 2]
+                votes = {v.group(1).lower() for c in near if (v := _VOTE_CELL.match(c))}
+            else:  # 머리행 없는 안건 상자: 칸 안의 "The Board recommends … vote FOR" 문장
+                votes = {v.group(1).lower() for c in row[1:] if (v := _rec_vote(c, num))}
+            if len(votes) == 1:
+                vote = votes.pop()
+                found.setdefault(
+                    vote,
+                    {
+                        "vote": vote,
+                        "sentence": " | ".join(row)[:300],
+                        "from_summary_table": True,
+                        **_src(t.doc_id, t.section),
+                    },
+                )
+    return next(iter(found.values())) if len(found) == 1 else None
 
 
 def _title(sec: Section) -> str:
-    return _PREFIX.sub("", sec.heading).strip() or sec.heading
+    return _PREFIX.sub("", sec.heading).strip(" \u200b\ufeff") or sec.heading
+
+
+def _prop_title(prop: _Prop) -> str:
+    """번호뿐인 헤딩("Proposal No. 1")이면 바로 다음 소제목을 제목으로."""
+    if _bare(prop.head.heading) and len(prop.span) > 1 and len(prop.span[1].heading) <= 150:
+        return prop.span[1].heading
+    return _title(prop.head)
 
 
 def auditor_name(text: str) -> str | None:
@@ -143,42 +307,57 @@ def auditor_name(text: str) -> str | None:
     return None
 
 
-def _fee_values(row: list[str]) -> list[float]:
-    out = []
-    for c in row[1:]:
+def _fee_values(cells: list[str]) -> list[float]:
+    """값 칸들 → 숫자. '$'·빈칸은 건너뛰고, 대시는 0, 숫자 바로 뒤 '(5)'는 각주 마커라 뺀다."""
+    out: list[float] = []
+    prev_num = False
+    for c in cells:
         c = c.strip()
         if c in ("", "$"):
             continue
+        if prev_num and _FN_CELL.fullmatch(c):
+            prev_num = False
+            continue
         n = 0.0 if c in _DASH else parse_number(c)
+        prev_num = n is not None
         if n is not None:
             out.append(n)
     return out
+
+
+def _fee_label(cell: str) -> str:
+    return re.sub(r"\(.*?\)|[*†‡§:]|\d+$", "", cell).strip()
 
 
 def audit_fees(tables: list[ParsedTable], warns: list[str]) -> dict[str, Any] | None:
     """감사 보수 표 → 최근 연도 감사·비감사 보수와 비율. 'Audit Fees' 행이 있는 첫 표만 본다.
 
     비감사 = Audit-Related + Tax + All Other (Audit Fees 외 전부, 위험 쪽으로 넓게).
+    칸은 빈 칸·폭 없는 공백을 뺀 순서로 읽는다(첫 칸 = 행 이름). 값이 하나도 없는 행("Tax Fees:")은
+    소제목으로 건너뛰고, 같은 항목 아래 세부 행(Tax Compliance·Tax Planning)은 더한다.
     """
     for t in tables:
-        labels = [re.sub(r"\(.*?\)|[*†‡§]", "", r[0]).strip() if r else "" for r in t.rows]
+        rows = [[c for c in r if not _invisible(c)] for r in t.rows]
+        labels = [_fee_label(r[0]) if r else "" for r in rows]
         if not any(_FEE_ROWS[1][0].match(lb) for lb in labels):
             continue
-        header = next((r for r in t.rows if len(_YEAR.findall(" ".join(r[1:]))) >= 1), [])
-        years = [int(y) for c in header[1:] for y in _YEAR.findall(c)[:1]]
+        header = next((r for r in rows if any(_YEAR.search(c) for c in r)), [])
+        years = [int(y) for c in header for y in _YEAR.findall(c)[:1]]
         pick = years.index(max(years)) if years else 0
         values: dict[str, float] = {}
-        for label, row in zip(labels, t.rows, strict=True):
+        for label, row in zip(labels, rows, strict=True):
             key = next((k for pat, k in _FEE_ROWS if pat.match(label)), None)
             if key is None:
                 continue
-            nums = _fee_values(row)
+            nums = _fee_values(row[1:])
+            if not nums:
+                continue  # 값 없는 소제목 행
             if (years and len(nums) != len(years)) or (not years and len(nums) != 1):
                 warns.append(
                     f"감사 보수 표 {t.doc_id} '{label}' 행의 연도·값 칸이 맞지 않음 — 미추출"
                 )
                 return None
-            values[key] = nums[pick]
+            values[key] = values.get(key, 0.0) + nums[pick]
         audit = values.get("audit_fees_usd")
         non_audit = sum(v for k, v in values.items() if k != "audit_fees_usd")
         if audit is None or audit + non_audit <= 0:
@@ -197,10 +376,36 @@ def audit_fees(tables: list[ParsedTable], warns: list[str]) -> dict[str, Any] | 
     return None
 
 
+def _fee_table_anywhere(parsed: ParsedDef14A, warns: list[str]) -> dict[str, Any] | None:
+    """안건 범위·Audit Fees 섹션 밖의 감사 보수 표 ('Audit Fees' + 비감사 항목 행이 다 있는 표).
+
+    그런 표가 여럿이고 결과가 서로 다르면 고르지 않는다 (None + 경고).
+    """
+    found: dict[float, dict[str, Any]] = {}
+    for t in parsed.tables:
+        labels = [_fee_label(next((c for c in r if not _invisible(c)), "")) for r in t.rows]
+        if not any(_FEE_ROWS[1][0].match(lb) for lb in labels):
+            continue
+        if not any(pat.match(lb) for pat, k in _FEE_ROWS if k != "audit_fees_usd" for lb in labels):
+            continue
+        fees = audit_fees([t], warns)
+        if fees is not None:
+            found.setdefault(fees["non_audit_fee_ratio"], fees)
+    if len(found) > 1:
+        warns.append(f"감사 보수 표가 여럿이고 비율이 다름 {sorted(found)} — 미추출")
+        return None
+    return next(iter(found.values()), None)
+
+
+def _span_ids(prop: _Prop, parsed: ParsedDef14A) -> set[str]:
+    secs = {s.doc_id for s in prop.span}
+    return secs | {t.doc_id for t in parsed.tables if t.section_doc_id in secs}
+
+
 def _nominees(
-    sec: Section, parsed: ParsedDef14A, directors: DirectorExtraction, only_director_prop: bool
+    prop: _Prop, parsed: ParsedDef14A, directors: DirectorExtraction, only_director_prop: bool
 ) -> list[DirectorRecord]:
-    own = {sec.doc_id} | {t.doc_id for t in parsed.tables if t.section_doc_id == sec.doc_id}
+    own = _span_ids(prop, parsed)
     named = [d for d in directors.directors if "name" in d.sources]
     hits = [d for d in named if d.sources["name"].doc_id in own]
     if hits or not only_director_prop:
@@ -224,7 +429,7 @@ def build_agendas(
     if not props:
         out.warnings.append("Proposal 섹션(PROP-n)을 찾지 못함 — 안건 없음")
         return out
-    classified = [(n, s, classify(s)) for n, s in props]
+    classified = [(pr.num, pr, _classify_prop(pr)) for pr in props]
     n_dir = sum(1 for *_, c in classified if c and c[0] is AgendaType.DIRECTOR_ELECTION)
 
     def add(**kw: Any) -> AgendaItem:
@@ -232,13 +437,17 @@ def build_agendas(
         out.agendas.append(item)
         return item
 
-    for num, sec, cls in classified:
+    for num, prop, cls in classified:
+        sec = prop.head
         kind, pkind = cls or (AgendaType.OTHER, "unclassified")
         if cls is None:
             out.warnings.append(
                 f"Proposal {num} ({sec.doc_id}) 유형 분류 실패 — OTHER: {sec.heading[:80]}"
             )
-        vote, rec = board_recommendation(sec, parsed)
+        vote, rec = board_recommendation(prop, parsed)
+        if vote is None and pkind != "say_on_frequency":
+            if summ := summary_recommendation(parsed, num):  # 본문에 FOR/AGAINST 문장이 없을 때
+                vote, rec = VoteChoice(summ["vote"]), summ
         if pkind == "say_on_frequency" and rec:  # 빈도(1·2·3년) 권고는 FOR/AGAINST로 읽지 않는다
             vote, rec = None, {**rec, "vote": None}
         if vote is None:
@@ -246,7 +455,7 @@ def build_agendas(
             out.warnings.append(f"Proposal {num} ({sec.doc_id}) 이사회 권고 {why} — 기본값 유지")
         facts: dict[str, Any] = {"proposal_kind": pkind, "board_recommendation": rec}
         base: dict[str, Any] = {
-            "title": _title(sec),
+            "title": _prop_title(prop),
             "agenda_type": kind,
             "source_doc_ids": [sec.doc_id],
         }
@@ -254,7 +463,7 @@ def build_agendas(
             base["management_rec"] = vote
 
         if kind is AgendaType.DIRECTOR_ELECTION:
-            noms = _nominees(sec, parsed, directors, n_dir == 1) if directors else []
+            noms = _nominees(prop, parsed, directors, n_dir == 1) if directors else []
             if not noms:
                 out.warnings.append(
                     f"Proposal {num} ({sec.doc_id}) 이사 후보 표를 찾지 못함 — 단일 안건"
@@ -276,7 +485,8 @@ def build_agendas(
                 continue
 
         if kind is AgendaType.AUDITOR_RATIFICATION:
-            fee_tables = [t for t in parsed.tables if t.section_doc_id == sec.doc_id]
+            span_secs = [s.doc_id for s in prop.span]
+            fee_tables = [t for d in span_secs for t in parsed.tables if t.section_doc_id == d]
             fee_tables += [
                 t
                 for s in parsed.sections
@@ -284,7 +494,9 @@ def build_agendas(
                 for t in parsed.tables
                 if t.section_doc_id == s.doc_id
             ]
-            fees = audit_fees(fee_tables, out.warnings)
+            fees = audit_fees(fee_tables, out.warnings) or _fee_table_anywhere(
+                parsed, out.warnings
+            )
             if fees is None:
                 out.warnings.append(
                     f"Proposal {num}: 감사·비감사 보수 표 없음 — 비감사 보수 비율 미기재"
@@ -293,10 +505,12 @@ def build_agendas(
                 src = next(iter(fees["fact_sources"].values()))["doc_id"]
                 base["source_doc_ids"] = [sec.doc_id, src]
                 facts.update(fees)
-            name = auditor_name(sec.text)
-            if name:
-                facts["auditor_name"] = name
-                facts.setdefault("fact_sources", {})["auditor_name"] = _src(sec.doc_id, sec.name)
+            found = next(((n, s) for s in prop.span if (n := auditor_name(s.text))), None)
+            if found:
+                facts["auditor_name"] = found[0]
+                facts.setdefault("fact_sources", {})["auditor_name"] = _src(
+                    found[1].doc_id, found[1].name
+                )
 
         item = add(**base, proposal_number=str(num), extracted_facts=facts)
         if kind is AgendaType.SAY_ON_PAY and comp is not None:
