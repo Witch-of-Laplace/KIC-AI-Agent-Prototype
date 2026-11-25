@@ -109,8 +109,7 @@ class EdgarClient:
         self.network_calls = 0  # 테스트·로그용: 실제 네트워크 요청 횟수
 
     def cache_path(self, url: str) -> Path:
-        key = hashlib.sha256(url.encode()).hexdigest()
-        return self.cache_dir / key[:2] / key
+        return cache_path_for(self.cache_dir, url)
 
     def get(self, url: str, *, use_cache: bool = True) -> bytes:
         """URL 원문 바이트를 반환한다. 캐시에 있으면 네트워크를 쓰지 않는다."""
@@ -146,13 +145,50 @@ class EdgarClient:
 
     @staticmethod
     def _write_cache(path: Path, body: bytes) -> None:
-        try:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = path.with_suffix(".tmp")
-            tmp.write_bytes(body)
-            tmp.replace(path)
-        except OSError as e:
-            raise EdgarError(f"캐시 저장 실패 ({path}): {e}") from e
+        _write_atomic(path, body)
+
+
+def _write_atomic(path: Path, body: bytes) -> None:
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_bytes(body)
+        tmp.replace(path)
+    except OSError as e:
+        raise EdgarError(f"캐시 저장 실패 ({path}): {e}") from e
+
+
+def cache_path_for(cache_dir: Path, url: str) -> Path:
+    key = hashlib.sha256(url.encode()).hexdigest()
+    return cache_dir / key[:2] / key
+
+
+# 오프라인 재생은 요청을 보내지 않으므로 SEC_USER_AGENT 없이도 클라이언트를 만들 수 있게 한다
+OFFLINE_USER_AGENT = "KIC Offline Replay offline@cache.invalid"
+
+
+def cache_only_transport(cache_dir: Path) -> Transport:
+    """캐시에 있는 응답만 돌려주는 전송 (--offline). 없으면 네트워크 대신 EdgarError."""
+
+    def transport(url: str, headers: dict[str, str]) -> HttpResponse:
+        path = cache_path_for(cache_dir, url)
+        if not path.exists():
+            raise EdgarError(f"오프라인 모드: 캐시에 없는 주소입니다 (먼저 온라인 실행): {url}")
+        return HttpResponse(200, path.read_bytes())
+
+    return transport
+
+
+def recording_transport(cache_dir: Path, inner: Transport = urllib_transport) -> Transport:
+    """200 응답을 모두 캐시에 남기는 전송. 캐시하지 않는 submissions도 오프라인 재생용으로 남는다."""
+
+    def transport(url: str, headers: dict[str, str]) -> HttpResponse:
+        resp = inner(url, headers)
+        if resp.status == 200:
+            _write_atomic(cache_path_for(cache_dir, url), resp.body)
+        return resp
+
+    return transport
 
 
 def sha256_hex(data: bytes) -> str:
