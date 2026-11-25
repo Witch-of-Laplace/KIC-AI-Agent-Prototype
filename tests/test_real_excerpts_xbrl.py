@@ -23,11 +23,28 @@ def _html(name: str) -> str:
     return (DIR / name).read_text(encoding="utf-8")
 
 
-def test_well_equal_values_on_low_confidence_table_stay_missing_with_reason() -> None:
-    """WELL: PEO 행 Total = XBRL(821,090,355)이지만 다른 행(행 7) 칸 정렬이 깨진 표는 믿지 않는다."""
+def _well_low() -> str:
+    """WELL 발췌에서 PEO 아닌 행(Chaudhri 2025) Total 칸 하나만 바꿔 합계를 깨뜨린 변형.
+
+    #13 격자 정렬로 원문 발췌는 high가 됐으므로, low 표를 믿지 않는지는 이 변형으로 본다.
+    """
+    return _html("well_sct_pvp.htm").replace("185,810,445", "185,810,945", 1)
+
+
+def test_well_original_excerpt_is_high_and_matched() -> None:
+    """#13: 행 7(Chaudhri) 칸 정렬이 격자 열로 맞아 원문 발췌 그대로 high·matched."""
     parsed = parse_def14a(_html("well_sct_pvp.htm"))
     ex = extract_sct(parsed)
-    assert ex.confidence == "low" and any("행 7" in i for i in ex.issues)
+    assert ex.confidence == "high", ex.issues
+    rec = reconcile_xbrl(parsed, ex)
+    assert rec.status == "matched" and rec.ceo_total_comp_sct_usd == 821_090_355
+
+
+def test_well_equal_values_on_low_confidence_table_stay_missing_with_reason() -> None:
+    """WELL: PEO 행 Total = XBRL(821,090,355)이지만 다른 행 합계가 깨진 표는 믿지 않는다."""
+    parsed = parse_def14a(_well_low())
+    ex = extract_sct(parsed)
+    assert ex.confidence == "low" and any("Chaudhri" in i and "합계" in i for i in ex.issues)
     rec = reconcile_xbrl(parsed, ex)
     assert rec.ceo_total_comp_sct_usd == rec.ceo_total_comp_xbrl_usd == 821_090_355
     assert rec.status == "missing" and "신뢰도 low" in (rec.missing_reason or "")
@@ -49,7 +66,7 @@ def test_well_matches_once_sct_table_is_clean() -> None:
 
 
 def test_well_gate_forces_tier1_with_reason() -> None:
-    parsed = parse_def14a(_html("well_sct_pvp.htm"))
+    parsed = parse_def14a(_well_low())
     ex = extract_sct(parsed)
     sop = AgendaItem(
         agenda_id="PROP-2",

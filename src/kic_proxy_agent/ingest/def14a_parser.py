@@ -96,6 +96,9 @@ class ParsedTable(BaseModel):
     page: int
     rows: list[list[str]]  # 원문 행·열 그대로 (셀 텍스트, 숫자 정규화는 parse_number)
     footnote_refs: list[FootnoteRef] = Field(default_factory=list)
+    # rows[r][c] 칸이 차지하는 격자 열 [시작, 끝) — colspan·rowspan을 펼친 위치 (rows와 같은 모양)
+    grid: list[list[tuple[int, int]]] = Field(default_factory=list)
+    caption: str = ""  # 표 바로 앞 문단(최대 3개) 원문 — 굵지 않은 표 제목 확인용
 
 
 class Section(BaseModel):
@@ -227,14 +230,38 @@ class _Table:
     def __init__(self, page: int) -> None:
         self.page = page
         self.rows: list[list[_Para]] = []
+        self.spans: list[list[tuple[int, int]]] = []  # 칸마다 (colspan, rowspan)
 
     def text_rows(self) -> list[list[str]]:
         rows = [[c.text for c in r] for r in self.rows]
         return [r for r in rows if any(r)]
 
+    def grid(self) -> list[list[tuple[int, int]]]:
+        """text_rows()와 같은 모양으로, 칸마다 격자 열 [시작, 끝). 위 행 rowspan 칸은 건너뛴다."""
+        taken: dict[int, int] = {}  # 격자 열 → 이 행을 포함해 아직 덮는 행 수
+        out = []
+        for row, spans in zip(self.rows, self.spans, strict=True):
+            pos, cells = 0, []
+            for cs, rs in spans:
+                while taken.get(pos, 0) > 0:
+                    pos += 1
+                cells.append((pos, pos + cs))
+                for k in range(pos, pos + cs):
+                    taken[k] = max(taken.get(k, 0), rs)
+                pos += cs
+            taken = {k: v - 1 for k, v in taken.items() if v > 1}
+            if any(c.text for c in row):
+                out.append(cells)
+        return out
+
 
 def _clean(s: str) -> str:
     return re.sub(r"\s+", " ", s.replace("\xa0", " ")).strip()
+
+
+def _span(attrs: dict[str, str], key: str) -> int:
+    m = re.match(r"\s*(\d+)", attrs.get(key, ""))
+    return min(max(int(m.group(1)), 1), 1000) if m else 1
 
 
 def _is_bold(tag: str, attrs: dict[str, str]) -> bool:
@@ -311,11 +338,14 @@ class _Html(HTMLParser):
                 self.table = _Table(self.page)
         elif tag == "tr" and self.depth == 1 and self.table:
             self.table.rows.append([])
+            self.table.spans.append([])
         elif tag in ("td", "th") and self.depth == 1 and self.table:
             if not self.table.rows:
                 self.table.rows.append([])
+                self.table.spans.append([])
             self.cell = _Para(self.page)
             self.table.rows[-1].append(self.cell)
+            self.table.spans[-1].append((_span(attrs, "colspan"), _span(attrs, "rowspan")))
         elif tag in ("ix:nonfraction", "ix:nonnumeric"):
             where = None if self.skipping else (self.cell if self.depth else self.para)
             top = where is not None and self.depth == 0
@@ -555,6 +585,16 @@ def parse_def14a(html: str | bytes, prefix: str = "SEC") -> ParsedDef14A:
     p.close()
     p._flush()
 
+    captions: dict[int, str] = {}  # id(표) → 바로 앞 문단(다른 표 전까지, 최대 3개)
+    for i, item in enumerate(p.items):
+        if isinstance(item, _Table):
+            prev: list[str] = []
+            for b in reversed(p.items[max(0, i - 3) : i]):
+                if isinstance(b, _Table):
+                    break
+                prev.insert(0, b.text)
+            captions[id(item)] = " / ".join(prev)
+
     raw = [_RawSec("", "COVER", "Cover", 1)]
     last_fns: list | None = None  # 직전 표의 각주 목록 (표 바로 뒤 각주는 그 표에 붙는다)
     fn_open = False  # 직전 item이 각주 정의였나 (여러 문단 각주 이어 붙이기)
@@ -656,7 +696,13 @@ def parse_def14a(html: str | bytes, prefix: str = "SEC") -> ParsedDef14A:
             rows = tbl.text_rows()
             where_map[id(tbl)] = (tid, sec.name, None, None)
             t = ParsedTable(
-                doc_id=tid, section_doc_id=sid, section=sec.name, page=tbl.page, rows=rows
+                doc_id=tid,
+                section_doc_id=sid,
+                section=sec.name,
+                page=tbl.page,
+                rows=rows,
+                grid=tbl.grid(),
+                caption=captions.get(id(tbl), ""),
             )
             kept = [r for r in tbl.rows if any(c.text for c in r)]
             for r, row in enumerate(kept):
