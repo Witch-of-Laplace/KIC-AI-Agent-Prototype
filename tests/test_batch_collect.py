@@ -89,6 +89,87 @@ def test_provider_picks_def14a_of_year(tmp_path: Path) -> None:
         provider.fetch_meeting("111", year=2019)
 
 
+def test_provider_picks_def14a_before_meeting_date(tmp_path: Path) -> None:
+    """N-PX 연도(7월~6월) ≠ 접수 연도: 주총일 이전 1년 안의 가장 최근 DEF 14A를 고른다."""
+    provider = EdgarSecProvider(make_client(tmp_path, FakeTransport(_routes("111"))))
+    # 2025-11 주총 → 2025-04-01 접수분 (2026-04-01 접수분은 주총 뒤라 제외)
+    b = provider.fetch_meeting("111", year=2026, meeting_date="2025-11-06")
+    assert b.filing_url.endswith("def14a_25.htm")
+    assert provider.fetch_meeting("111", meeting_date="2026-05-20").filing_url.endswith(
+        "/def14a.htm"
+    )
+    with pytest.raises(LookupError, match="2024-03-01"):
+        provider.fetch_meeting("111", meeting_date="2024-03-01")
+
+
+@pytest.mark.parametrize(
+    ("meeting_date", "doc"),
+    [
+        ("2026-04-01", "/def14a.htm"),  # 주총일 당일 접수 포함
+        ("2026-03-31", "def14a_25.htm"),  # 하루 전이면 작년 접수분
+        ("2025-04-01", "def14a_25.htm"),  # 작년 접수분도 당일 포함
+    ],
+)
+def test_meeting_date_window_upper_bound(tmp_path: Path, meeting_date: str, doc: str) -> None:
+    provider = EdgarSecProvider(make_client(tmp_path, FakeTransport(_routes("111"))))
+    assert provider.fetch_meeting("111", meeting_date=meeting_date).filing_url.endswith(doc)
+
+
+def test_meeting_date_window_lower_bound(tmp_path: Path) -> None:
+    """2025-04-01 접수분: 주총일 365일 전이면 포함, 366일 전이면 제외."""
+    provider = EdgarSecProvider(make_client(tmp_path, FakeTransport(_routes("111"))))
+    # 2026-04-01 접수분이 창에 들어오지 않게 그 전날까지로 본다
+    assert provider.fetch_meeting("111", meeting_date="2026-03-31").filing_url.endswith(
+        "def14a_25.htm"
+    )
+    with pytest.raises(LookupError):
+        provider.fetch_meeting("111", meeting_date="2024-03-31")
+
+
+def test_mismatched_source_meeting_date_is_rejected(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """원문 주총일이 표본 주총일과 45일 넘게 다르면 다른 주총으로 보고 고르지 않는다."""
+    import kic_proxy_agent.tools.sec_ingest as si
+
+    real = si.parse_def14a
+    monkeypatch.setattr(
+        si,
+        "parse_def14a",
+        lambda body: real(body).model_copy(update={"meeting_date": "2026-05-14"}),
+    )
+    provider = EdgarSecProvider(make_client(tmp_path, FakeTransport(_routes("111"))))
+    assert provider.fetch_meeting("111", meeting_date="2026-05-20").meeting_date == "2026-05-14"
+    with pytest.raises(LookupError, match="다른 주총"):
+        provider.fetch_meeting("111", meeting_date="2026-08-01")
+
+
+def test_missing_source_meeting_date_warns_and_is_not_filled(tmp_path: Path) -> None:
+    provider = EdgarSecProvider(make_client(tmp_path, FakeTransport(_routes("111"))))
+    b = provider.fetch_meeting("111", meeting_date="2026-05-20")
+    assert b.meeting_date == ""
+    assert any("2026-05-20" in w for w in provider.agenda_warnings[b.meeting_id])
+
+
+def test_sample_csv_meeting_date_reaches_fetch(tmp_path: Path) -> None:
+    """표본 CSV → run_batch → fetch_meeting까지 meeting_date가 전달된다 (year=2026이어도 작년 위임장)."""
+    f = tmp_path / "s.csv"
+    f.write_text("cik,ticker,year,meeting_date\n111,,2026,2025-11-06\n", encoding="utf-8")
+    provider = EdgarSecProvider(make_client(tmp_path / "e", FakeTransport(_routes("111"))))
+    run_batch(load_sample_list(f), provider, tmp_path / "o", stages={})
+    assert next(iter(provider.bundles.values())).filing_url.endswith("def14a_25.htm")
+
+
+def test_sample_list_reads_meeting_date(tmp_path: Path) -> None:
+    f = tmp_path / "s.csv"
+    f.write_text("cik,ticker,year,meeting_date\n111,,2026,2025-11-06\n", encoding="utf-8")
+    assert load_sample_list(f) == [SampleEntry("111", 2026, "2025-11-06")]
+    for bad in ("11/06/2025", "2025-13-45", "2025-02-30"):
+        f.write_text(f"cik,year,meeting_date\n111,2026,{bad}\n", encoding="utf-8")
+        with pytest.raises(ValueError, match="meeting_date"):
+            load_sample_list(f)
+
+
 # --- 일괄 실행 -----------------------------------------------------------------
 
 

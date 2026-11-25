@@ -16,6 +16,7 @@ import json
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -46,6 +47,8 @@ class StageFailed(Exception):
 class SampleEntry:
     ref: str  # CIK(숫자) 또는 ticker(대문자)
     year: int | None = None  # 주총 연도 = DEF 14A 접수 연도. None이면 최신
+    # 주총일(YYYY-MM-DD). 있으면 year보다 우선해 그 주총의 DEF 14A를 고른다 (N-PX 연도 ≠ 접수 연도)
+    meeting_date: str | None = None
 
     @property
     def key(self) -> str:
@@ -63,8 +66,15 @@ def _entry(row: dict[str, Any], where: str) -> SampleEntry:
     raw_year = str(row.get("year") or row.get("meeting_year") or "").strip()
     if raw_year and not re.fullmatch(r"\d{4}", raw_year):
         raise ValueError(f"{where}: 연도는 4자리 숫자여야 합니다 ({raw_year})")
+    raw_date = str(row.get("meeting_date") or "").strip()
+    if raw_date:
+        try:
+            if date.fromisoformat(raw_date).isoformat() != raw_date:
+                raise ValueError(raw_date)
+        except ValueError as e:
+            raise ValueError(f"{where}: meeting_date는 YYYY-MM-DD여야 합니다 ({raw_date})") from e
     ref = str(int(cik)) if cik else normalize_ticker(ticker)
-    return SampleEntry(ref, int(raw_year) if raw_year else None)
+    return SampleEntry(ref, int(raw_year) if raw_year else None, raw_date or None)
 
 
 def load_sample_list(path: Path) -> list[SampleEntry]:
@@ -147,7 +157,7 @@ def collect_one(
     try:
         cik = entry.ref if entry.ref.isdigit() else resolve_ticker(entry.ref)
         result["cik"] = normalize_cik(cik)
-        bundle = provider.fetch_meeting(cik, year=entry.year)
+        bundle = provider.fetch_meeting(cik, year=entry.year, meeting_date=entry.meeting_date)
     except Exception as e:  # noqa: BLE001 — 회사 하나의 실패가 일괄 실행을 멈추지 않게
         result["error"] = _error(e)
         result["stages"]["fetch"] = {"status": "failed", "error": result["error"]}
