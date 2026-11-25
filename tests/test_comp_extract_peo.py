@@ -31,6 +31,44 @@ def test_ascending_years_new_name_after_one_year_officer_is_new_person() -> None
     ]
 
 
+def test_ascending_years_quoted_nickname_is_new_person() -> None:
+    # 따옴표 별칭 이름("John “Jack” Doe")도 사람 이름 → 1년치 CEO에 합치지 않는다
+    html = _sct(
+        _row("Jane Roe, Chief Executive Officer", 2026, 300)
+        + _row("John “Jack” Doe", 2025, 100)
+        + _row("Chief Financial Officer", 2026, 200)
+    )
+    ex = extract_sct(parse_def14a(html))
+    assert ex.confidence == "high", ex.issues
+    assert [(r.name, r.year) for r in ex.rows][1:] == [
+        ("John “Jack” Doe Chief Financial Officer", 2025),
+        ("John “Jack” Doe Chief Financial Officer", 2026),
+    ]
+
+
+def test_unrecognized_name_merge_is_caught_as_low() -> None:
+    # 이름 꼴로 못 알아본 이름(소문자)이 합쳐지면, 직함 줄만 있는 사람이 생겨 low
+    html = _sct(
+        _row("Jane Roe, Chief Executive Officer", 2026, 300)
+        + _row("john doe", 2025, 100)
+        + _row("Chief Financial Officer", 2026, 200)
+    )
+    ex = extract_sct(parse_def14a(html))
+    assert ex.confidence == "low"
+    assert any("사람 이름으로 시작하지 않음" in i for i in ex.issues)
+
+
+def test_mixed_year_direction_is_low() -> None:
+    html = _sct(
+        _row("Jane Roe, CEO", 2026, 300)
+        + _row("", 2025, 250)
+        + _row("John Doe, CFO", 2025, 100)
+        + _row("", 2026, 200)
+    )
+    ex = extract_sct(parse_def14a(html))
+    assert ex.confidence == "low" and any("연도 방향" in i for i in ex.issues)
+
+
 def test_wrapped_title_line_without_name_stays_with_same_person() -> None:
     # 내림차순 표에서 둘째 행 이름 칸이 줄바꿈된 직함("Technology Officer"·"Architect")
     html = _sct(

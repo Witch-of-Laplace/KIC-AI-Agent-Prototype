@@ -237,6 +237,7 @@ class _Person:
 # 직함 앞에 붙어도 이름으로 보지 않는 수식어
 _TITLE_PREFIX = {"senior", "group", "global", "interim", "acting", "co", "deputy", "lead"}
 _NAME_WORD = re.compile(r"^(?:[A-Z][\w.'’-]*|Jr\.?|Sr\.?|de|van|von|da|del|la)$")
+_QUOTES = "“”\"'‘’()"
 
 
 def _starts_with_name(line: str) -> bool:
@@ -244,7 +245,18 @@ def _starts_with_name(line: str) -> bool:
     m = _TITLE.search(line)
     words = line[: m.start() if m else None].replace(",", " ").split()
     words = [w for w in words if w.lower().strip(".-") not in _TITLE_PREFIX]
+    # 따옴표·괄호로 감싼 별칭("John “Jack” Doe", "(Andy)")도 이름 단어로 본다
+    words = [w.strip(_QUOTES) for w in words]
     return 2 <= len(words) <= 5 and all(_NAME_WORD.match(w) for w in words)
+
+
+def _begins_like_name(line: str) -> bool:
+    """사람의 첫 줄이 이름으로 시작하나 (안전망용, 느슨함): 앞 두 단어가 직함 아닌 이름 꼴.
+
+    "Elon Musk Technoking of Tesla"처럼 직함 단어 없는 직함이 붙어도 이름으로 본다.
+    """
+    words = [w.strip(_QUOTES) for w in line.replace(",", " ").split()[:2]]
+    return len(words) == 2 and all(_NAME_WORD.match(w) and not _TITLE.fullmatch(w) for w in words)
 
 
 def _continues(years: list[int], y: int, line: str) -> bool:
@@ -329,14 +341,20 @@ def _parse_table(table: ParsedTable) -> CompExtraction:
             last.lines.append(line)  # 같은 사람의 직함 줄
             last.fns += line_fns
         last.rows.append(SctRow(name="", year=y, values=vals))
+    # 사람을 잘못 나눴거나 합쳤는지 보는 안전망 (하나라도 걸리면 low):
+    # NEO는 모두 최근 연도 행이 있고, 이름 칸 첫 줄이 사람 이름이며, 연도 방향은 표 전체가 같다
     latest = max((x.year for p in people for x in p.rows), default=0)
+    steps = {p.rows[1].year - p.rows[0].year for p in people if len(p.rows) >= 2}
+    if len(steps) > 1:
+        ex.issues.append(f"{table.doc_id}: 사람마다 연도 방향이 다름 (사람 묶기 의심)")
     for person in people:
         name = " ".join(person.lines)
         if latest not in {x.year for x in person.rows}:
-            # NEO는 모두 최근 연도 행이 있다 → 없으면 사람을 잘못 나눴거나 합쳤다
             ex.issues.append(
                 f"{table.doc_id}: {name or '(이름 없음)'}에 최근 연도 {latest} 행 없음"
             )
+        if not person.lines or not _begins_like_name(person.lines[0]):
+            ex.issues.append(f"{table.doc_id}: 이름 칸이 사람 이름으로 시작하지 않음 ({name!r})")
         fns = list(dict.fromkeys(person.fns))
         for row in person.rows:
             row.name, row.footnote_doc_ids = name, fns
