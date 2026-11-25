@@ -72,3 +72,22 @@ def test_real_director_rows_are_skipped_with_reason() -> None:
     results, skipped = _parse("clorox_2024_title_in_table.htm")
     assert any("이름 행 11개" in s for s in skipped)
     assert AgendaType.DIRECTOR_ELECTION not in [r.agenda_type for r in results]
+
+
+def test_real_director_paragraphs_do_not_become_other_results() -> None:
+    # 'Name / FOR: n / AGAINST: n' 문단이 후보마다 반복돼도 이름만 설명인 OTHER 결과를 만들지 않는다 (Corpay)
+    results, skipped = _parse("corpay_2026_label_colon.htm")
+    assert [r for r in results if r.agenda_type is AgendaType.OTHER] == []
+    assert [r.agenda_type for r in results] == [
+        AgendaType.AUDITOR_RATIFICATION,
+        AgendaType.SAY_ON_PAY,
+        AgendaType.SHAREHOLDER_PROPOSAL,
+    ]
+    assert sum("이사 후보별 결과" in s for s in skipped) == 12
+
+
+def test_real_appointment_of_auditors_is_auditor_ratification() -> None:
+    # 'Appointment of KPMG LLP as the Company's auditors …' (RBI, 캐나다식 감사인 선임)
+    results, _ = _parse("rbi_2025_against_withheld.htm")
+    auditor = [r for r in results if r.agenda_type is AgendaType.AUDITOR_RATIFICATION]
+    assert [(r.votes_for, r.votes_against) for r in auditor] == [(386_532_921, 15_024_384)]

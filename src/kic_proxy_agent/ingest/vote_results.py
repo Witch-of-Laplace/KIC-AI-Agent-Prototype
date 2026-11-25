@@ -71,7 +71,8 @@ _HEAD: list[tuple[re.Pattern[str], AgendaType | None]] = [
     (_SOP, AgendaType.SAY_ON_PAY),
     (
         re.compile(
-            r"ratif\w*.*(auditor|accounting firm|accountants)|(auditor|accounting firm|accountants).*ratified",
+            r"ratif\w*.*(auditor|accounting firm|accountants)|(auditor|accounting firm|accountants).*ratified"
+            r"|appoint\w*.*auditors?\b",
             re.IGNORECASE,
         ),
         AgendaType.AUDITOR_RATIFICATION,
@@ -285,14 +286,17 @@ _TITLE = re.compile(
 _MID_TITLE = re.compile(rf"\bProposal\s+(?:No\.\s*)?#?{_NUMERAL}\s*[:.–—-]", re.IGNORECASE)
 
 
-def _from_title(desc: list[str]) -> list[str]:
-    """설명 줄에서 마지막 안건 제목부터만 남긴다. 앞 안건의 맺음말('Based on the votes…')을 떼어 낸다."""
+def _from_title(desc: list[str]) -> tuple[list[str], bool]:
+    """설명 줄에서 마지막 안건 제목부터만 남긴다. 앞 안건의 맺음말('Based on the votes…')을 떼어 낸다.
+
+    두 번째 값은 제목을 찾았는지.
+    """
     for i in range(len(desc) - 1, -1, -1):
         if _TITLE.match(desc[i]):
-            return desc[i:]
+            return desc[i:], True
         if mid := list(_MID_TITLE.finditer(desc[i])):
-            return [desc[i][mid[-1].start() :], *desc[i + 1 :]]
-    return desc
+            return [desc[i][mid[-1].start() :], *desc[i + 1 :]], True
+    return desc, False
 
 
 class _Reader:
@@ -309,6 +313,7 @@ class _Reader:
         self.labeled: list[tuple[dict[str, int], str, list[str]]] = []  # 첫 칸이 안건 아닌 값 행
         self.vertical: dict[str, int] = {}
         self.vertical_loc = ""
+        self.title_kinds: set[AgendaType | str | None] = set()  # 마지막 안건 제목의 종류
 
     def skip(self, loc: str, reason: str) -> None:
         entry = f"{self.acc} {loc}: {reason}"
@@ -316,12 +321,19 @@ class _Reader:
             self.skipped.append(entry)
 
     def emit(self, counts: dict[str, int], loc: str, desc: list[str] | None = None) -> None:
-        desc = _from_title(self.ctx if desc is None else desc)
+        desc, titled = _from_title(self.ctx if desc is None else desc)
         text = " ".join(desc)
         kinds = {_kind(t) for t in desc}
         kinds.discard(AgendaType.OTHER)
         self.ctx = []
-        if len(kinds) > 1 or _AMBIGUOUS in kinds:
+        if titled:
+            self.title_kinds = kinds
+        elif self.title_kinds == {AgendaType.DIRECTOR_ELECTION}:
+            kinds = {AgendaType.DIRECTOR_ELECTION}  # 'Name / FOR: n' 문단: 다음 제목까지 이사 선임
+        if kinds == {AgendaType.DIRECTOR_ELECTION}:
+            # 후보별 결과는 표의 이름 행처럼 만들지 않는다 (say-on-pay 지지율에 필요 없음)
+            self.skip(loc, f"이사 후보별 결과 (설명: {text[:60]})")
+        elif len(kinds) > 1 or _AMBIGUOUS in kinds:
             self.skip(loc, f"안건 분류 애매 (설명: {text[:80]})")
         elif None in kinds:
             self.skip(loc, "빈도 투표 표")

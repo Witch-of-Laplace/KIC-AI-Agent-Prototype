@@ -94,6 +94,10 @@ def measure(docs: Docs, ciks: list[str]) -> tuple[dict[str, dict[str, object]], 
 
 
 def main(argv: list[str]) -> int:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(
+            encoding="utf-8", errors="replace"
+        )  # cp949 콘솔에서 '•' 등으로 죽지 않게
     ap = argparse.ArgumentParser(description="8-K Item 5.07 파서 오프라인 측정")
     ap.add_argument("cache_dir", type=Path)
     ap.add_argument("ciks", nargs="+")
