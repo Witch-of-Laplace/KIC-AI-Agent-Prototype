@@ -267,3 +267,22 @@ def test_meeting_date_conducted_format() -> None:
         b"<p>The 2027 annual meeting will be held on March 2, 2027.</p></body></html>"
     )
     assert parse_def14a(html).meeting_date == "2026-03-02"
+
+
+def test_non_meeting_events_are_not_meeting_dates() -> None:
+    """'meeting' 문맥 없는 일정(액면분할·실적발표·CEO 교체)은 주총일 후보가 아니다."""
+    html = (
+        b"<html><body><p>The 2026 Annual Meeting will be held on May 20, 2026.</p>"
+        b"<p>The reverse stock split will take place on January 5, 2026.</p>"
+        b"<p>Our earnings call will be hosted by our CFO on February 3, 2026.</p>"
+        b"<p>The CEO transition will take place effective on April 1, 2026.</p></body></html>"
+    )
+    parsed = parse_def14a(html)
+    assert parsed.meeting_date == "2026-05-20"
+    assert parsed.meeting_date_candidates == ["2026-05-20"]
+
+
+def test_capitalized_to_be_held_heading() -> None:
+    """표지 제목 'To Be Held on May 20, 2026'(AMZN·SNOW·TMO 실원문 형식)."""
+    html = b"<html><body><p>Annual Meeting of Shareholders To Be Held on May 20, 2026</p></body></html>"
+    assert parse_def14a(html).meeting_date == "2026-05-20"

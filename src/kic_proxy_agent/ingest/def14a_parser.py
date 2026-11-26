@@ -54,9 +54,12 @@ _WORD_NUM = {w: i for i, w in enumerate(_WORDS.split(), 1)}
 _FN_DEF = re.compile(r"^\s*(\(\d{1,2}\)|\([a-z]\)|\*{1,3}|†|‡|§)\s*(\S.*)?$", re.DOTALL)
 _FN_REF = re.compile(r"\((\d{1,2}|[a-z])\)|\*{1,3}|†|‡|§")
 _MEETING = re.compile(
-    r"(?:will be|to be) held\s+(?:on\s+)?(?:[A-Z][a-z]+day,\s+)?([A-Z][a-z]+ \d{1,2}, \d{4})"
-    # "will be conducted in an audio-only format on Monday, March 2, 2026" (NDSN), "will take place on"
-    r"|(?:will be (?:conducted|hosted)|will take place)\b[^.]{0,80}?\bon\s+"
+    # "will be held on", "To Be Held on"(AMZN·SNOW), "to be Held on"(TMO) — 월 이름은 대문자 유지
+    r"(?:[Ww]ill [Bb]e|[Tt]o [Bb]e) [Hh]eld\s+(?:[Oo]n\s+)?(?:[A-Z][a-z]+day,\s+)?"
+    r"([A-Z][a-z]+ \d{1,2}, \d{4})"
+    # 주총 문맥일 때만: "annual meeting … will be conducted in an audio-only format on Monday,
+    # March 2, 2026"(NDSN). 'meeting' 없이 쓰면 액면분할·실적발표 날짜를 잡는다
+    r"|[Mm]eeting[^.]{0,60}?(?:will be (?:conducted|hosted)|will take place)\b[^.]{0,80}?\bon\s+"
     r"(?:[A-Z][a-z]+day,\s+)?([A-Z][a-z]+ \d{1,2}, \d{4})"
 )
 _MAX_HEADING = 150
@@ -147,6 +150,8 @@ class ParsedDef14A(BaseModel):
     facts: list[XbrlFact] = Field(default_factory=list)
     contexts: dict[str, XbrlContext] = Field(default_factory=dict)
     meeting_date: str | None = None  # 원문 "will be held on May 14, 2026" → ISO
+    # 주총일 후보 전부(오름차순). 접수일 기준 범위 판단은 provider가 한다(다음 해 주총 안내 등)
+    meeting_date_candidates: list[str] = Field(default_factory=list)
 
     def section(self, key: str) -> Section | None:
         return next((s for s in self.sections if s.key == key), None)
@@ -749,6 +754,7 @@ def parse_def14a(html: str | bytes, prefix: str = "SEC") -> ParsedDef14A:
             dates.append(datetime.strptime(m.group(1) or m.group(2), "%B %d, %Y").date())
         except ValueError:
             continue
+    out.meeting_date_candidates = sorted({d.isoformat() for d in dates})
     if dates:
         out.meeting_date = min(dates).isoformat()
     return out
