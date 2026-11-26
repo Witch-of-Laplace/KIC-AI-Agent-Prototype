@@ -18,7 +18,11 @@ from typing import Any
 from eval.npx_matcher import (
     AgendaMatch,
     export_audit_sample_csv,
+    fetch_def14a_eligibility,
     filter_us_npx_records,
+    is_annual_say_on_pay,
+    load_def14a_eligibility_from_cache,
+    load_non_def14a_ciks_from_batch_summary,
     match_npx_to_agendas,
     summarize_us_npx,
 )
@@ -31,6 +35,7 @@ from kic_proxy_agent.schemas import HoldingRecord, MeetingBundle, NpxVoteRecord,
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_KIC_DIR = ROOT / "data" / "cache" / "kic"
+DEFAULT_EDGAR_CACHE_DIR = ROOT / "data" / "cache" / "edgar"
 DEFAULT_TARGETS_DIR = ROOT / "data" / "targets"
 
 
@@ -70,6 +75,49 @@ def _match_against_batch(us_records: list[NpxVoteRecord], batch_dir: Path) -> li
     return matches
 
 
+def _resolve_def14a_filter(
+    us_records: list[NpxVoteRecord],
+    *,
+    target_year: int,
+    edgar_cache_dir: Path | None,
+    batch_summary: Path | None,
+    check_def14a: bool,
+    def14a_since: str | None,
+    edgar_client: Any,
+) -> tuple[set[str] | None, set[str], set[str]]:
+    since = def14a_since or f"{target_year - 2}-01-01"
+    excluded = (
+        load_non_def14a_ciks_from_batch_summary(batch_summary)
+        if batch_summary is not None and batch_summary.is_file()
+        else set()
+    )
+    all_ciks = {normalize_cik(r.cik) for r in us_records if r.cik}
+    cached_elig: set[str] = set()
+    if edgar_cache_dir is not None and edgar_cache_dir.is_dir():
+        cached_elig, c_excl, _ = load_def14a_eligibility_from_cache(
+            all_ciks, edgar_cache_dir, since=since
+        )
+        excluded |= c_excl
+    if not check_def14a:
+        return None, excluded, set()
+
+    sop_ciks = {
+        normalize_cik(r.cik)
+        for r in us_records
+        if r.cik and r.filing_year == target_year and is_annual_say_on_pay(r)
+    }
+    pending = sop_ciks - cached_elig - excluded
+    f_elig, f_excl, f_unk = set(), set(), set()
+    if pending:
+        if edgar_client is None:
+            from kic_proxy_agent.ingest.edgar_client import EdgarClient
+
+            edgar_client = EdgarClient(cache_dir=edgar_cache_dir or DEFAULT_EDGAR_CACHE_DIR)
+        f_elig, f_excl, f_unk = fetch_def14a_eligibility(pending, edgar_client, since=since)
+    excluded |= f_excl
+    return (cached_elig | f_elig) - excluded, excluded, f_unk
+
+
 def build_targets(
     *,
     kic_dir: Path = DEFAULT_KIC_DIR,
@@ -79,6 +127,11 @@ def build_targets(
     seed: int = 2026,
     batch_dir: Path | None = None,
     audit_sample_size: int = 100,
+    edgar_cache_dir: Path | None = None,
+    batch_summary: Path | None = None,
+    check_def14a: bool = False,
+    def14a_since: str | None = None,
+    edgar_client: Any = None,
 ) -> dict[str, Any]:
     """캐시된 KIC 13F·N-PX에서 #7 재집계·검수표와 #8 대상 15곳·평가 표본 CSV를 생성한다."""
     holdings, npx_records, cik_tickers = load_cached_kic_data(kic_dir)
@@ -88,7 +141,17 @@ def build_targets(
             "`uv run python -m kic_proxy_agent.ingest kic --since 2024-01-01`을 실행하세요."
         )
 
-    us_records = filter_us_npx_records(npx_records, holdings=holdings)
+    raw_us = filter_us_npx_records(npx_records, holdings=holdings)
+    eligible_ciks, excluded_ciks, unknown_ciks = _resolve_def14a_filter(
+        raw_us,
+        target_year=target_year,
+        edgar_cache_dir=edgar_cache_dir,
+        batch_summary=batch_summary,
+        check_def14a=check_def14a,
+        def14a_since=def14a_since,
+        edgar_client=edgar_client,
+    )
+    us_records = filter_us_npx_records(raw_us, holdings=holdings, exclude_ciks=excluded_ciks)
     us_summary = summarize_us_npx(us_records)
     out_dir.mkdir(parents=True, exist_ok=True)
 
@@ -96,6 +159,7 @@ def build_targets(
     summary_payload = {
         "total_npx_records": len(npx_records),
         "us_npx_records": len(us_records),
+        "excluded_non_def14a_ciks": len(excluded_ciks),
         "holdings_records": len(holdings),
         "by_year_and_type": [
             {
@@ -116,22 +180,37 @@ def build_targets(
     )
 
     eval_sel = select_eval_sample(
-        us_records,
+        raw_us,
         target_year=target_year,
         seed=seed,
         cik_tickers=cik_tickers,
         holdings=holdings,
+        eligible_ciks=eligible_ciks,
+        exclude_ciks=excluded_ciks,
     )
     eval_csv = out_dir / f"eval_{target_year}.csv"
     eval_manifest = out_dir / f"eval_{target_year}.manifest.json"
-    eval_sha = write_target_csv(eval_sel.rows, eval_csv, manifest_path=eval_manifest, seed=seed)
+    eval_sha = write_target_csv(
+        eval_sel.rows,
+        eval_csv,
+        manifest_path=eval_manifest,
+        seed=seed,
+        extra_manifest={
+            "def14a_checked": check_def14a,
+            "excluded_non_def14a_against": eval_sel.excluded_non_def14a_against,
+            "excluded_non_def14a_for": eval_sel.excluded_non_def14a_for,
+            "unknown_def14a_ciks": len(unknown_ciks),
+        },
+    )
 
     pilot_rows = select_pilot_targets(
-        us_records,
+        raw_us,
         holdings=holdings,
         target_year=target_year,
         count=pilot_count,
         cik_tickers=cik_tickers,
+        eligible_ciks=eligible_ciks,
+        exclude_ciks=excluded_ciks,
     )
     pilot_csv = out_dir / f"pilot_{pilot_count}_{target_year}.csv"
     pilot_manifest = out_dir / f"pilot_{pilot_count}_{target_year}.manifest.json"
@@ -155,6 +234,9 @@ def build_targets(
         "eval_rows": len(eval_sel.rows),
         "eval_against": eval_sel.against_count,
         "eval_for_sampled": eval_sel.for_sampled_count,
+        "excluded_non_def14a_against": eval_sel.excluded_non_def14a_against,
+        "excluded_non_def14a_for": eval_sel.excluded_non_def14a_for,
+        "unknown_def14a_ciks": len(unknown_ciks),
         "eval_sha256": eval_sha,
         "pilot_csv": str(pilot_csv),
         "pilot_rows": len(pilot_rows),
@@ -180,6 +262,10 @@ def main(argv: list[str] | None = None) -> int:
         help="ingest batch 출력 폴더(지정 시 *.meeting.json과 N-PX를 매칭해 검수 CSV 생성)",
     )
     parser.add_argument("--audit-size", type=int, default=100)
+    parser.add_argument("--edgar-cache-dir", type=Path, default=DEFAULT_EDGAR_CACHE_DIR)
+    parser.add_argument("--batch-summary", type=Path, default=None)
+    parser.add_argument("--check-def14a", action="store_true")
+    parser.add_argument("--def14a-since", type=str, default=None)
     args = parser.parse_args(argv)
     try:
         res = build_targets(
@@ -190,12 +276,21 @@ def main(argv: list[str] | None = None) -> int:
             seed=args.seed,
             batch_dir=args.batch_dir,
             audit_sample_size=args.audit_size,
+            edgar_cache_dir=args.edgar_cache_dir,
+            batch_summary=args.batch_summary,
+            check_def14a=args.check_def14a,
+            def14a_since=args.def14a_since,
         )
     except (FileNotFoundError, ValueError, OSError) as exc:
         print(f"[실패] {exc}", file=sys.stderr)
         return 1
 
     print(f"[#7 재집계] 미국 N-PX {res['us_npx_records']}건 → {res['summary_path']}")
+    if res["excluded_non_def14a_against"] or res["excluded_non_def14a_for"]:
+        print(
+            f"[#88 DEF 14A 필터] 비-DEF 14A 제외: 반대 {res['excluded_non_def14a_against']} · "
+            f"찬성 {res['excluded_non_def14a_for']} (미확인 {res['unknown_def14a_ciks']})"
+        )
     print(
         f"[#8 평가표본] {res['eval_rows']}곳(반대 {res['eval_against']} + 찬성 {res['eval_for_sampled']}) "
         f"→ {res['eval_csv']}"
