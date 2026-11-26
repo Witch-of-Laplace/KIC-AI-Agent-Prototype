@@ -29,12 +29,7 @@ from pathlib import Path
 from kic_proxy_agent.ingest.batch import DEFAULT_BATCH_DIR, load_sample_list, run_batch
 from kic_proxy_agent.ingest.edgar_client import DEFAULT_CACHE_DIR, EdgarClient, EdgarError
 from kic_proxy_agent.ingest.kic_filings import KIC_CIK, load_kic_filings
-from kic_proxy_agent.ingest.security_map import (
-    OpenFigiClient,
-    load_name_ciks,
-    load_ticker_ciks,
-    resolve_ciks,
-)
+from kic_proxy_agent.ingest.security_map import OpenFigiClient, load_ticker_ciks, resolve_ciks
 from kic_proxy_agent.ingest.vote_results import load_vote_results
 from kic_proxy_agent.schemas import AgendaType
 from kic_proxy_agent.tools.sec_ingest import EdgarSecProvider
@@ -68,22 +63,21 @@ def _kic(argv: list[str], client: EdgarClient, figi: OpenFigiClient | None = Non
     parser.add_argument("--no-map", action="store_true", help="OpenFIGI CUSIP 매핑 생략")
     args = parser.parse_args(argv)
     loaded = load_kic_filings(client, args.cik, since=args.since)
-    ciks = names = None
+    ciks = None
     if args.no_map:
         figi = None
     else:
         figi, ciks = figi or OpenFigiClient(), load_ticker_ciks(client)
-        names = load_name_ciks(client)
     for r in loaded.thirteen_f:
         unmatched: list[str] = []
         if figi and ciks is not None:
-            r.holdings, unmatched = resolve_ciks(r.holdings, figi, ciks, names)
+            r.holdings, unmatched = resolve_ciks(r.holdings, figi, ciks)
         _dump(args.out / f"13f_{r.report_period}.json", {**vars(r), "unmatched": unmatched})
         print(f"[13F] {r.report_period} {len(r.holdings)}종목 | 매핑 실패 {len(unmatched)}")
     for n in loaded.npx:
         unmatched = []
         if figi and ciks is not None:
-            n.records, unmatched = resolve_ciks(n.records, figi, ciks, names)
+            n.records, unmatched = resolve_ciks(n.records, figi, ciks)
         _dump(args.out / f"npx_{n.filing_year}.json", {**vars(n), "unmatched": unmatched})
         print(f"[N-PX] {n.filing_year} {len(n.records)}건 | 제외 {len(n.skipped)}")
     for line in loaded.failed:

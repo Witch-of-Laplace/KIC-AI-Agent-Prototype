@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import time
 from collections.abc import Callable, Iterable
 from pathlib import Path
@@ -59,8 +58,9 @@ def normalize_ticker(ticker: str) -> str:
     return ticker.strip().upper().replace("/", "-").replace(".", "-")
 
 
-# 미국 거래소 코드 (US=복합, UN=NYSE, UW/UQ=Nasdaq, UA=NYSE American, UR=NYSE Arca 등)
-US_EXCH_CODES = frozenset({"US", "UN", "UW", "UQ", "UA", "UR", "UP", "UV", "UF", "UD"})
+# 미국 거래소 코드 (Bloomberg): US=복합, UN=NYSE, UW=Nasdaq Global Select, UQ=Nasdaq Global Market,
+# UR=Nasdaq Capital Market, UA=NYSE American, UP=NYSE Arca. 장외(UV 등)는 쓰지 않는다
+US_EXCH_CODES = frozenset({"US", "UN", "UW", "UQ", "UR", "UA", "UP"})
 
 
 def _pick_ticker(result: dict[str, Any]) -> str | None:
@@ -143,37 +143,14 @@ def load_ticker_ciks(client: EdgarClient) -> dict[str, str]:
     return {normalize_ticker(r["ticker"]): normalize_cik(str(r["cik_str"])) for r in raw.values()}
 
 
-_NAME_DROP = re.compile(
-    r"\b(?:THE|INC|INCORPORATED|CORP|CORPORATION|CO|COMPANY|LTD|LIMITED|PLC|LLC|LP|NV|SA|AG|HOLDINGS?)\b"
-)
-
-
-def normalize_issuer_name(name: str) -> str:
-    """'AVALONBAY COMMUNITIES, INC.' == 'AvalonBay Communities Inc' (법인 접미사·구두점 무시)."""
-    s = re.sub(r"[^A-Z0-9 ]", " ", name.upper().replace("&", " AND "))
-    return " ".join(_NAME_DROP.sub(" ", s).split())
-
-
-def load_name_ciks(client: EdgarClient) -> dict[str, str]:
-    """company_tickers.json 회사명 → CIK. 같은 이름이 다른 CIK 여럿이면 넣지 않는다(모호)."""
-    raw = json.loads(client.get(COMPANY_TICKERS_URL))
-    seen: dict[str, set[str]] = {}
-    for r in raw.values():
-        key = normalize_issuer_name(r.get("title", ""))
-        if key:
-            seen.setdefault(key, set()).add(normalize_cik(str(r["cik_str"])))
-    return {k: next(iter(v)) for k, v in seen.items() if len(v) == 1}
-
-
 def resolve_ciks(
     records: list[R],
     figi: OpenFigiClient,
     ticker_ciks: dict[str, str],
-    name_ciks: dict[str, str] | None = None,
 ) -> tuple[list[R], list[str]]:
     """cusip이 있는 레코드에 ticker·cik를 채운다. CIK까지 못 찾은 CUSIP 목록을 함께 돌려준다.
 
-    미국 티커가 없으면 `name_ciks`(SEC 회사명)와 발행사 이름이 정확히 같을 때만 CIK를 붙인다.
+    미국 거래소 티커가 없으면 CIK를 붙이지 않는다(회사명 일치는 옛·새 법인을 구분 못 해 쓰지 않음).
     """
     tickers = figi.map_cusips(r.cusip for r in records if getattr(r, "cusip", None))
     out: list[R] = []
@@ -183,8 +160,6 @@ def resolve_ciks(
         key = cusip.upper() if cusip else None  # map_cusips는 대문자 키로 저장한다 (#72)
         ticker = tickers.get(key) if key else None
         cik = ticker_ciks.get(ticker) if ticker else None
-        if cik is None and ticker is None and name_ciks:
-            cik = name_ciks.get(normalize_issuer_name(getattr(r, "issuer_name", "") or ""))
         if key and cik is None and key not in unmatched:
             unmatched.append(key)
         update: dict[str, str | None] = {"cik": cik or getattr(r, "cik", None)}
