@@ -104,8 +104,8 @@ def test_openfigi_retries_429_and_saves_cache_per_batch(
     assert RATE_LIMIT_WAIT in waits  # 429는 기다렸다 재시도
     # 첫 배치 결과는 캐시에 남아 다시 묻지 않는다
     assert json.loads(cache.read_text(encoding="utf-8")) == {
-        "00000AA11": "ALSY",
-        "00000BB22": "BTA-B",
+        "v2:ID_CUSIP:00000AA11": "ALSY",
+        "v2:ID_CUSIP:00000BB22": "BTA-B",
     }
 
 
@@ -130,3 +130,17 @@ def test_cins_cusip_uses_id_cins_and_requeries_old_none_cache(tmp_path: Path) ->
         ("ID_CINS", "G0000AA11"),
         ("ID_CUSIP", "000000AA1"),
     ]
+
+
+def test_non_us_listing_ticker_is_not_used() -> None:
+    """OpenFIGI가 해외 거래소 티커만 주면 쓰지 않는다 (AvalonBay → 비엔나 'AVBC' = SEC의 다른 회사)."""
+    from kic_proxy_agent.ingest.security_map import _pick_ticker
+
+    vienna_only = {
+        "data": [{"ticker": "AVBC", "exchCode": "AV"}, {"ticker": "AVB*", "exchCode": "MM"}]
+    }
+    assert _pick_ticker(vienna_only) is None
+    nyse = {"data": [{"ticker": "AVBC", "exchCode": "AV"}, {"ticker": "LIN", "exchCode": "UN"}]}
+    assert _pick_ticker(nyse) == "LIN"
+    composite = {"data": [{"ticker": "X1", "exchCode": "UN"}, {"ticker": "LIN", "exchCode": "US"}]}
+    assert _pick_ticker(composite) == "LIN"

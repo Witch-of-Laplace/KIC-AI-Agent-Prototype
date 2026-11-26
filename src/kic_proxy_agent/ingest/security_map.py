@@ -58,9 +58,20 @@ def normalize_ticker(ticker: str) -> str:
     return ticker.strip().upper().replace("/", "-").replace(".", "-")
 
 
+# 미국 거래소 코드 (Bloomberg): US=복합, UN=NYSE, UW=Nasdaq Global Select, UQ=Nasdaq Global Market,
+# UR=Nasdaq Capital Market, UA=NYSE American, UP=NYSE Arca. 장외(UV 등)는 쓰지 않는다
+US_EXCH_CODES = frozenset({"US", "UN", "UW", "UQ", "UR", "UA", "UP"})
+
+
 def _pick_ticker(result: dict[str, Any]) -> str | None:
+    """미국 거래소 티커만 쓴다. 해외 거래소 티커는 SEC 티커와 겹쳐 엉뚱한 회사가 될 수 있다.
+
+    예: AvalonBay(053484101)는 OpenFIGI에 비엔나 'AVBC'만 오는데, SEC 'AVBC'는 Avidia Bancorp.
+    """
     data = [d for d in result.get("data", []) if d.get("ticker")]
-    best = next((d for d in data if d.get("exchCode") == "US"), data[0] if data else None)
+    best = next((d for d in data if d.get("exchCode") == "US"), None) or next(
+        (d for d in data if d.get("exchCode") in US_EXCH_CODES), None
+    )
     return normalize_ticker(best["ticker"]) if best else None
 
 
@@ -73,8 +84,8 @@ def id_type(cusip: str) -> str:
 
 
 def _cache_key(cusip: str) -> str:
-    # CINS는 별도 키: 예전에 ID_CUSIP으로 물어 None으로 캐시된 값을 다시 묻게 한다
-    return f"CINS:{cusip}" if id_type(cusip) == "ID_CINS" else cusip
+    # v2: 미국 거래소만 고르도록 바뀐 뒤의 캐시 (예전 해외 티커 캐시는 다시 묻는다)
+    return f"v2:{id_type(cusip)}:{cusip}"
 
 
 class OpenFigiClient:
@@ -133,9 +144,14 @@ def load_ticker_ciks(client: EdgarClient) -> dict[str, str]:
 
 
 def resolve_ciks(
-    records: list[R], figi: OpenFigiClient, ticker_ciks: dict[str, str]
+    records: list[R],
+    figi: OpenFigiClient,
+    ticker_ciks: dict[str, str],
 ) -> tuple[list[R], list[str]]:
-    """cusip이 있는 레코드에 ticker·cik를 채운다. CIK까지 못 찾은 CUSIP 목록을 함께 돌려준다."""
+    """cusip이 있는 레코드에 ticker·cik를 채운다. CIK까지 못 찾은 CUSIP 목록을 함께 돌려준다.
+
+    미국 거래소 티커가 없으면 CIK를 붙이지 않는다(회사명 일치는 옛·새 법인을 구분 못 해 쓰지 않음).
+    """
     tickers = figi.map_cusips(r.cusip for r in records if getattr(r, "cusip", None))
     out: list[R] = []
     unmatched: list[str] = []
