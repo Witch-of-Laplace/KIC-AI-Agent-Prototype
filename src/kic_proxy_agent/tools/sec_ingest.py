@@ -49,6 +49,17 @@ SAMPLE_REGISTRY = {
 
 # 표본(N-PX) 주총일과 DEF 14A 원문 주총일의 허용 차이 (연기·속개 주총 감안)
 MEETING_DATE_TOLERANCE_DAYS = 45
+# 위임장 접수 후 주총까지 실제로는 1~2달. 이보다 한참 늦은 날짜는 다음 해 주총 안내다
+MAX_DAYS_FILING_TO_MEETING = 270
+
+
+def _pick_meeting_date(candidates: list[str], filing: str) -> tuple[str | None, list[str]]:
+    """접수일 ≤ 주총일 ≤ 접수일+270일 범위의 가장 이른 후보와, 범위 밖이라 버린 후보들."""
+    f = date.fromisoformat(filing)
+    ok = [
+        c for c in candidates if 0 <= (date.fromisoformat(c) - f).days <= MAX_DAYS_FILING_TO_MEETING
+    ]
+    return (min(ok) if ok else None), [c for c in candidates if c not in ok]
 
 
 def _year_before(iso_date: str) -> str:
@@ -156,6 +167,10 @@ class EdgarSecProvider:
         self._filings_by_meeting[meeting_id] = company.filings
         self.raw_documents[meeting_id] = body
         parsed = self.parsed_documents[meeting_id] = parse_def14a(body)
+        # 다음 해 주총 안내(주주제안 마감 등)·접수일 이전 날짜는 주총일로 쓰지 않는다
+        parsed.meeting_date, dropped = _pick_meeting_date(
+            parsed.meeting_date_candidates, def14a.filing_date
+        )
         if meeting_date and parsed.meeting_date:
             gap = abs(
                 (date.fromisoformat(parsed.meeting_date) - date.fromisoformat(meeting_date)).days
@@ -170,6 +185,11 @@ class EdgarSecProvider:
         dirs = self.director_extractions[meeting_id] = extract_directors(parsed)
         built = build_agendas(parsed, directors=dirs, comp=comp)
         self.agenda_warnings[meeting_id] = built.warnings
+        if dropped:
+            self.agenda_warnings[meeting_id].append(
+                f"주총일 후보 {dropped}는 접수일 {def14a.filing_date} 이전이거나 "
+                f"{MAX_DAYS_FILING_TO_MEETING}일 넘게 뒤 — 이번 주총일로 쓰지 않음"
+            )
         if meeting_date and not parsed.meeting_date:
             # 원문에서 주총일을 못 찾으면 표본(N-PX) 날짜로 채우지 않고 경고만 남긴다
             self.agenda_warnings[meeting_id].append(
