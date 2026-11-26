@@ -11,7 +11,7 @@ import json
 import random
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from eval.npx_matcher import is_annual_say_on_pay
 from kic_proxy_agent.schemas import HoldingRecord, NpxVoteRecord, VoteChoice, normalize_cik
@@ -45,6 +45,8 @@ class SelectionReport:
     for_pool_count: int
     for_sampled_count: int
     rows: tuple[SampleRow, ...]
+    excluded_non_def14a_against: int = 0
+    excluded_non_def14a_for: int = 0
 
 
 def _latest_weight_by_cik(holdings: list[HoldingRecord] | None) -> dict[str, float]:
@@ -97,6 +99,26 @@ def _to_row(
     )
 
 
+def _filter_eligible_ciks(
+    by_cik: dict[str, NpxVoteRecord],
+    eligible_ciks: set[str] | None,
+    exclude_ciks: set[str] | None,
+) -> tuple[dict[str, NpxVoteRecord], int, int]:
+    elig = {normalize_cik(c) for c in eligible_ciks} if eligible_ciks is not None else None
+    excl = {normalize_cik(c) for c in exclude_ciks} if exclude_ciks else set()
+    kept: dict[str, NpxVoteRecord] = {}
+    ex_ag, ex_for = 0, 0
+    for cik, rec in by_cik.items():
+        if cik in excl:
+            ex_ag += rec.kic_vote is VoteChoice.AGAINST
+            ex_for += rec.kic_vote is VoteChoice.FOR
+            continue
+        if elig is not None and cik not in elig:
+            continue
+        kept[cik] = rec
+    return kept, ex_ag, ex_for
+
+
 def select_eval_sample(
     records: list[NpxVoteRecord],
     *,
@@ -104,11 +126,15 @@ def select_eval_sample(
     seed: int = 2026,
     cik_tickers: dict[str, str] | None = None,
     holdings: list[HoldingRecord] | None = None,
+    eligible_ciks: set[str] | None = None,
+    exclude_ciks: set[str] | None = None,
 ) -> SelectionReport:
     """기획서 p.9 평가 표본 확정: 대상 연도 미국 보수 안건 KIC 반대 전수 + 같은 수 찬성 무작위."""
     tickers = {normalize_cik(k): v for k, v in (cik_tickers or {}).items()}
     weights = _latest_weight_by_cik(holdings)
-    by_cik = _dedup_annual_sop(records, target_year)
+    by_cik, ex_ag, ex_for = _filter_eligible_ciks(
+        _dedup_annual_sop(records, target_year), eligible_ciks, exclude_ciks
+    )
 
     against_ciks = sorted(c for c, r in by_cik.items() if r.kic_vote is VoteChoice.AGAINST)
     for_ciks = sorted(c for c, r in by_cik.items() if r.kic_vote is VoteChoice.FOR)
@@ -128,6 +154,8 @@ def select_eval_sample(
         for_pool_count=len(for_ciks),
         for_sampled_count=len(sampled_for),
         rows=rows,
+        excluded_non_def14a_against=ex_ag,
+        excluded_non_def14a_for=ex_for,
     )
 
 
@@ -138,11 +166,15 @@ def select_pilot_targets(
     target_year: int = 2026,
     count: int = 15,
     cik_tickers: dict[str, str] | None = None,
+    eligible_ciks: set[str] | None = None,
+    exclude_ciks: set[str] | None = None,
 ) -> list[SampleRow]:
     """대상 15곳(파일럿·데모 검증): KIC 반대 기업 우선 + 13F 상위 보유 비중 기업 균형 선별."""
     tickers = {normalize_cik(k): v for k, v in (cik_tickers or {}).items()}
     weights = _latest_weight_by_cik(holdings)
-    by_cik = _dedup_annual_sop(records, target_year)
+    by_cik, _, _ = _filter_eligible_ciks(
+        _dedup_annual_sop(records, target_year), eligible_ciks, exclude_ciks
+    )
 
     against_ciks = sorted(
         (c for c, r in by_cik.items() if r.kic_vote is VoteChoice.AGAINST),
@@ -179,6 +211,7 @@ def write_target_csv(
     *,
     manifest_path: Path | None = None,
     seed: int | None = None,
+    extra_manifest: dict[str, Any] | None = None,
 ) -> str:
     """표본 CSV(`cik,ticker,year,...`)를 UTF-8-SIG로 저장하고 SHA-256 해시를 반환한다."""
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -189,7 +222,7 @@ def write_target_csv(
             w.writerow({col: getattr(r, col) for col in CSV_COLUMNS})
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
     if manifest_path is not None:
-        manifest = {
+        manifest: dict[str, Any] = {
             "csv_file": path.name,
             "csv_sha256": digest,
             "total": len(rows),
@@ -197,6 +230,8 @@ def write_target_csv(
             "for_count": sum(r.kic_vote == VoteChoice.FOR.value for r in rows),
             "seed": seed,
         }
+        if extra_manifest:
+            manifest.update(extra_manifest)
         manifest_path.parent.mkdir(parents=True, exist_ok=True)
         manifest_path.write_text(
             json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
