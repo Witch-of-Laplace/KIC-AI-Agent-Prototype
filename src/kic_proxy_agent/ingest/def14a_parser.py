@@ -43,6 +43,7 @@ CANONICAL_SECTIONS: list[tuple[str, str, re.Pattern[str]]] = [
         re.compile(r"audit(or)?s?['’]?\s+fees|fees (paid|billed) to|principal account\w* fees"),
     ),
 ]
+_CANONICAL_KEYS = {key for key, _, _ in CANONICAL_SECTIONS}
 _PROPOSAL = re.compile(
     r"^(?:proposal|item)\s*(?:no\.?|number|#)?\s*(\d{1,2}|[a-z]+)\b", re.IGNORECASE
 )
@@ -65,6 +66,14 @@ _PROP_HEAD = re.compile(
     re.IGNORECASE | re.DOTALL,
 )
 _PROP_BARE = re.compile(r"^(?:proposal|item)\s*(?:no\.?|number|#)?$", re.IGNORECASE)
+# 굵지 않은 SCT·CD&A 헤딩(글자 크기·색·대문자로만 구분): 문단 전체가 제목 그 자체일 때만.
+# "2025 Summary Compensation Table", "Fiscal 2025 Summary Compensation Table",
+# "COMPENSATION DISCUSSION AND ANALYSIS", "Compensation Discussion and Analysis (“CD&A”)".
+_SOFT_HEAD = re.compile(
+    r"^(?:(?:(?:(?:fiscal|fy)\s*(?:year\s+)?)?\d{4}\s+)?summary compensation table"
+    r"|compensation discussion (?:and|&) analysis(?:\s*\(\s*[\"“”]?cd&a[\"“”]?\s*\))?)$",
+    re.IGNORECASE,
+)
 _SMALL = "a an and as at by for from in into of on or our its the to with regarding re vs"
 _SMALL_WORDS = set(_SMALL.split())
 _BLOCK_TAGS = {"p", "div", "li", "h1", "h2", "h3", "h4", "h5", "h6", "tr"}
@@ -148,6 +157,20 @@ class ParsedDef14A(BaseModel):
     def section(self, key: str) -> Section | None:
         return next((s for s in self.sections if s.key == key), None)
 
+    def section_span(self, key: str) -> list[Section]:
+        """key 섹션과 그 하위 섹션들: 다음 알려진 섹션(SCT·PVP…)·안건 헤딩 전까지 (굵은 소제목으로
+        잘게 나뉜 CD&A 본문을 모은다. 같은 KEY의 반복 헤딩 "CDA-2"는 이어진다)."""
+        start = next((i for i, s in enumerate(self.sections) if s.key == key), None)
+        if start is None:
+            return []
+        out = [self.sections[start]]
+        for s in self.sections[start + 1 :]:
+            base = re.sub(r"-\d+$", "", s.key) if not s.key.startswith("PROP-") else s.key
+            if base != key and (base in _CANONICAL_KEYS or base.startswith("PROP-")):
+                break
+            out.append(s)
+        return out
+
     def tables_in(self, key: str) -> list[ParsedTable]:
         sec = self.section(key)
         return [t for t in self.tables if sec and t.section_doc_id == sec.doc_id]
@@ -216,6 +239,7 @@ class _Para:
     def __init__(self, page: int) -> None:
         self.page = page
         self.runs: list[tuple[str, bool]] = []
+        self.linked = False  # 문서 안 앵커 링크(<a href="#...">) 글자가 있나 — 목차 항목
 
     @property
     def text(self) -> str:
@@ -291,6 +315,7 @@ class _Html(HTMLParser):
         self._ctx: XbrlContext | None = None
         self._ctx_field: str | None = None
         self.ns: dict[str, str] = {}  # xmlns 접두사 → 네임스페이스 URI
+        self.anchors: list[bool] = []  # 열린 <a>마다 문서 안 링크(href="#...")인가
 
     @property
     def skipping(self) -> bool:
@@ -324,6 +349,8 @@ class _Html(HTMLParser):
         if "page-break-before:always" in style or "break-before:page" in style:
             self._page_break()
         after = "page-break-after:always" in style or "break-after:page" in style
+        if tag == "a":
+            self.anchors.append(attrs.get("href", "").strip().startswith("#"))
         if tag == "br":
             if self.depth:
                 self._boundary()
@@ -366,6 +393,8 @@ class _Html(HTMLParser):
         self.stack.append((tag, bold, after))
 
     def handle_endtag(self, tag: str) -> None:
+        if tag == "a" and self.anchors:
+            self.anchors.pop()
         if tag in ("ix:nonfraction", "ix:nonnumeric") and self.facts:
             attrs, buf, where, top, start = self.facts.pop()
             if top and where is not self.para and not where.text:
@@ -415,6 +444,7 @@ class _Html(HTMLParser):
         target = self.cell if self.depth else self.para
         if target is not None:
             target.runs.append((data, bold))
+            target.linked |= any(self.anchors) and bool(data.strip())
 
 
 # --- 2단계: 섹션·표·각주 ------------------------------------------------------
@@ -427,6 +457,7 @@ class _RawSec:
         self.tables: list[tuple[_Table, list]] = []  # (표, 그 표의 각주)
         self.fns: list[tuple[str, str, int, list]] = []  # (마커, 설명, 쪽, 원문 조각들)
         self.src: object = None  # 헤딩 원문 조각
+        self.soft = False  # 굵지 않은 SCT·CD&A 헤딩(_SOFT_HEAD)으로 시작했나
 
 
 def _slug(s: str) -> str:
@@ -603,9 +634,29 @@ def parse_def14a(html: str | bytes, prefix: str = "SEC") -> ParsedDef14A:
         if id(item) in merged:
             continue
         title = _heading_text(item) or marks.get(id(item))
+        soft = False
+        if (
+            not title
+            and isinstance(item, _Para)
+            and not item.linked
+            and _SOFT_HEAD.match(item.text)
+        ):
+            title, soft = item.text, True  # 굵지 않은 SCT·CD&A 헤딩 (목차 링크는 제외)
         prev = raw[-1]
         if (
             title
+            and isinstance(item, _Para)
+            and (soft or (prev.soft and not prev.tables))
+            and classify_heading(title)[0] == prev.key
+        ):
+            # 같은 KEY의 쪽머리 반복("Compensation Discussion and Analysis"), 또는 굵지 않은
+            # "Summary Compensation Table" 바로 뒤 굵은 "2025 Summary Compensation Table"은 새 섹션이 아니다
+            prev.paras.append(item)
+            last_fns, fn_open = None, False
+            continue
+        if (
+            title
+            and not soft
             and isinstance(item, _Para)
             and prev.key.startswith("PROP-")
             and not prev.paras
@@ -620,6 +671,7 @@ def parse_def14a(html: str | bytes, prefix: str = "SEC") -> ParsedDef14A:
             continue
         if title:
             raw.append(_RawSec(title, *classify_heading(title), item.page))
+            raw[-1].soft = soft
             last_fns, fn_open = None, False
             if isinstance(item, _Table) and id(item) in marks:
                 raw[-1].tables.append((item, last_fns := []))  # 안건 헤딩 표는 그 섹션 표로 남긴다
