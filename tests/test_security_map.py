@@ -104,8 +104,8 @@ def test_openfigi_retries_429_and_saves_cache_per_batch(
     assert RATE_LIMIT_WAIT in waits  # 429는 기다렸다 재시도
     # 첫 배치 결과는 캐시에 남아 다시 묻지 않는다
     assert json.loads(cache.read_text(encoding="utf-8")) == {
-        "00000AA11": "ALSY",
-        "00000BB22": "BTA-B",
+        "v2:ID_CUSIP:00000AA11": "ALSY",
+        "v2:ID_CUSIP:00000BB22": "BTA-B",
     }
 
 
@@ -130,3 +130,53 @@ def test_cins_cusip_uses_id_cins_and_requeries_old_none_cache(tmp_path: Path) ->
         ("ID_CINS", "G0000AA11"),
         ("ID_CUSIP", "000000AA1"),
     ]
+
+
+def test_non_us_listing_ticker_is_not_used() -> None:
+    """OpenFIGI가 해외 거래소 티커만 주면 쓰지 않는다 (AvalonBay → 비엔나 'AVBC' = SEC의 다른 회사)."""
+    from kic_proxy_agent.ingest.security_map import _pick_ticker
+
+    vienna_only = {
+        "data": [{"ticker": "AVBC", "exchCode": "AV"}, {"ticker": "AVB*", "exchCode": "MM"}]
+    }
+    assert _pick_ticker(vienna_only) is None
+    nyse = {"data": [{"ticker": "AVBC", "exchCode": "AV"}, {"ticker": "LIN", "exchCode": "UN"}]}
+    assert _pick_ticker(nyse) == "LIN"
+    composite = {"data": [{"ticker": "X1", "exchCode": "UN"}, {"ticker": "LIN", "exchCode": "US"}]}
+    assert _pick_ticker(composite) == "LIN"
+
+
+def test_name_fallback_only_on_exact_unique_match() -> None:
+    from kic_proxy_agent.ingest.security_map import normalize_issuer_name
+
+    class _NoTicker:
+        def map_cusips(self, cusips):
+            return {c.upper(): None for c in cusips}
+
+    names = {normalize_issuer_name("AvalonBay Communities Inc"): "0000915912"}
+    recs = [_holding("053484101").model_copy(update={"issuer_name": "AVALONBAY COMMUNITIES, INC."})]
+    out, unmatched = resolve_ciks(recs, _NoTicker(), {}, names)
+    assert out[0].cik == "0000915912" and unmatched == []
+    other = [_holding("000000ZZ9").model_copy(update={"issuer_name": "AVALON HOLDINGS CORP"})]
+    out, unmatched = resolve_ciks(other, _NoTicker(), {}, names)
+    assert out[0].cik is None and unmatched == ["000000ZZ9"]
+
+
+def test_ambiguous_company_names_are_dropped(tmp_path: Path) -> None:
+    import json as _json
+
+    from kic_proxy_agent.ingest.security_map import load_name_ciks
+
+    class _Client:
+        def get(self, url: str) -> bytes:
+            return _json.dumps(
+                {
+                    "0": {"cik_str": 1, "ticker": "AAA", "title": "Same Name Inc"},
+                    "1": {"cik_str": 2, "ticker": "BBB", "title": "SAME NAME CORP"},
+                    "2": {"cik_str": 3, "ticker": "CCC", "title": "Unique Co"},
+                    "3": {"cik_str": 3, "ticker": "CCC-P", "title": "Unique Co"},
+                }
+            ).encode()
+
+    names = load_name_ciks(_Client())  # type: ignore[arg-type]
+    assert "SAME NAME" not in names and names["UNIQUE"] == "0000000003"

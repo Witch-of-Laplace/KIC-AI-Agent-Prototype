@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 from collections.abc import Callable, Iterable
 from pathlib import Path
@@ -58,9 +59,19 @@ def normalize_ticker(ticker: str) -> str:
     return ticker.strip().upper().replace("/", "-").replace(".", "-")
 
 
+# 미국 거래소 코드 (US=복합, UN=NYSE, UW/UQ=Nasdaq, UA=NYSE American, UR=NYSE Arca 등)
+US_EXCH_CODES = frozenset({"US", "UN", "UW", "UQ", "UA", "UR", "UP", "UV", "UF", "UD"})
+
+
 def _pick_ticker(result: dict[str, Any]) -> str | None:
+    """미국 거래소 티커만 쓴다. 해외 거래소 티커는 SEC 티커와 겹쳐 엉뚱한 회사가 될 수 있다.
+
+    예: AvalonBay(053484101)는 OpenFIGI에 비엔나 'AVBC'만 오는데, SEC 'AVBC'는 Avidia Bancorp.
+    """
     data = [d for d in result.get("data", []) if d.get("ticker")]
-    best = next((d for d in data if d.get("exchCode") == "US"), data[0] if data else None)
+    best = next((d for d in data if d.get("exchCode") == "US"), None) or next(
+        (d for d in data if d.get("exchCode") in US_EXCH_CODES), None
+    )
     return normalize_ticker(best["ticker"]) if best else None
 
 
@@ -73,8 +84,8 @@ def id_type(cusip: str) -> str:
 
 
 def _cache_key(cusip: str) -> str:
-    # CINS는 별도 키: 예전에 ID_CUSIP으로 물어 None으로 캐시된 값을 다시 묻게 한다
-    return f"CINS:{cusip}" if id_type(cusip) == "ID_CINS" else cusip
+    # v2: 미국 거래소만 고르도록 바뀐 뒤의 캐시 (예전 해외 티커 캐시는 다시 묻는다)
+    return f"v2:{id_type(cusip)}:{cusip}"
 
 
 class OpenFigiClient:
@@ -132,10 +143,38 @@ def load_ticker_ciks(client: EdgarClient) -> dict[str, str]:
     return {normalize_ticker(r["ticker"]): normalize_cik(str(r["cik_str"])) for r in raw.values()}
 
 
+_NAME_DROP = re.compile(
+    r"\b(?:THE|INC|INCORPORATED|CORP|CORPORATION|CO|COMPANY|LTD|LIMITED|PLC|LLC|LP|NV|SA|AG|HOLDINGS?)\b"
+)
+
+
+def normalize_issuer_name(name: str) -> str:
+    """'AVALONBAY COMMUNITIES, INC.' == 'AvalonBay Communities Inc' (법인 접미사·구두점 무시)."""
+    s = re.sub(r"[^A-Z0-9 ]", " ", name.upper().replace("&", " AND "))
+    return " ".join(_NAME_DROP.sub(" ", s).split())
+
+
+def load_name_ciks(client: EdgarClient) -> dict[str, str]:
+    """company_tickers.json 회사명 → CIK. 같은 이름이 다른 CIK 여럿이면 넣지 않는다(모호)."""
+    raw = json.loads(client.get(COMPANY_TICKERS_URL))
+    seen: dict[str, set[str]] = {}
+    for r in raw.values():
+        key = normalize_issuer_name(r.get("title", ""))
+        if key:
+            seen.setdefault(key, set()).add(normalize_cik(str(r["cik_str"])))
+    return {k: next(iter(v)) for k, v in seen.items() if len(v) == 1}
+
+
 def resolve_ciks(
-    records: list[R], figi: OpenFigiClient, ticker_ciks: dict[str, str]
+    records: list[R],
+    figi: OpenFigiClient,
+    ticker_ciks: dict[str, str],
+    name_ciks: dict[str, str] | None = None,
 ) -> tuple[list[R], list[str]]:
-    """cusip이 있는 레코드에 ticker·cik를 채운다. CIK까지 못 찾은 CUSIP 목록을 함께 돌려준다."""
+    """cusip이 있는 레코드에 ticker·cik를 채운다. CIK까지 못 찾은 CUSIP 목록을 함께 돌려준다.
+
+    미국 티커가 없으면 `name_ciks`(SEC 회사명)와 발행사 이름이 정확히 같을 때만 CIK를 붙인다.
+    """
     tickers = figi.map_cusips(r.cusip for r in records if getattr(r, "cusip", None))
     out: list[R] = []
     unmatched: list[str] = []
@@ -144,6 +183,8 @@ def resolve_ciks(
         key = cusip.upper() if cusip else None  # map_cusips는 대문자 키로 저장한다 (#72)
         ticker = tickers.get(key) if key else None
         cik = ticker_ciks.get(ticker) if ticker else None
+        if cik is None and ticker is None and name_ciks:
+            cik = name_ciks.get(normalize_issuer_name(getattr(r, "issuer_name", "") or ""))
         if key and cik is None and key not in unmatched:
             unmatched.append(key)
         update: dict[str, str | None] = {"cik": cik or getattr(r, "cik", None)}
