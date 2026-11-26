@@ -98,6 +98,15 @@ def _year_members(parsed: ParsedDef14A, name: str, year: int | None) -> list[str
     return list(dict.fromkeys(m for m in members if m))
 
 
+def _peo_members(parsed: ParsedDef14A) -> set[str]:
+    """어느 해든 ecd:PeoTotalCompAmt 또는 ecd:PeoName에 쓰인 ecd:IndividualAxis 멤버."""
+    return {
+        m
+        for f in parsed.facts
+        if f.name in (PEO_TOTAL, "ecd:PeoName") and (m := _individual(parsed, f))
+    }
+
+
 def _member_fact(parsed: ParsedDef14A, name: str, year: int, member: str) -> XbrlFact | None:
     """그해 그 멤버의 값 있는 사실 하나 (중복 태그 값이 서로 다르면 고르지 않는다)."""
     picked = [
@@ -166,6 +175,8 @@ def _peo_checks(
     있으면 그 멤버 전부가 그해 PEO다(공시 회사가 PEO별로 태그한 값). 멤버마다 SCT 행을 하나씩
     찾아 대조하고, 한 멤버라도 행을 못 찾으면 missing이다. 멤버 사실이 없는 PeoName 행(AMZN
     2025 Bezos — PVP 표 'N/A')은 그해 PEO 보수가 공시되지 않은 사람이라 대조하지 않는다.
+    단 그 사람이 어느 해에도 PEO 멤버(PeoTotalCompAmt·PeoName)로 태그되지 않았거나, 그해
+    PeoTotalCompAmt에 멤버 아닌 사실이 섞여 있으면 누구 값인지 확인할 수 없으므로 missing이다.
     멤버 구분이 없는 해는 PEO 행이 하나일 때만 대조한다.
     """
     rows = peo_rows(ex, parsed)
@@ -181,6 +192,24 @@ def _peo_checks(
         total = _fact_for_year(parsed, PEO_TOTAL, year, row.name)
         cap = _fact_for_year(parsed, PEO_CAP, year, row.name)
         return [_check_peo(parsed, ex, row, total, cap, latest)], None
+    if any(
+        _individual(parsed, f) is None
+        for f in parsed.facts
+        if f.name == PEO_TOTAL and _ctx_year(parsed, f) == str(year)
+    ):
+        # 멤버 사실과 멤버 아닌 사실이 섞인 해: 어느 PEO 값인지 모르는 사실을 버리지 않는다
+        return (
+            [],
+            f"{year} 회계연도 ecd:PeoTotalCompAmt에 IndividualAxis 멤버 아닌 사실이 섞여 있음",
+        )
+    known = _peo_members(parsed)
+    for r in rows:
+        if any(_member_is(parsed, m, r.name) for m in members):
+            continue
+        if not any(_member_is(parsed, m, r.name) for m in known):
+            # 그해 멤버 사실이 없는 사람은 회사가 PEO별로 태그한 사람(다른 해 멤버 사실·PeoName)
+            # 일 때만 '그해 값 미공시(N/A)'로 보고 대조에서 뺀다
+            return [], f"{year} 회계연도 PEO {r.name}의 XBRL 멤버 사실을 찾지 못함"
     checks = []
     for m in members:
         row = _member_row(ex, parsed, year, m)

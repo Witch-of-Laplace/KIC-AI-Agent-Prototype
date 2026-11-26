@@ -162,3 +162,52 @@ def test_two_peo_rows_without_individual_axis_stay_missing() -> None:
     assert rec.status == "missing"
     assert "IndividualAxis 구분 없음" in (rec.missing_reason or "")
     assert rec.peo_reconciliations == []
+
+
+SNOW_RAMASWAMY_XBRL = 'contextRef="c-3" decimals="0" name="ecd:PeoTotalCompAmt"'
+
+
+def test_snow_undimensioned_peo_fact_mixed_with_members_is_missing() -> None:
+    """리뷰 재현: Ramaswamy context c-3의 segment를 지워 차원 없는 2025 사실(값 1,234)로 만들면
+    Slootman 멤버만 대조해 통과시키지 않는다 (origin/main도 이 입력은 missing)."""
+    html = _html("snow_sct_pvp.htm")
+    s = html.index('<xbrli:context id="c-3">')
+    seg = html.index("<xbrli:segment>", s)
+    html = html[:seg] + html[html.index("</xbrli:segment>", seg) + len("</xbrli:segment>") :]
+    html = _replace_xbrl_value(html, SNOW_RAMASWAMY_XBRL, "101,325,374", "1,234")
+    rec = _rec(html)
+    assert rec.status == "missing"
+    assert rec.peo_reconciliations == []
+    assert rec.ceo_total_comp_sct_usd is None and rec.ceo_total_comp_xbrl_usd is None
+    tier1, _ = _gate_tier1(html)
+    assert tier1
+
+
+def test_snow_undimensioned_peo_total_alone_is_missing() -> None:
+    """PeoName 멤버는 그대로 두고 Ramaswamy PeoTotalCompAmt만 차원 없는 FY2025(c-1) 사실로 옮겨도
+    멤버 아닌 사실이 섞인 해라 missing."""
+    html = _html("snow_sct_pvp.htm").replace(
+        SNOW_RAMASWAMY_XBRL, 'contextRef="c-1" decimals="0" name="ecd:PeoTotalCompAmt"'
+    )
+    rec = _rec(html)
+    assert rec.status == "missing"
+    assert "멤버 아닌 사실" in (rec.missing_reason or "")
+    assert rec.peo_reconciliations == []
+
+
+def test_snow_peo_row_without_any_member_is_missing() -> None:
+    """Ramaswamy의 PEO 멤버 사실을 지우고 PeoName도 차원 없는 context로 옮기면 그 사람 값이
+    N/A인지 XBRL로 확인할 수 없다 → Slootman만으로 통과시키지 않는다."""
+    html = _html("snow_sct_pvp.htm")
+    for name in ("ecd:PeoTotalCompAmt", "ecd:PeoActuallyPaidCompAmt"):
+        i = html.index(f'contextRef="c-3" decimals="0" name="{name}"')
+        start = html.rindex("<ix:nonFraction", 0, i)
+        end = html.index("</ix:nonFraction>", i) + len("</ix:nonFraction>")
+        html = html[:start] + html[end:]
+    html = html.replace(
+        'contextRef="c-3" name="ecd:PeoName"', 'contextRef="c-1" name="ecd:PeoName"'
+    )
+    rec = _rec(html)
+    assert rec.status == "missing"
+    assert "Ramaswamy" in (rec.missing_reason or "")
+    assert rec.peo_reconciliations == []
