@@ -136,7 +136,7 @@ def test_mismatched_source_meeting_date_is_rejected(
     monkeypatch.setattr(
         si,
         "parse_def14a",
-        lambda body: real(body).model_copy(update={"meeting_date": "2026-05-14"}),
+        lambda body: real(body).model_copy(update={"meeting_date_candidates": ["2026-05-14"]}),
     )
     provider = EdgarSecProvider(make_client(tmp_path, FakeTransport(_routes("111"))))
     assert provider.fetch_meeting("111", meeting_date="2026-05-20").meeting_date == "2026-05-14"
@@ -289,3 +289,43 @@ def test_cli_batch(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert "[실패] 999_2026" in out.err
     assert "합계 2곳" in out.out
     assert (tmp_path / "o" / "summary.json").exists()
+
+
+def test_meeting_date_long_after_filing_is_dropped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """원문에서 다음 해 주총 날짜만 잡히면(접수 후 270일 초과) 주총일을 모름으로 두고 경고."""
+    import kic_proxy_agent.tools.sec_ingest as si
+
+    real = si.parse_def14a
+    monkeypatch.setattr(
+        si,
+        "parse_def14a",
+        lambda body: real(body).model_copy(update={"meeting_date_candidates": ["2027-05-19"]}),
+    )
+    provider = EdgarSecProvider(make_client(tmp_path, FakeTransport(_routes("111"))))
+    b = provider.fetch_meeting("111", meeting_date="2026-05-20")  # 2026-04-01 접수분
+    assert b.meeting_date == ""
+    assert any("이번 주총일로 쓰지 않음" in w for w in provider.agenda_warnings[b.meeting_id])
+
+
+def test_meeting_date_before_filing_is_dropped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """접수일(2026-04-01) 이전 날짜는 주총일이 될 수 없다 — 범위 안 후보만 쓴다."""
+    import kic_proxy_agent.tools.sec_ingest as si
+
+    real = si.parse_def14a
+    monkeypatch.setattr(
+        si,
+        "parse_def14a",
+        lambda body: real(body).model_copy(
+            update={"meeting_date_candidates": ["2026-01-05", "2026-05-14", "2027-05-13"]}
+        ),
+    )
+    provider = EdgarSecProvider(make_client(tmp_path, FakeTransport(_routes("111"))))
+    b = provider.fetch_meeting("111", meeting_date="2026-05-20")
+    assert b.meeting_date == "2026-05-14"
+    assert any(
+        "2026-01-05" in w and "2027-05-13" in w for w in provider.agenda_warnings[b.meeting_id]
+    )

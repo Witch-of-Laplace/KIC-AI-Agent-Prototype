@@ -54,7 +54,13 @@ _WORD_NUM = {w: i for i, w in enumerate(_WORDS.split(), 1)}
 _FN_DEF = re.compile(r"^\s*(\(\d{1,2}\)|\([a-z]\)|\*{1,3}|†|‡|§)\s*(\S.*)?$", re.DOTALL)
 _FN_REF = re.compile(r"\((\d{1,2}|[a-z])\)|\*{1,3}|†|‡|§")
 _MEETING = re.compile(
-    r"(?:will be|to be) held\s+(?:on\s+)?(?:[A-Z][a-z]+day,\s+)?([A-Z][a-z]+ \d{1,2}, \d{4})"
+    # "will be held on", "To Be Held on"(AMZN·SNOW), "to be Held on"(TMO) — 월 이름은 대문자 유지
+    r"(?:[Ww]ill [Bb]e|[Tt]o [Bb]e) [Hh]eld\s+(?:[Oo]n\s+)?(?:[A-Z][a-z]+day,\s+)?"
+    r"([A-Z][a-z]+ \d{1,2}, \d{4})"
+    # 주총 문맥일 때만: "annual meeting … will be conducted in an audio-only format on Monday,
+    # March 2, 2026"(NDSN). 'meeting' 없이 쓰면 액면분할·실적발표 날짜를 잡는다
+    r"|[Mm]eeting[^.]{0,60}?(?:will be (?:conducted|hosted)|will take place)\b[^.]{0,80}?\bon\s+"
+    r"(?:[A-Z][a-z]+day,\s+)?([A-Z][a-z]+ \d{1,2}, \d{4})"
 )
 _MAX_HEADING = 150
 # 굵지 않은 안건 헤딩(글자 크기·색으로만 구분, 표 첫 행 등): "ITEM 1— ELECTION OF DIRECTORS",
@@ -144,6 +150,8 @@ class ParsedDef14A(BaseModel):
     facts: list[XbrlFact] = Field(default_factory=list)
     contexts: dict[str, XbrlContext] = Field(default_factory=dict)
     meeting_date: str | None = None  # 원문 "will be held on May 14, 2026" → ISO
+    # 주총일 후보 전부(오름차순). 접수일 기준 범위 판단은 provider가 한다(다음 해 주총 안내 등)
+    meeting_date_candidates: list[str] = Field(default_factory=list)
 
     def section(self, key: str) -> Section | None:
         return next((s for s in self.sections if s.key == key), None)
@@ -738,10 +746,15 @@ def parse_def14a(html: str | bytes, prefix: str = "SEC") -> ParsedDef14A:
         out.facts.append(fact)
 
     full = "\n".join(s.text for s in out.sections)
-    m = _MEETING.search(full)
-    if m:
+    # "will be held on …"이 여러 번 나오면 가장 이른 날짜: 다음 해 주총("2027 Annual Meeting
+    # … will be held on May 19, 2027", 주주제안 마감 안내)은 항상 이번 주총보다 늦다 (HAL·NDSN)
+    dates = []
+    for m in _MEETING.finditer(full):
         try:
-            out.meeting_date = datetime.strptime(m.group(1), "%B %d, %Y").date().isoformat()
+            dates.append(datetime.strptime(m.group(1) or m.group(2), "%B %d, %Y").date())
         except ValueError:
-            pass
+            continue
+    out.meeting_date_candidates = sorted({d.isoformat() for d in dates})
+    if dates:
+        out.meeting_date = min(dates).isoformat()
     return out
