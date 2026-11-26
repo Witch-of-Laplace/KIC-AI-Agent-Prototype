@@ -55,6 +55,9 @@ _FN_DEF = re.compile(r"^\s*(\(\d{1,2}\)|\([a-z]\)|\*{1,3}|†|‡|§)\s*(\S.*)?$
 _FN_REF = re.compile(r"\((\d{1,2}|[a-z])\)|\*{1,3}|†|‡|§")
 _MEETING = re.compile(
     r"(?:will be|to be) held\s+(?:on\s+)?(?:[A-Z][a-z]+day,\s+)?([A-Z][a-z]+ \d{1,2}, \d{4})"
+    # "will be conducted in an audio-only format on Monday, March 2, 2026" (NDSN), "will take place on"
+    r"|(?:will be (?:conducted|hosted)|will take place)\b[^.]{0,80}?\bon\s+"
+    r"(?:[A-Z][a-z]+day,\s+)?([A-Z][a-z]+ \d{1,2}, \d{4})"
 )
 _MAX_HEADING = 150
 # 굵지 않은 안건 헤딩(글자 크기·색으로만 구분, 표 첫 행 등): "ITEM 1— ELECTION OF DIRECTORS",
@@ -738,10 +741,14 @@ def parse_def14a(html: str | bytes, prefix: str = "SEC") -> ParsedDef14A:
         out.facts.append(fact)
 
     full = "\n".join(s.text for s in out.sections)
-    m = _MEETING.search(full)
-    if m:
+    # "will be held on …"이 여러 번 나오면 가장 이른 날짜: 다음 해 주총("2027 Annual Meeting
+    # … will be held on May 19, 2027", 주주제안 마감 안내)은 항상 이번 주총보다 늦다 (HAL·NDSN)
+    dates = []
+    for m in _MEETING.finditer(full):
         try:
-            out.meeting_date = datetime.strptime(m.group(1), "%B %d, %Y").date().isoformat()
+            dates.append(datetime.strptime(m.group(1) or m.group(2), "%B %d, %Y").date())
         except ValueError:
-            pass
+            continue
+    if dates:
+        out.meeting_date = min(dates).isoformat()
     return out

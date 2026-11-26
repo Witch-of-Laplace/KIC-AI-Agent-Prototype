@@ -247,3 +247,23 @@ def test_ix_text_block_wrapping_blocks_keeps_location(edge) -> None:
     assert "112.40" in block.text
     policy = facts["ecd:PvpTablePolicy"]
     assert (policy.doc_id, policy.section) == ("SEC-PVP-TABLE-2", "Pay Versus Performance")
+
+
+def test_meeting_date_ignores_next_years_meeting() -> None:
+    """다음 해 주총 안내(주주제안 마감 등)의 날짜가 먼저 나와도 이번 주총일을 고른다 (HAL·NDSN 실원문)."""
+    html = (
+        b"<html><body><p><b>NOTICE OF ANNUAL MEETING</b></p>"
+        b"<p>Our 2027 Annual Meeting of Shareholders is expected to be held on May 19, 2027.</p>"
+        b"<p>The 2026 Annual Meeting of Shareholders will be held on Wednesday, May 20, 2026.</p>"
+        b"</body></html>"
+    )
+    assert parse_def14a(html).meeting_date == "2026-05-20"
+
+
+def test_meeting_date_conducted_format() -> None:
+    html = (
+        b"<html><body><p>The annual meeting will be conducted in an audio-only format on "
+        b"Monday, March 2, 2026, at 8:30 a.m.</p>"
+        b"<p>The 2027 annual meeting will be held on March 2, 2027.</p></body></html>"
+    )
+    assert parse_def14a(html).meeting_date == "2026-03-02"
