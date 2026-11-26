@@ -1,7 +1,9 @@
 """Block 5 보조 — 보수 레드 플래그 6종 원문 탐지기 (기획서 p.6, 결정론적, LLM·네트워크 없음).
 
 위임장 설명서 섹션 원문(str)에서 문장 단위로 패턴을 찾고, 매치와 같은 절의 앞뒤 40자 안에
-부정 표현(no/not/prohibit/eliminated 등)이 있으면 제외한다. 결과는 원문 위치(문자 오프셋)와
+부정 표현(no/not/prohibit/eliminated 등)이 있으면 제외한다. 실원문 15건 점검(#11)에 따라 폐지 문맥
+("the removal of single trigger"), 재량·일회성 보상의 정책 일반론("we may provide sign-on bonuses"),
+비교군 백분위 분포 설명("the 25th, 50th, and 75th percentiles")도 제외한다. 결과는 원문 위치(문자 오프셋)와
 규칙집의 source_id를 함께 돌려준다. 구조화된 사실(facts)의 참 값도 탐지로 인정한다.
 """
 
@@ -70,11 +72,43 @@ _NEGATION = re.compile(
     r"does not|do not|did not|will not|may not)\b",
     _I,
 )
+# 폐지 문맥(#11 실원문 점검): 매치 앞의 "removal of"·"discontinued" 또는 뒤의 "was removed" 류.
+# 비교군 변경(RF-COMP-05)은 'removed'가 곧 탐지 대상이라 적용하지 않는다.
+_ABOLISH_BEFORE = re.compile(
+    r"\b(?:remov(?:al|ed|ing|e)|discontinu\w*|abolish\w*|phas\w* out)\b", _I
+)
+_ABOLISH_AFTER = re.compile(
+    r"^\W*(?:[\w-]+\W+){0,4}?(?:was|were|has been|have been|is|are|been) "
+    r"(?:removed|discontinued|abolished|eliminated|phased out)\b",
+    _I,
+)
+# 재량·일회성 보상(RF-COMP-03)의 정책 일반론: 실제 지급이 아니라 "may provide"·"should be"·
+# "are reserved for"·원칙 목록·가정("are likely to")을 말하는 문장. 실제 지급 문장은 이 표현이 없다.
+_POLICY = re.compile(
+    r"\b(?:may(?!\s+\d)|might|could|should|must|typically|likely|principles?|reserved for|"
+    r"(?:very )?limited circumstances|an effective means|limit(?:s|ing)? (?:the )?(?:grant|use))\b"
+    r"|^\W*(?:special|one[- ]time|retention|sign[- ]on|discretionary) (?:\w+ ){0,2}"
+    r"(?:awards|bonuses|grants) (?:are|is) only\b",
+    _I,
+)
+# 실제 지급 표지(금액·연도·과거형 지급 동사)가 있으면 정책 표현이 섞여도 일반론으로 보지 않는다
+# (보수적: "must remain employed ... granted in 2025" 같은 실제 지급 문장을 놓치지 않기 위해).
+_PAID = re.compile(
+    r"\$\s?\d|\b(?:19|20)\d\d\b"
+    r"|(?<!\bbe )(?<!\bbeen )\b(?:granted|received|paid|approved|awarded|earned)\b",
+    _I,
+)
+# 백분위 매치(RF-COMP-05)가 25th까지 함께 나열하면 분포를 설명할 뿐 상위 백분위 목표가 아니다.
+_PERCENTILE = re.compile(r"\b(?:75|90)th percentile", _I)
+_DISTRIBUTION = re.compile(r"\b25th\b", _I)
 # 문장 경계 = 뒤에 공백·줄끝이 오는 . ; ! ? 와 줄바꿈. "2.1"처럼 점 바로 뒤에 글자가 오면 경계가
-# 아니다. 약어 예외는 없어서 "U.S. "·"Inc. " 뒤에서도 문장이 끊긴다(문장이 짧아질 뿐 오탐은 늘지 않음).
-_SENTENCE = re.compile(r"(?:[^.;!?\n]|[.;!?](?=[^\s]))+[.;!?]?")
+# 아니다. 경칭(Mr./Ms./Mrs./Dr./Messrs.) 뒤에서는 끊지 않는다 — 실원문에서 "Retention bonus for Mr."
+# 같은 조각이 근거로 인용되던 문제(#11). 그 밖의 약어("U.S. "·"Inc. ")에서는 여전히 끊긴다.
+_SENTENCE = re.compile(r"(?:\b(?:Mr|Mrs|Ms|Dr|Messrs)\.[^\S\n]+|[^.;!?\n]|[.;!?](?=[^\s]))+[.;!?]?")
 # 부정 검사 범위 = 매치 앞뒤 40자, 단 쉼표·콜론·but/however 등 절 경계를 넘지 않는다.
-_CLAUSE_BREAK = re.compile(r"[,:]|\b(?:but|however|although|though|whereas|while|except)\b", _I)
+_CLAUSE_BREAK = re.compile(
+    r"[,:]|\b(?:but|however|although|though|whereas|while|except|because)\b", _I
+)
 _WINDOW = 40
 _SNIPPET_MAX = 200
 
@@ -128,6 +162,30 @@ def _negated(sentence: str, start: int, end: int) -> bool:
     return _NEGATION.search(sentence[lo:hi]) is not None
 
 
+def _abolished(sentence: str, start: int, end: int) -> bool:
+    """매치가 같은 절 안에서 폐지·제거 대상으로 서술되는지 ("the removal of single trigger ...")."""
+    lo = max(0, start - _WINDOW)
+    for b in _CLAUSE_BREAK.finditer(sentence, lo, start):
+        lo = max(lo, b.end())
+    after = _CLAUSE_BREAK.split(sentence[end : end + _WINDOW], maxsplit=1)[0]
+    return bool(_ABOLISH_BEFORE.search(sentence[lo:start]) or _ABOLISH_AFTER.search(after))
+
+
+def _excluded(flag_id: str, sentence: str, m: re.Match[str]) -> bool:
+    """매치가 부정·폐지 문맥이거나, 실제 관행이 아닌 정책 일반론·분포 설명이면 True."""
+    if _negated(sentence, m.start(), m.end()):
+        return True
+    if flag_id == "RF-COMP-05":
+        return bool(_PERCENTILE.search(m.group(0)) and _DISTRIBUTION.search(sentence))
+    if _abolished(sentence, m.start(), m.end()):
+        return True
+    return (
+        flag_id == "RF-COMP-03"
+        and _POLICY.search(sentence) is not None
+        and _PAID.search(sentence) is None
+    )
+
+
 def detect_red_flags(
     text: str,
     facts: dict[str, Any] | None = None,
@@ -152,7 +210,7 @@ def detect_red_flags(
                     m
                     for p in patterns
                     for m in p.finditer(sentence)
-                    if not _negated(sentence, m.start(), m.end())
+                    if not _excluded(flag_id, sentence, m)
                 ),
                 None,
             )
