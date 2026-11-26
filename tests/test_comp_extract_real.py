@@ -55,11 +55,13 @@ def test_amd_name_only_row_then_title_row_with_values() -> None:
 
 
 def test_wfc_non_bold_title_paragraph_and_column_letter_row() -> None:
-    # 유형: SCT 제목이 굵지 않은 문단(섹션 헤딩 아님) → 표 바로 앞 문단으로 찾음, "(a)…(i)" 줄,
-    # "Bonus1 ($)"처럼 머리말에 붙은 각주 숫자
+    # 유형: SCT 제목이 굵지 않은 문단 → (#86) 제목 그 자체인 문단이라 SCT 섹션 헤딩으로 잡고, 표도 그 섹션에.
+    # "(a)…(i)" 줄, "Bonus1 ($)"처럼 머리말에 붙은 각주 숫자
     parsed, ex = _load("wfc")
-    assert parsed.section("SCT") is None
-    assert ex.table_doc_id is not None and ex.confidence == "high" and ex.issues == []
+    sct = parsed.section("SCT")
+    assert sct is not None and sct.heading == "2025 Summary Compensation Table"
+    assert ex.table_doc_id is not None and ex.table_doc_id.startswith(sct.doc_id + "-TABLE-")
+    assert ex.confidence == "high" and ex.issues == []
     assert len(ex.rows) == 10
     scharf = _by(ex, "Charles W. Scharf", 2025)
     assert scharf.values["bonus"].amount == 9_375_000

@@ -527,8 +527,8 @@ def peo_pay_yoy(ex: CompExtraction, parsed: ParsedDef14A) -> dict[str, Any]:
 def enrich_say_on_pay(agenda: AgendaItem, parsed: ParsedDef14A, ex: CompExtraction) -> AgendaItem:
     """보수 안건에 SCT 추출 결과·레드 플래그(CDA·SCT 각주 원문)·원문 ID를 붙인 사본."""
     hits = []
-    cda = parsed.section("CDA")
-    if cda:
+    # CD&A 본문은 굵은 소제목으로 잘게 나뉘므로 하위 섹션까지 각자의 doc_id로 본다 (#86)
+    for cda in parsed.section_span("CDA"):
         hits += detect_red_flags(cda.text, doc_id=cda.doc_id, section=cda.name)
     for fn in (f for f in parsed.footnotes if f.owner_doc_id == ex.table_doc_id):
         hits += detect_red_flags(fn.text, doc_id=fn.doc_id, section=fn.section)
