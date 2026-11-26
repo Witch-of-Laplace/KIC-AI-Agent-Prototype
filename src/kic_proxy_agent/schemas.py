@@ -53,6 +53,19 @@ class DocumentChunk(BaseModel):
     text: str
 
 
+class PeoReconciliation(BaseModel):
+    """PEO 한 명의 SCT Total ↔ XBRL ecd:PeoTotalCompAmt 대조 (같은 해 PEO가 여럿인 회사, #85)."""
+
+    name: str | None = None  # SCT 이름 칸
+    member: str | None = None  # ecd:IndividualAxis 멤버 (차원 없는 사실이면 None)
+    year: int | None = None
+    sct_usd: float | None = None
+    xbrl_usd: float | None = None
+    cap_xbrl_usd: float | None = None
+    status: str = "missing"  # "matched" | "mismatch" | "missing"
+    missing_reason: str | None = None
+
+
 class XBRLReconciliation(BaseModel):
     """Inline XBRL 숫자 대조 결과 (Block 2~4)."""
 
@@ -63,6 +76,8 @@ class XBRLReconciliation(BaseModel):
     peer_median_tsr_pct: float | None = None
     status: str = "matched"  # "matched" | "mismatch" | "missing"
     missing_reason: str | None = None  # status=missing일 때 원인 (SCT 쪽 / XBRL 쪽)
+    # PEO별 대조 (#85). PEO가 여럿이면 위 ceo_* 값은 None이고 PEO마다 여기에 둔다.
+    peo_reconciliations: list[PeoReconciliation] = Field(default_factory=list)
 
 
 class AgendaItem(BaseModel):

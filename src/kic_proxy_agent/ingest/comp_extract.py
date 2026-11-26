@@ -444,11 +444,12 @@ def _fiscal_year(ctx: Any) -> int | None:
     return end.year
 
 
-def peo_total(ex: CompExtraction, parsed: ParsedDef14A) -> SctValue | None:
-    """PEO의 최근 연도 Total. PEO는 XBRL ecd:PeoName, 없으면 CEO 직함으로만 찾는다.
+def peo_rows(ex: CompExtraction, parsed: ParsedDef14A) -> list[SctRow]:
+    """PEO로 보이는 SCT 행 중 최근 연도 행 전부 (같은 해 PEO가 여럿이면 여럿, #85).
 
-    ecd:PeoName은 "Mr. Cook"·"Lisa Su"처럼 줄여 쓰므로 경칭·이니셜을 뺀 단어가 모두 SCT 이름에
-    있으면 같은 사람으로 본다. PeoName context의 회계연도가 SCT 행 연도와 같으면 그 해 이름만 쓴다.
+    PEO는 XBRL ecd:PeoName, 없으면 CEO 직함으로만 찾는다. ecd:PeoName은 "Mr. Cook"·"Lisa Su"처럼
+    줄여 쓰므로 경칭·이니셜을 뺀 단어가 모두 SCT 이름에 있으면 같은 사람으로 본다.
+    PeoName context의 회계연도가 SCT 행 연도와 같으면 그 해 이름만 쓴다.
     """
     names: list[str] = []
     by_year: dict[int, list[str]] = {}
@@ -471,10 +472,13 @@ def peo_total(ex: CompExtraction, parsed: ParsedDef14A) -> SctValue | None:
             else _PEO.search(r.name)
         )
     ]
-    if not rows:
-        return None
-    year = max(r.year for r in rows)
-    latest = [r for r in rows if r.year == year]
+    year = max((r.year for r in rows), default=None)
+    return [r for r in rows if r.year == year]
+
+
+def peo_total(ex: CompExtraction, parsed: ParsedDef14A) -> SctValue | None:
+    """PEO의 최근 연도 Total (peo_rows). 같은 해 PEO가 여럿이면 고르지 않고 None."""
+    latest = peo_rows(ex, parsed)
     if len({r.name for r in latest}) != 1:
         return None  # 같은 해 PEO가 여럿이면 고르지 않는다
     return latest[0].values.get("total")
