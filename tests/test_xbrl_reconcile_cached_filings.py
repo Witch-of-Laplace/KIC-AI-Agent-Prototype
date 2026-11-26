@@ -15,7 +15,7 @@ from kic_proxy_agent.ingest.def14a_parser import parse_def14a
 
 CACHE_DIR = os.environ.get("KIC_DEF14A_DIR", "")
 # 수정(#15 실원문) 후 matched로 확인한 회사 — 파일이 있으면 matched여야 한다
-EXPECTED_MATCHED = {"LLY", "MU"}
+EXPECTED_MATCHED = {"LLY", "MU", "AMZN", "SNOW"}  # AMZN·SNOW: PEO별 대조 (#85)
 
 pytestmark = pytest.mark.skipif(not CACHE_DIR, reason="KIC_DEF14A_DIR 미지정 (opt-in)")
 
@@ -31,7 +31,13 @@ def test_reconcile_status_is_consistent(path: Path) -> None:
     parsed = parse_def14a(path.read_bytes())
     rec = reconcile_xbrl(parsed, extract_sct(parsed))
     sct, xbrl = rec.ceo_total_comp_sct_usd, rec.ceo_total_comp_xbrl_usd
-    if rec.status == "matched":
+    if rec.status == "matched" and len(rec.peo_reconciliations) > 1:
+        # 같은 해 PEO가 여럿(#85): 대표 값 하나는 없고, PEO마다 값이 있고 맞아야 한다
+        assert sct is None and xbrl is None
+        for p in rec.peo_reconciliations:
+            assert p.status == "matched" and p.sct_usd is not None and p.xbrl_usd is not None
+            assert abs(p.sct_usd - p.xbrl_usd) <= XBRL_TOLERANCE_USD
+    elif rec.status == "matched":
         assert sct is not None and xbrl is not None
         assert abs(sct - xbrl) <= XBRL_TOLERANCE_USD
     else:
