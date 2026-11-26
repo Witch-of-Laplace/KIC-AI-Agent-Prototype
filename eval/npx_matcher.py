@@ -6,6 +6,8 @@
 from __future__ import annotations
 
 import csv
+import hashlib
+import json
 import random
 import re
 from collections import defaultdict
@@ -37,6 +39,9 @@ _CORP_NOISE = re.compile(
 )
 _ELECT_PREFIX = re.compile(r"^(?:elect(?:ion)?\s+(?:of\s+)?director(?:s)?\s*:?\s*)", re.IGNORECASE)
 _WORD_RE = re.compile(r"[a-z0-9]{2,}")
+SUBMISSIONS_BASE = "https://data.sec.gov/submissions/"
+SUBMISSIONS_URL = SUBMISSIONS_BASE + "CIK{cik}.json"
+_MISSING_DEF14A_RE = re.compile(r"DEF\s*14A.*(?:없습니다|not\s+found|missing)", re.IGNORECASE)
 _AUDIT_FIELDS = (
     "issuer_name",
     "cik",
@@ -71,15 +76,119 @@ def _jaccard(a: str, b: str) -> float:
     return (len(sa & sb) / len(sa | sb)) if (sa and sb) else 0.0
 
 
+def _edgar_cache_path(cache_dir: Path, url: str) -> Path:
+    key = hashlib.sha256(url.encode()).hexdigest()
+    return cache_dir / key[:2] / key
+
+
+def _older_submission_pages(raw: dict[str, Any], since: str | None) -> list[str]:
+    files = raw.get("filings", {}).get("files", [])
+    if not isinstance(files, list):
+        return []
+    return [
+        str(p["name"])
+        for p in files
+        if isinstance(p, dict)
+        and p.get("name")
+        and (not since or not p.get("filingTo") or str(p["filingTo"]) >= since)
+    ]
+
+
+def has_def14a_in_submissions(raw: dict[str, Any], *, since: str | None = None) -> bool:
+    """SEC submissions(또는 older page) JSON에 `since` 이후 DEF 14A가 있는지 판정한다 (#88)."""
+    cols = raw.get("filings", {}).get("recent")
+    cols = cols if isinstance(cols, dict) else raw
+    return any(
+        f == "DEF 14A" and (since is None or str(d) >= since)
+        for f, d in zip(cols.get("form", []), cols.get("filingDate", []), strict=False)
+    )
+
+
+def _classify_submissions(
+    ciks: set[str] | list[str], load_url: Any, *, since: str | None = None
+) -> tuple[set[str], set[str], set[str]]:
+    eligible, excluded, unknown = set(), set(), set()
+    for cik in sorted({normalize_cik(c) for c in ciks if c}):
+        raw = load_url(SUBMISSIONS_URL.format(cik=cik))
+        if raw is None:
+            unknown.add(cik)
+            continue
+        if has_def14a_in_submissions(raw, since=since):
+            eligible.add(cik)
+            continue
+        # 424B2 대량 공시 발행사는 older page에 DEF 14A가 있을 수 있으므로 미확인 페이지는 unknown 유지
+        incomplete = False
+        for name in _older_submission_pages(raw, since):
+            older = load_url(SUBMISSIONS_BASE + name)
+            if older is None:
+                incomplete = True
+            elif has_def14a_in_submissions(older, since=since):
+                eligible.add(cik)
+                break
+        else:
+            (unknown if incomplete else excluded).add(cik)
+    return eligible, excluded, unknown
+
+
+def load_def14a_eligibility_from_cache(
+    ciks: set[str] | list[str], cache_dir: Path, *, since: str | None = None
+) -> tuple[set[str], set[str], set[str]]:
+    """`data/cache/edgar/` 캐시로 (eligible, excluded, unknown) CIK를 분류한다 (#88)."""
+
+    def _read(url: str) -> dict[str, Any] | None:
+        p = _edgar_cache_path(cache_dir, url)
+        try:
+            return json.loads(p.read_text(encoding="utf-8")) if p.is_file() else None
+        except (OSError, ValueError):
+            return None
+
+    return _classify_submissions(ciks, _read, since=since)
+
+
+def fetch_def14a_eligibility(
+    ciks: set[str] | list[str], client: Any, *, since: str | None = None
+) -> tuple[set[str], set[str], set[str]]:
+    """EdgarClient로 submissions(캐시 우선·older page 포함)를 조회해 DEF 14A 대상을 가른다 (#88)."""
+
+    def _fetch(url: str) -> dict[str, Any] | None:
+        try:
+            return json.loads(client.get(url, use_cache=True))
+        except Exception:  # noqa: BLE001 — 단건 조회 실패는 unknown으로 격리
+            return None
+
+    return _classify_submissions(ciks, _fetch, since=since)
+
+
+def load_non_def14a_ciks_from_batch_summary(summary_path: Path) -> set[str]:
+    """`ingest batch`의 `summary.json`에서 DEF 14A 부재 실패 CIK를 추출한다 (#88)."""
+    data = json.loads(summary_path.read_text(encoding="utf-8"))
+    out = {
+        normalize_cik(str(r["cik"]))
+        for r in data.get("companies", [])
+        if r.get("status") == "failed"
+        and r.get("cik")
+        and _MISSING_DEF14A_RE.search(str(r.get("error") or ""))
+    }
+    for r in data.get("failures", []):
+        head = str(r.get("key") or "").split("_", 1)[0]
+        if head.isdigit() and _MISSING_DEF14A_RE.search(str(r.get("error") or "")):
+            out.add(normalize_cik(head))
+    return out
+
+
 def is_us_npx_record(
     rec: NpxVoteRecord,
     *,
     us_ciks: set[str] | None = None,
     us_cusips: set[str] | None = None,
+    exclude_ciks: set[str] | None = None,
 ) -> bool:
     """미국 상장(SEC 등록 CIK 또는 13F 미국 보유 CUSIP) 발행사 N-PX 레코드 여부."""
     if rec.cik:
-        return us_ciks is None or rec.cik in us_ciks
+        norm = normalize_cik(rec.cik)
+        if exclude_ciks and norm in exclude_ciks:
+            return False
+        return us_ciks is None or norm in us_ciks
     return bool(rec.cusip and us_cusips and rec.cusip.upper() in us_cusips)
 
 
@@ -88,10 +197,17 @@ def filter_us_npx_records(
     *,
     holdings: list[HoldingRecord] | None = None,
     us_ciks: set[str] | None = None,
+    exclude_ciks: set[str] | None = None,
 ) -> list[NpxVoteRecord]:
-    """KIC N-PX 전체에서 미국 발행사 레코드만 선별한다."""
+    """KIC N-PX 전체에서 미국 발행사 레코드만 선별한다 (비-DEF 14A 해외 발행사 제외 지원)."""
     us_cusips = {h.cusip.upper() for h in (holdings or [])}
-    return [r for r in records if is_us_npx_record(r, us_ciks=us_ciks, us_cusips=us_cusips)]
+    norm_us = {normalize_cik(c) for c in us_ciks} if us_ciks is not None else None
+    norm_ex = {normalize_cik(c) for c in exclude_ciks} if exclude_ciks else None
+    return [
+        r
+        for r in records
+        if is_us_npx_record(r, us_ciks=norm_us, us_cusips=us_cusips, exclude_ciks=norm_ex)
+    ]
 
 
 def is_annual_say_on_pay(rec: NpxVoteRecord) -> bool:
