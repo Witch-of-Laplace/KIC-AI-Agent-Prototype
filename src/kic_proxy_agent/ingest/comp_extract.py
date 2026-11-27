@@ -34,6 +34,8 @@ COLUMNS: list[tuple[str, re.Pattern[str]]] = [
         re.compile(r"pension|nonqualified|deferred comp|actuarial", re.IGNORECASE),
     ),
     ("all_other", re.compile(r"all other", re.IGNORECASE)),
+    # 이사를 겸한 NEO의 이사 보수 열 "Fees Earned or Paid in Cash" (MCHP) — Total에 더해진다
+    ("director_fees", re.compile(r"fees earned", re.IGNORECASE)),
     # "Restricted Stock Units"·"Stock Options" (UTHR)도 주식·옵션 보상 열
     # "RSUs ($)" (SMR)도 주식 보상 열, "Option/SAR Awards" (L)도 옵션 보상 열
     ("stock_awards", re.compile(r"stock awards?|restricted stock|\bRSUs?\b", re.IGNORECASE)),
@@ -47,8 +49,10 @@ _VALUE_KEYS = {k for k, _ in COLUMNS[2:]}
 COMPONENTS = [k for k, _ in COLUMNS if k not in ("name", "year", "total", "total_supplemental")]
 # 값 없는 칸: —, $— (AXON), N/A, -0- (UDR)
 _DASH = re.compile(r"^\$?\s*(?:[—–-]+|N/?A|-0-)$", re.IGNORECASE)
-_MARKERS = re.compile(r"\(\d{1,2}\)|[*†‡§]")
-_MARK_ONLY = re.compile(r"^(?:\(\d{1,2}\)|\([a-z]\)|[*†‡§])+$")  # 각주 마커만 든 칸
+_SUP = "⁽⁾⁰¹²³⁴⁵⁶⁷⁸⁹"  # 위 첨자 각주 "⁽²⁾" (DASH)
+_MARKERS = re.compile(rf"\(\d{{1,2}}\)|[*†‡§{_SUP}]")
+# 각주 마커만 든 칸: "(4)", "(5) (6)" (ASTS), "⁽²⁾" (DASH), 두 칸으로 쪼개진 "(2" + ")" (NET)
+_MARK_ONLY = re.compile(rf"^(?:\(\d{{1,2}}\)?|\([a-z]\)|\)|[*†‡§{_SUP}]|\s)+$")
 _TRAIL_MARKS = re.compile(r"(?<=[\d)])\s*(?:\(\d{1,2}\)|\([a-z]\)|[*†‡§])+$")
 # 여는 괄호가 빠진 각주 "786,06810)" (CRWV): 천 단위 세 자리 뒤에 붙은 "10)"는 숫자가 아니다
 _BROKEN_MARK = re.compile(r"(?<=,\d{3})\d{1,2}\)$")
@@ -391,12 +395,71 @@ def _continues(years: list[int], y: int, line: str) -> bool:
     if not years or y in years:
         return False
     step = y - years[-1]
+    if not line and (len(years) < 2 or (step > 0) == (years[1] > years[0])):
+        return (
+            True  # 이름 칸이 빈 행은 새 사람이 아니다: NEO가 아닌 해를 건너뛴 행 (EL 2025 → 2023)
+        )
     if step != (years[1] - years[0] if len(years) >= 2 else step) or abs(step) != 1:
         return False
     return not _starts_with_name(line)
 
 
+_NUM_TOKEN = re.compile(r"^(?:\$?[\d,]+(?:\.\d+)?|\$?\([\d,]+\)|\$?[—–-]+)$")
+
+
+def _split_stacked(row: list[str]) -> list[list[str]] | None:
+    """한 칸에 여러 해 값이 공백으로 쌓인 행 → 해마다 한 행 (AMGN·FG "2025 2024 2023").
+
+    연도 칸이 정확히 하나(k개 연도)이고, 값 칸마다 숫자·대시 k개일 때만 나눈다. 이름·직함 같은
+    글자 칸·빈 칸·마커 칸은 첫 행에 둔다. 그 밖(값·대시 개수가 연도 수와 다름)은 None.
+    """
+    toks = [_txt(t).split() if _kind(t) == "val" else None for t in row]
+    years = [c for c, t in enumerate(toks) if t and len(t) >= 2 and all(_YEAR.match(x) for x in t)]
+    if len(years) != 1:
+        return None
+    k = len(toks[years[0]] or [])
+    out = [[""] * len(row) for _ in range(k)]
+    for c, t in enumerate(toks):
+        if t is not None and len(t) == k and all(_NUM_TOKEN.match(x) for x in t):
+            for i in range(k):
+                out[i][c] = t[i]
+        elif t is None or not any(_NUM_TOKEN.match(x) for x in t):
+            out[0][c] = row[c]
+        else:
+            return None
+    return out
+
+
+def _unstack(table: ParsedTable) -> tuple[ParsedTable, list[int]]:
+    """_split_stacked로 나눈 표와 새 행 → 원문 행 번호. 나눌 행이 없으면 표 그대로."""
+    rows: list[list[str]] = []
+    grid: list[list[tuple[int, int]]] = []
+    origin: list[int] = []
+    for r, row in enumerate(table.rows):
+        parts = _split_stacked(row) or [row]
+        rows += parts
+        grid += [table.grid[r] if r < len(table.grid) else []] * len(parts)
+        origin += [r] * len(parts)
+    if len(rows) == len(table.rows):
+        return table, origin
+    first = {o: i for i, o in reversed(list(enumerate(origin)))}
+    refs = [
+        f.model_copy(update={"row": first[f.row]}) if f.row in first else f
+        for f in table.footnote_refs
+    ]
+    return table.model_copy(update={"rows": rows, "grid": grid, "footnote_refs": refs}), origin
+
+
 def _parse_table(table: ParsedTable) -> CompExtraction:
+    table, origin = _unstack(table)
+    ex = _parse_rows(table)
+    for row in ex.rows:  # 값 위치는 원문 행 번호로 (나눈 행의 raw는 그 칸의 해당 해 값)
+        for v in row.values.values():
+            v.row = origin[v.row]
+    return ex
+
+
+def _parse_rows(table: ParsedTable) -> CompExtraction:
     ex = CompExtraction(table_doc_id=table.doc_id, section=table.section)
     head = _header(table)
     if head is None:
@@ -425,6 +488,8 @@ def _parse_table(table: ParsedTable) -> CompExtraction:
         if lay is None and people and pending is None and title_only:
             people[-1].lines.append(_MARKERS.sub("", texts[0]).strip())  # 직함만 든 짧은 줄 (HALO)
             continue
+        if lay is None and people and pending is None and all(_DASH.match(t) for t in texts):
+            continue  # 연도 칸까지 대시뿐인 행 = 보수 없는 해 (BMRN "(6)" + '—'), 값이 없다
         if lay is None:
             n = sum(1 for t in table.rows[r] if _kind(t) == "val")
             ex.issues.append(f"{table.doc_id} 행 {r}: 칸 수 {n} ≠ 머리행 {len(cols)}")
@@ -494,7 +559,7 @@ def _parse_table(table: ParsedTable) -> CompExtraction:
     # 사람을 잘못 나눴거나 합쳤는지 보는 안전망 (하나라도 걸리면 low):
     # NEO는 모두 최근 연도 행이 있고, 이름 칸 첫 줄이 사람 이름이며, 연도 방향은 표 전체가 같다
     latest = max((x.year for p in people for x in p.rows), default=0)
-    steps = {p.rows[1].year - p.rows[0].year for p in people if len(p.rows) >= 2}
+    steps = {p.rows[1].year > p.rows[0].year for p in people if len(p.rows) >= 2}  # 방향만
     if len(steps) > 1:
         ex.issues.append(f"{table.doc_id}: 사람마다 연도 방향이 다름 (사람 묶기 의심)")
     for person in people:
