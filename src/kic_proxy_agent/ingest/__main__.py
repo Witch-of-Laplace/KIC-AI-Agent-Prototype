@@ -15,6 +15,11 @@
 
 - batch: 표본 목록(CSV/JSON: cik 또는 ticker, year)을 블록 1~4로 일괄 처리 (#28).
   회사별 결과·summary.json을 --out에 쓰고, 성공분은 다시 실행해도 캐시를 쓴다
+
+    uv run python -m kic_proxy_agent.ingest precedents data/targets/pilot_15_2026.csv
+
+- precedents: 표본(cik, meeting_date)마다 작년 KIC N-PX 투표 선례 → rules.yaml 조항(L1→L2→L3)을
+  data/cache/kic/npx_*.json만으로 조회해 회사별 요약을 출력 (네트워크 없음, #19)
 """
 
 from __future__ import annotations
@@ -26,6 +31,8 @@ import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+from kic_proxy_agent.engine.precedent_lookup import load_npx_records, lookup_precedents
+from kic_proxy_agent.engine.tier_engine import RuleEngine
 from kic_proxy_agent.ingest.batch import DEFAULT_BATCH_DIR, load_sample_list, run_batch
 from kic_proxy_agent.ingest.edgar_client import DEFAULT_CACHE_DIR, EdgarClient, EdgarError
 from kic_proxy_agent.ingest.kic_filings import KIC_CIK, load_kic_filings
@@ -133,6 +140,49 @@ def _batch(argv: list[str], client: EdgarClient) -> int:
     return 1 if summary["failed"] else 0
 
 
+def _precedents(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(description="작년 KIC N-PX 선례·조항 조회 (오프라인)")
+    parser.add_argument("samples", type=Path, help="표본 목록 CSV/JSON (cik, meeting_date)")
+    parser.add_argument("--npx-dir", type=Path, default=DEFAULT_OUT)
+    parser.add_argument(
+        "--agenda-type", type=AgendaType, default=AgendaType.SAY_ON_PAY, choices=list(AgendaType)
+    )
+    args = parser.parse_args(argv)
+    records = load_npx_records(args.npx_dir)
+    if not records:
+        print(f"[실패] {args.npx_dir}에 N-PX 레코드 없음 (ingest kic 먼저)", file=sys.stderr)
+        return 1
+    engine = RuleEngine()
+    entries = load_sample_list(args.samples)
+    queried = found = 0
+    print("| CIK | 회사 | 주총일 | 작년 선례 (투표·상태·근거) | 조항 L1→L2→L3 |")
+    print("|---|---|---|---|---|")
+    for e in entries:
+        if not e.ref.isdigit() or not e.meeting_date:
+            print(f"[건너뜀] {e.ref}: cik·meeting_date 필요", file=sys.stderr)
+            continue
+        r = lookup_precedents(
+            records, engine, cik=e.ref, agenda_type=args.agenda_type, meeting_date=e.meeting_date
+        )
+        queried += 1
+        found += bool(r.precedents)
+        name = r.precedents[0].company_name if r.precedents else "-"
+        precs = (
+            "; ".join(
+                f"{p.year} {p.vote.value} {p.status.value} {','.join(p.evidence_ids)}"
+                for p in r.precedents
+            )
+            or f"없음 ({'; '.join(r.warnings)})"
+        )
+        clauses = " → ".join(f"{c['level']}:{c['rule_id']}" for c in r.clauses) or "-"
+        print(f"| {r.cik} | {name} | {e.meeting_date} | {precs} | {clauses} |")
+    print(
+        f"조회 {queried}/{len(entries)}곳 · 작년 선례 있음 {found} · 없음 {queried - found} "
+        f"· 안건 유형 {args.agenda_type.value} · N-PX {len(records)}건"
+    )
+    return 0 if queried == len(entries) else 1
+
+
 SUBCOMMANDS = {"kic": _kic, "vote-results": _vote_results, "batch": _batch}
 
 
@@ -142,6 +192,12 @@ def main(
     figi: OpenFigiClient | None = None,
 ) -> int:
     argv = sys.argv[1:] if argv is None else argv
+    if argv and argv[0] == "precedents":  # 캐시만 읽으므로 SEC_USER_AGENT·EdgarClient 불필요
+        try:
+            return _precedents(argv[1:])
+        except (ValueError, OSError) as e:
+            print(f"[실패] {e}", file=sys.stderr)
+            return 1
     if argv and argv[0] in SUBCOMMANDS:
         try:
             _load_dotenv()
