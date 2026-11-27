@@ -22,23 +22,32 @@ from kic_proxy_agent.schemas import AgendaItem
 COLUMNS: list[tuple[str, re.Pattern[str]]] = [
     ("name", re.compile(r"\bnamed?\b", re.IGNORECASE)),  # "Named Executive and …" (MSFT)
     ("year", re.compile(r"^(fiscal )?year\b", re.IGNORECASE)),
-    # "Non-Stock Incentive Plan Compensation" (LLY)도 같은 SCT 열 (Item 402(c)(2)(vii))
-    ("non_equity_incentive", re.compile(r"non[- ]?(equity|stock) incentive", re.IGNORECASE)),
-    ("pension_nqdc_change", re.compile(r"pension|nonqualified|deferred comp", re.IGNORECASE)),
+    # "Total Without Change in Pension" (DOW): Total·구성 항목이 아닌 보조 열 (연금 열보다 먼저 본다)
+    ("total_supplemental", re.compile(r"^total\b.*\b(without|excluding)\b", re.IGNORECASE)),
+    # "Non-Stock Incentive Plan Compensation" (LLY)·"Non- Equity …" (HSY)도 같은 SCT 열
+    ("non_equity_incentive", re.compile(r"non[-\s]*(equity|stock) incentive", re.IGNORECASE)),
+    # "Change in Actuarial Present Value of Accumulated Benefits" (TPL)도 연금 가치 변동 열
+    (
+        "pension_nqdc_change",
+        re.compile(r"pension|nonqualified|deferred comp|actuarial", re.IGNORECASE),
+    ),
     ("all_other", re.compile(r"all other", re.IGNORECASE)),
-    ("stock_awards", re.compile(r"stock awards?", re.IGNORECASE)),
-    ("option_awards", re.compile(r"option awards?", re.IGNORECASE)),
+    # "Restricted Stock Units"·"Stock Options" (UTHR)도 주식·옵션 보상 열
+    ("stock_awards", re.compile(r"stock awards?|restricted stock", re.IGNORECASE)),
+    ("option_awards", re.compile(r"option awards?|stock options?", re.IGNORECASE)),
     # 머리말 뒤에 붙은 각주 숫자("Bonus1 ($)", WFC)도 같은 열
     ("salary", re.compile(r"\bsalary(?![a-z])", re.IGNORECASE)),
     ("bonus", re.compile(r"\bbonus(?![a-z])", re.IGNORECASE)),
     ("total", re.compile(r"^total\b", re.IGNORECASE)),
 ]
 _VALUE_KEYS = {k for k, _ in COLUMNS[2:]}
-COMPONENTS = [k for k, _ in COLUMNS if k not in ("name", "year", "total")]
-_DASH = re.compile(r"^[—–-]+$")
+COMPONENTS = [k for k, _ in COLUMNS if k not in ("name", "year", "total", "total_supplemental")]
+_DASH = re.compile(r"^\$?\s*(?:[—–-]+|N/?A)$", re.IGNORECASE)  # 값 없는 칸: —, $— (AXON), N/A
 _MARKERS = re.compile(r"\(\d{1,2}\)|[*†‡§]")
 _MARK_ONLY = re.compile(r"^(?:\(\d{1,2}\)|\([a-z]\)|[*†‡§])+$")  # 각주 마커만 든 칸
 _TRAIL_MARKS = re.compile(r"(?<=[\d)])\s*(?:\(\d{1,2}\)|\([a-z]\)|[*†‡§])+$")
+# 여는 괄호가 빠진 각주 "786,06810)" (CRWV): 천 단위 세 자리 뒤에 붙은 "10)"는 숫자가 아니다
+_BROKEN_MARK = re.compile(r"(?<=,\d{3})\d{1,2}\)$")
 _ZERO_WIDTH = re.compile("[\u200b\u200c\u200d\u2060\ufeff]")
 _CURRENCY = {"$", "US$", "USD"}
 _NON_DOLLAR_UNIT = re.compile(r"million|thousand|['‘’(]000\b", re.IGNORECASE)
@@ -56,6 +65,10 @@ _TITLE = re.compile(
     re.IGNORECASE,
 )
 _SUM_TOLERANCE = 1.0  # SCT는 달러 단위 반올림
+# 원문 자체 끝자리 불일치(AFG 11,545,777 vs 11,545,807)는 Total의 0.01%(최대 $100)까지 열 어긋남으로
+# 보지 않는다. 그보다 큰 차이(칸 하나가 빠지거나 밀린 정도)는 그대로 low다.
+_SUM_REL_TOLERANCE = 1e-4
+_SUM_MAX_TOLERANCE = 100.0
 _MIN_PARTIAL_COMPONENTS = 3  # 열이 생략된 표도 구성 항목이 이만큼 있으면 합계를 본다
 
 
@@ -74,7 +87,7 @@ def _kind(raw: str) -> str:
 
 def _amount(raw: str) -> float | None:
     """값 칸 숫자: 폭 없는 공백·끝에 붙은 각주 마커 여러 개((2)(3)…)를 떼고 parse_number."""
-    return parse_number(_TRAIL_MARKS.sub("", _txt(raw)))
+    return parse_number(_BROKEN_MARK.sub("", _TRAIL_MARKS.sub("", _txt(raw))))
 
 
 class SctValue(BaseModel):
@@ -224,7 +237,8 @@ def _check(row: SctRow, issues: list[str], header_keys: set[str] | None = None) 
     elif len(comps) < _MIN_PARTIAL_COMPONENTS:
         return  # 구성 항목이 너무 적게 실린 발췌 표는 합계를 볼 수 없다
     s = sum((row.values[k].amount or 0.0) if k in row.values else 0.0 for k in comps)
-    if abs(s - total.amount) > _SUM_TOLERANCE:
+    rel = min(_SUM_MAX_TOLERANCE, abs(total.amount) * _SUM_REL_TOLERANCE)
+    if abs(s - total.amount) > max(_SUM_TOLERANCE, rel):
         issues.append(f"{where}: 구성 항목 합계 {s:,.0f} ≠ Total {total.amount:,.0f}")
 
 
