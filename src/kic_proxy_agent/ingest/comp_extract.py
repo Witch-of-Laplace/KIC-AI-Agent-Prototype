@@ -633,6 +633,8 @@ def extract_sct(parsed: ParsedDef14A, fallback: CompFallback | None = None) -> C
 
 
 _HONORIFIC = {"mr", "mrs", "ms", "dr", "miss", "mx", "jr", "sr", "ii", "iii", "iv", "md", "phd"}
+_PAREN = re.compile(r"\([^)]*\)")
+_SENTENCE_WORDS = 6  # PeoName 단어가 이보다 많으면 이름이 아닌 설명 문장으로 본다
 
 
 def _name_tokens(name: str) -> list[str]:
@@ -646,11 +648,24 @@ def peo_name_matches(peo_name: str, row_name: str) -> bool:
     """XBRL ecd:PeoName("Mr. Ricks", "Lisa Su")이 SCT 이름 칸("David A. Ricks")과 같은 사람인가.
 
     PeoName의 경칭·한 글자 이니셜을 뺀 단어가 모두 이름 칸 단어에 있어야 한다
-    (성만 쓴 "Mr. Ricks"도 성으로 맞춘다).
+    (성만 쓴 "Mr. Ricks"도 성으로 맞춘다). 괄호 덧말 "(former)"은 뺀다. 그 밖에 둘 중 하나면 같다:
+    - 이름 칸이 "경칭 + 성"으로 시작하고("Mr. Tanner", HSY) 그 성이 PeoName의 마지막 단어
+    - PeoName이 이름이 아닌 설명 문장이고(APD "Reflects compensation for our Chief Executive
+      Officer, Eduardo Menezes, who …") 이름 칸의 사람 이름(직함 앞 단어 2개 이상)이 모두 문장에 있음
     """
-    want = [w for w in _name_tokens(peo_name) if len(w) > 1]
+    want = [w for w in _name_tokens(_PAREN.sub(" ", peo_name)) if len(w) > 1]
     have = set(_name_tokens(row_name))
-    return bool(want) and all(w in have for w in want)
+    if not want:
+        return False
+    if all(w in have for w in want):
+        return True
+    m = _TITLE.search(row_name)
+    person = row_name[: m.start() if m else None].replace(",", " ").replace(";", " ").split()
+    if len(person) >= 2 and person[0].lower().rstrip(".") in _HONORIFIC:
+        # "Ms. Buck Special Advisor" — 직함 단어가 늦게 나와도 경칭 바로 뒤 단어가 성
+        return person[1].lower() == want[-1]
+    words = _name_tokens(" ".join(person))
+    return len(want) > _SENTENCE_WORDS and len(words) >= 2 and all(w in want for w in words)
 
 
 def fiscal_year_of(end: str) -> int | None:
