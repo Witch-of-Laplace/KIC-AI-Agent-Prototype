@@ -117,3 +117,30 @@ def test_every_rule_has_source_id_and_version() -> None:
         assert src["version"] and "source_verified" in src, sid
         if src["source_verified"]:
             assert str(src["url"]).startswith("https://"), sid
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "In 2023 the Committee approved the removal of single-trigger vesting from all plans.",
+        "Single-trigger vesting was discontinued for awards granted after 2022.",
+        "We may provide sign-on bonuses to attract new executives.",
+        "Special awards are only appropriate in exceptional circumstances.",
+    ],
+)
+def test_abolished_or_policy_sentence_not_flagged(text: str) -> None:
+    """합성 문장: 폐지 문맥·정책 일반론은 플래그가 아니다 (#11 실원문 점검)."""
+    assert detected_flag_ids(detect_red_flags(text)) == []
+
+
+def test_policy_word_with_actual_grant_still_flagged() -> None:
+    """합성 문장: 'must' 같은 정책 표현이 있어도 금액·연도가 있는 실제 지급은 탐지한다."""
+    text = "In 2025 the Committee granted a $2 million retention award that must vest over 4 years."
+    assert detected_flag_ids(detect_red_flags(text)) == ["RF-COMP-03"]
+
+
+def test_percentile_distribution_is_not_peer_distortion() -> None:
+    """합성 문장: 25th·50th·75th 분포 설명은 제외하고, 75th percentile 목표는 탐지한다."""
+    assert detect_red_flags("We reviewed the 25th, 50th and 75th percentile of peer pay.") == []
+    hits = detect_red_flags("We target CEO pay at the 75th percentile of our peer group.")
+    assert detected_flag_ids(hits) == ["RF-COMP-05"]
