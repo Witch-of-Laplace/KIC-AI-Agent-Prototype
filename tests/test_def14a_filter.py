@@ -5,9 +5,12 @@ from __future__ import annotations
 import csv
 import hashlib
 import json
+import os
 from pathlib import Path
 
-from eval.build_targets import build_targets, main
+import pytest
+
+from eval.build_targets import _load_sec_user_agent, build_targets, main
 from eval.npx_matcher import (
     SUBMISSIONS_BASE,
     SUBMISSIONS_URL,
@@ -135,3 +138,38 @@ def test_build_targets_cache_summary_and_live_check(tmp_path: Path) -> None:
     )
     assert live["eval_against"] == 1 and live["eval_for_sampled"] == 1
     assert live["excluded_non_def14a_against"] == 2
+
+
+def test_build_targets_loads_sec_user_agent_from_dotenv_and_handles_edgar_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.delenv("SEC_USER_AGENT", raising=False)
+    env_file = tmp_path / ".env"
+    env_file.write_text('SEC_USER_AGENT="Dokseo Team test@school.ac.kr"\n', encoding="utf-8")
+    _load_sec_user_agent(paths=(env_file,))
+    assert os.environ["SEC_USER_AGENT"] == "Dokseo Team test@school.ac.kr"
+
+    # SEC_USER_AGENT가 없으면 트레이스백 대신 [실패] 메시지와 종료 코드 1 반환
+    monkeypatch.delenv("SEC_USER_AGENT", raising=False)
+    monkeypatch.chdir(tmp_path)
+    env_file.unlink()
+    kic = tmp_path / "kic"
+    kic.mkdir()
+    (kic / "13f_2025-12-31.json").write_text(json.dumps({"holdings": []}), encoding="utf-8")
+    (kic / "npx_2026.json").write_text(
+        json.dumps({"records": [_npx(1, VoteChoice.AGAINST).model_dump()]}), encoding="utf-8"
+    )
+    monkeypatch.setattr("eval.build_targets.ROOT", tmp_path)
+    rc = main(
+        [
+            "--kic-dir",
+            str(kic),
+            "--out-dir",
+            str(tmp_path / "out"),
+            "--edgar-cache-dir",
+            str(tmp_path / "empty_cache"),
+            "--check-def14a",
+        ]
+    )
+    assert rc == 1
+    assert "[실패]" in capsys.readouterr().err
