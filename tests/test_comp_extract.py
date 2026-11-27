@@ -184,3 +184,16 @@ def test_enrich_say_on_pay_links_red_flags_and_sources(full) -> None:
     assert "FN-SEC-SCT-TABLE-1-1" in sct["doc_ids"]
     assert agenda.detected_red_flags == []  # 원본 불변
     assert isinstance(CompExtraction.model_validate(sct["extraction"]), CompExtraction)
+
+
+def test_hypothetical_sct_is_not_picked() -> None:
+    # OMC: CEO 보수 재설계 설명용 "Hypothetical Summary Compensation Table (2025 through 2028)"은
+    # 미래 연도가 있어 최근 연도 순위로 실제 SCT를 밀어낸다 → Pro Forma처럼 뺀다
+    html = """<p><b>Summary Compensation Table for 2025</b></p><table>
+    <tr><td>Name</td><td>Year</td><td>Salary ($)</td><td>Total ($)</td></tr>
+    <tr><td>Jane Roe, CEO</td><td>2025</td><td>80</td><td>80</td></tr></table>
+    <p><b>Hypothetical Summary Compensation Table (2025 through 2028) for our CEO</b></p><table>
+    <tr><td>Name</td><td>Year</td><td>Salary ($)</td><td>Total ($)</td></tr>
+    <tr><td>Jane Roe, CEO</td><td>2028</td><td>1</td><td>1</td></tr></table>"""
+    ex = extract_sct(parse_def14a(html))
+    assert [r.year for r in ex.rows] == [2025] and ex.table_doc_id == "SEC-SCT-TABLE-1"

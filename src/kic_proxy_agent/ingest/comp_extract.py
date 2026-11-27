@@ -60,7 +60,9 @@ _LEAD_MARKS = re.compile(r"^(?:\(\d{1,2}\)|\([a-z]\)|[*†‡§])+\s*(?=[$\d])")
 _ZERO_WIDTH = re.compile("[\u200b\u200c\u200d\u2060\ufeff]")
 _CURRENCY = {"$", "US$", "USD"}
 _NON_DOLLAR_UNIT = re.compile(r"million|thousand|['‘’(]000\b", re.IGNORECASE)
-_PRO_FORMA = re.compile(r"pro\s*forma", re.IGNORECASE)
+# 실제 SCT가 아닌 표: Pro Forma (TSLA), 앞으로 몇 해를 가정한 "Hypothetical Summary Compensation
+# Table (2025 through 2028)" (OMC — 미래 연도가 최근 연도로 뽑힌다)
+_PRO_FORMA = re.compile(r"pro\s*forma|hypothetical", re.IGNORECASE)
 _SCT_TITLE = re.compile(r"summary compensation table", re.IGNORECASE)
 # CEO 직함 (PeoName이 없을 때만). "CEO Microsoft Commercial"·"CEO of CIB"(사업부 CEO)·"Former CEO" 제외
 _PEO = re.compile(
@@ -110,6 +112,24 @@ class SctValue(BaseModel):
     row: int
     col: int
     footnote_doc_ids: list[str] = Field(default_factory=list)
+    # 머리 열 하나가 원문 하위 머리말로 나뉜 칸들 (OMC 'Cash Portion' | 'Long-Term Equity Portion').
+    # amount는 그 합, row·col은 첫 칸, 칸마다 원문 위치는 여기에
+    parts: list[SctValue] = Field(default_factory=list)
+
+
+def _merge(a: SctValue, b: SctValue) -> SctValue:
+    """같은 머리 열 아래 하위 열 값 둘 → 합. 숫자도 대시도 아닌 칸이 있으면 그 칸 raw로 (숫자 아님)."""
+    parts = [*(a.parts or [a]), b]
+    bad = next((p for p in parts if p.amount is None and not _DASH.match(_txt(p.raw))), None)
+    nums = [p.amount for p in parts if p.amount is not None]
+    return a.model_copy(
+        update={
+            "amount": None if bad or not nums else sum(nums),
+            "raw": bad.raw if bad else " + ".join(p.raw for p in parts) if nums else a.raw,
+            "footnote_doc_ids": list(dict.fromkeys(f for p in parts for f in p.footnote_doc_ids)),
+            "parts": parts,
+        }
+    )
 
 
 class SctRow(BaseModel):
@@ -298,11 +318,61 @@ def _grid_layout(table: ParsedTable, head: _Head, r: int) -> _Layout | None:
     for c in vals:
         start = grid[r][c][0]
         hit = [(hc, key) for (s, e), hc, key in spans if s <= start < e]
-        if len(hit) != 1 or any(v[0] == hit[0][0] for v in out.values()):
-            return None  # 머리말 사이 빈 열에 떨어졌거나 한 열에 값이 둘
+        if len(hit) != 1:
+            return None  # 머리말 사이 빈 열에 떨어졌다
         out[c] = hit[0]
+    for hc, key in set(out.values()):
+        same = [c for c in vals if out[c][0] == hc]
+        if len(same) > 1 and not _split_by_sub_heads(
+            table, hr, hc, key, [grid[r][c][0] for c in same]
+        ):
+            return None  # 한 열에 값이 둘인데 원문 하위 머리말로 나뉘지 않았다
     marks = _attach_marks(row, vals)
     return None if marks is None else (out, marks)
+
+
+def _sub_head_rows(table: ParsedTable, hr: int) -> int:
+    """머리행 바로 아래 하위 머리말 줄 수: 숫자 없고, 글자 칸이 모두 여러 열에 걸친 구성 항목 머리 칸
+    범위 안에 든 줄 (OMC 'Incentive Award' / 'Cash Portion' … / 'RSUs/Options')."""
+    rows, grid = table.rows, table.grid
+    if len(grid) != len(rows):
+        return 0
+    heads = [
+        (s, e)
+        for (s, e), t in zip(grid[hr], rows[hr], strict=False)
+        if e - s > 1 and _key_of(_txt(t)) in COMPONENTS
+    ]
+    n = 0
+    for i in range(hr + 1, len(rows)):
+        cells = [(g, t) for g, t in zip(grid[i], rows[i], strict=False) if _kind(t) == "val"]
+        if (
+            len(grid[i]) != len(rows[i])
+            or not cells
+            or any(_amount(t) is not None for _, t in cells)
+            or not all(any(lo <= s and e <= hi for lo, hi in heads) for (s, e), _ in cells)
+        ):
+            break
+        n += 1
+    return n
+
+
+def _split_by_sub_heads(
+    table: ParsedTable, hr: int, hc: int, key: str | None, starts: list[int]
+) -> bool:
+    """머리행 hr의 hc 칸 아래 (숫자 없는) 머리말 줄들에 그 칸 범위 안 하위 머리 칸이 있고,
+    값 칸마다 서로 다른 하위 칸 아래에 놓이는지 (OMC 'Incentive Award' → 'Cash Portion' |
+    'Value of Long-Term Equity Portion'). 구성 항목 열만."""
+    if key not in COMPONENTS:
+        return False
+    lo, hi = table.grid[hr][hc]
+    subs = [  # 머리 칸 전체 폭 줄('Incentive Award')은 빼고
+        (s, e)
+        for i in range(hr + 1, hr + 1 + _sub_head_rows(table, hr))
+        for (s, e), t in zip(table.grid[i], table.rows[i], strict=True)
+        if _kind(t) == "val" and lo <= s and e <= hi and (s, e) != (lo, hi)
+    ]
+    owners = [frozenset(j for j, (s, e) in enumerate(subs) if s <= x < e) for x in starts]
+    return all(owners) and all(not a & b for k, a in enumerate(owners) for b in owners[k + 1 :])
 
 
 def _positional_layout(table: ParsedTable, head: _Head, r: int, carry: bool) -> _Layout | None:
@@ -456,6 +526,8 @@ def _parse_table(table: ParsedTable) -> CompExtraction:
     for row in ex.rows:  # 값 위치는 원문 행 번호로 (나눈 행의 raw는 그 칸의 해당 해 값)
         for v in row.values.values():
             v.row = origin[v.row]
+            for p in v.parts:
+                p.row = origin[p.row]
     return ex
 
 
@@ -472,7 +544,7 @@ def _parse_rows(table: ParsedTable) -> CompExtraction:
             ex.issues.append(f"{table.doc_id}: 달러 단위가 아닌 열 ({_txt(table.rows[hr][hc])!r})")
     people: list[_Person] = []
     pending: _Person | None = None  # 연도 없이 이름만 있는 행 (다음 행이 직함·값)
-    for r in range(hr + 1, len(table.rows)):
+    for r in range(hr + 1 + _sub_head_rows(table, hr), len(table.rows)):
         if not any(_kind(t) == "val" for t in table.rows[r]):
             continue  # 값 없는 행: 열 기호 줄 "(a) (b) …"·마커만 있는 줄
         lay = _layout(table, head, r, carry=bool(people))
@@ -512,7 +584,8 @@ def _parse_rows(table: ParsedTable) -> CompExtraction:
                 elif _amount(t) is not None or not _DASH.match(t):
                     unknown.append(t)  # 열 KEY를 모르는 칸의 값 → 합계를 믿을 수 없다
             else:
-                vals[key] = _value(table, r, c, (hr, hc), mk)
+                v = _value(table, r, c, (hr, hc), mk)
+                vals[key] = _merge(vals[key], v) if key in vals else v
         year = vals.pop("year", None)
         if (
             people

@@ -131,3 +131,36 @@ def test_pro_forma_sct_is_not_picked() -> None:
     <tr><td>Jane Roe, CEO</td><td>2025</td><td>80</td><td>80</td></tr></table>"""
     ex = extract_sct(parse_def14a(html))
     assert [r.year for r in ex.rows] == [2025] and ex.table_doc_id == "SEC-SCT-2-TABLE-1"
+
+
+def test_omc_incentive_column_split_into_labeled_sub_columns() -> None:
+    # 유형: 'Non-Equity Incentive Plan Compensation (1)' 머리 칸 하나 아래 'Incentive Award' →
+    # 'Cash Portion' | 'Value of Long-Term Equity Portion at Grant Date / RSUs/Options' 두 하위 열.
+    # 두 하위 칸 값은 그 머리 열 하나의 값(합)이고, 칸마다 원문 위치를 parts에 남긴다.
+    _, ex = _load("omc")
+    assert ex.confidence == "high" and ex.issues == []
+    assert len(ex.rows) == 12
+    wren_23 = _by(ex, "John D. Wren", 2023).values
+    neip = wren_23["non_equity_incentive"]
+    assert neip.amount == 9_500_000 + 2_500_000
+    assert [(p.raw, p.amount) for p in neip.parts] == [
+        ("9,500,000", 9_500_000),
+        ("2,500,000", 2_500_000),
+    ]
+    assert len({(p.row, p.col) for p in neip.parts}) == 2
+    assert wren_23["total"].amount == 20_150_620
+    wren_25 = _by(ex, "John D. Wren", 2025).values
+    assert wren_25["option_awards"].amount == 69_280_000
+    assert wren_25["non_equity_incentive"].amount is None  # 두 하위 칸 모두 '—'
+    assert _by(ex, "Daryl D. Simm", 2024).values["non_equity_incentive"].amount == 5_000_000
+
+
+def test_two_values_under_one_header_without_sub_headers_stay_low() -> None:
+    # 하위 머리말 없이 한 머리 칸(colspan 2) 아래 값이 둘이면 어느 값인지 모른다 → low 그대로
+    html = """<p><b>Summary Compensation Table</b></p><table>
+    <tr><td>Name</td><td>Year</td><td>Salary ($)</td><td colspan="2">Bonus ($)</td>
+        <td>All Other Compensation ($)</td><td>Total ($)</td></tr>
+    <tr><td>Jane Roe, CEO</td><td>2025</td><td>100</td><td>20</td><td>30</td><td>50</td>
+        <td>200</td></tr></table>"""
+    ex = extract_sct(parse_def14a(html))
+    assert ex.confidence == "low" and ex.rows == []
