@@ -7,7 +7,13 @@ from __future__ import annotations
 
 import re
 
-from kic_proxy_agent.ingest.comp_extract import CompExtraction, SctRow, peo_name_matches, peo_rows
+from kic_proxy_agent.ingest.comp_extract import (
+    CompExtraction,
+    SctRow,
+    fiscal_year_of,
+    peo_name_matches,
+    peo_rows,
+)
 from kic_proxy_agent.ingest.def14a_parser import ParsedDef14A, XbrlFact
 from kic_proxy_agent.schemas import (
     AgendaType,
@@ -26,7 +32,10 @@ def _ctx_year(parsed: ParsedDef14A, fact: XbrlFact) -> str | None:
     ctx = parsed.contexts.get(fact.context_ref)
     if ctx is None:
         return None
-    return (ctx.end_date or ctx.instant or "")[:4] or None
+    if ctx.end_date:  # 1월 첫 주에 끝나는 52/53주 회계연도는 앞 해 (EXEL)
+        year = fiscal_year_of(ctx.end_date)
+        return str(year) if year else None
+    return (ctx.instant or "")[:4] or None
 
 
 def _individual(parsed: ParsedDef14A, fact: XbrlFact) -> str | None:
@@ -107,17 +116,43 @@ def _peo_members(parsed: ParsedDef14A) -> set[str]:
     }
 
 
-def _member_fact(parsed: ParsedDef14A, name: str, year: int, member: str) -> XbrlFact | None:
-    """그해 그 멤버의 값 있는 사실 하나 (중복 태그 값이 서로 다르면 고르지 않는다)."""
-    picked = [
+def _member_facts(parsed: ParsedDef14A, name: str, year: int, member: str) -> list[XbrlFact]:
+    """그해 그 멤버의 name 사실 전부 (xsi:nil 포함)."""
+    return [
         f
         for f in parsed.facts
-        if f.name == name
-        and f.value is not None
-        and _ctx_year(parsed, f) == str(year)
-        and _individual(parsed, f) == member
+        if f.name == name and _ctx_year(parsed, f) == str(year) and _individual(parsed, f) == member
     ]
-    return picked[0] if picked and len({f.value for f in picked}) == 1 else None
+
+
+def _member_fact(parsed: ParsedDef14A, name: str, year: int, member: str) -> XbrlFact | None:
+    """그해 그 멤버의 값 있는 사실 하나.
+
+    중복 태그 값이 서로 다르면 고르지 않는다. 단 표마다 반올림만 다른 중복(AFG 11,042,500 /
+    11,042,543)은 차이가 허용치 안일 때 첫 사실을 고르고, _check_peo가 중복 값 모두와 대조한다.
+    """
+    picked = [f for f in _member_facts(parsed, name, year, member) if f.value is not None]
+    values = [f.value for f in picked if f.value is not None]
+    if not values or max(values) - min(values) > XBRL_TOLERANCE_USD:
+        return None
+    return picked[0]
+
+
+def _not_peo_that_year(
+    parsed: ParsedDef14A, year: int, member: str, row: SctRow | None, peo_names: set[str]
+) -> bool:
+    """그해 PEO가 아니었다고 태그된 멤버인가 (전임·후임 PEO를 PVP 표에 0·'N/A'로 둔 공시).
+
+    - 값이 모두 0 (LUV Kelly·OSCR Schlosser): 그 사람 SCT 행이 그해 PEO 행(PeoName·CEO 직함)이 아니면
+    - 값이 모두 nil (WDAY Fernandez): 그해 SCT 행 자체가 없을 때만. 행이 있으면 그해 일부를 PEO로
+      일했는데 값을 못 읽은 것일 수 있다 (SNOW Slootman) → 대조 불가(missing)로 둔다
+    """
+    facts = _member_facts(parsed, PEO_TOTAL, year, member)
+    if not facts:
+        return False
+    if all(f.value == 0 for f in facts):
+        return row is None or row.name not in peo_names
+    return all(f.value is None for f in facts) and row is None
 
 
 def _member_row(ex: CompExtraction, parsed: ParsedDef14A, year: int, member: str) -> SctRow | None:
@@ -134,8 +169,12 @@ def _check_peo(
     cap: XbrlFact | None,
     latest: int | None,
     member: str | None = None,
+    duplicates: list[float] | None = None,
 ) -> PeoReconciliation:
-    """PEO 한 명의 대조. 값·표·행·연도 중 하나라도 믿을 수 없으면 missing."""
+    """PEO 한 명의 대조. 값·표·행·연도 중 하나라도 믿을 수 없으면 missing.
+
+    duplicates: 같은 멤버·연도 중복 사실 값 — 하나라도 SCT와 허용치 넘게 다르면 mismatch.
+    """
     sct_value = row.values.get("total")
     sct = sct_value.amount if sct_value else None
     xbrl = total.value if total else None
@@ -153,7 +192,9 @@ def _check_peo(
     if reason:
         status = "missing"
     else:
-        status = "mismatch" if abs(sct - xbrl) > XBRL_TOLERANCE_USD else "matched"
+        values = [xbrl, *(duplicates or [])]
+        far = any(abs(sct - v) > XBRL_TOLERANCE_USD for v in values)
+        status = "mismatch" if far else "matched"
     return PeoReconciliation(
         name=row.name,
         member=member,
@@ -192,12 +233,16 @@ def _peo_checks(
         total = _fact_for_year(parsed, PEO_TOTAL, year, row.name)
         cap = _fact_for_year(parsed, PEO_CAP, year, row.name)
         return [_check_peo(parsed, ex, row, total, cap, latest)], None
+    year_facts = [
+        f for f in parsed.facts if f.name == PEO_TOTAL and _ctx_year(parsed, f) == str(year)
+    ]
+    member_values = {f.value for f in year_facts if _individual(parsed, f)}
     if any(
-        _individual(parsed, f) is None
-        for f in parsed.facts
-        if f.name == PEO_TOTAL and _ctx_year(parsed, f) == str(year)
+        _individual(parsed, f) is None and f.value is not None and f.value not in member_values
+        for f in year_facts
     ):
-        # 멤버 사실과 멤버 아닌 사실이 섞인 해: 어느 PEO 값인지 모르는 사실을 버리지 않는다
+        # 멤버 사실과 멤버 아닌 사실이 섞인 해: 어느 PEO 값인지 모르는 사실을 버리지 않는다.
+        # 멤버 사실 값을 그대로 되풀이한 멤버 아닌 사실(BMRN·QSR·CARG PVP 표 합계 열)은 정보가 같다
         return (
             [],
             f"{year} 회계연도 ecd:PeoTotalCompAmt에 IndividualAxis 멤버 아닌 사실이 섞여 있음",
@@ -211,13 +256,19 @@ def _peo_checks(
             # 일 때만 '그해 값 미공시(N/A)'로 보고 대조에서 뺀다
             return [], f"{year} 회계연도 PEO {r.name}의 XBRL 멤버 사실을 찾지 못함"
     checks = []
+    peo_names = {r.name for r in rows}
     for m in members:
         row = _member_row(ex, parsed, year, m)
+        if _not_peo_that_year(parsed, year, m, row, peo_names):
+            continue  # 그해 PEO가 아니었다고 태그된 전임·후임 PEO는 대조하지 않는다
         if row is None:
             return [], f"{year} 회계연도 PEO {m}의 SCT 행을 하나로 특정 못 함"
         total = _member_fact(parsed, PEO_TOTAL, year, m)
         cap = _member_fact(parsed, PEO_CAP, year, m)
-        checks.append(_check_peo(parsed, ex, row, total, cap, latest, m))
+        dups = [f.value for f in _member_facts(parsed, PEO_TOTAL, year, m) if f.value is not None]
+        checks.append(_check_peo(parsed, ex, row, total, cap, latest, m, dups))
+    if not checks:
+        return [], f"{year} 회계연도 PEO 멤버 사실이 모두 0·nil"
     return checks, None
 
 
