@@ -15,6 +15,7 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Protocol
 
+from kic_proxy_agent.engine.precedent_lookup import prior_votes_for_bundle
 from kic_proxy_agent.engine.pretier_inputs import PreTierInputsReport, connect_pretier_inputs
 from kic_proxy_agent.engine.quality_gate import reconcile_xbrl
 from kic_proxy_agent.ingest.additional_filings import build_additional_filing_event
@@ -36,6 +37,7 @@ from kic_proxy_agent.schemas import (
     HoldingRecord,
     MeetingBundle,
     MeetingVoteResult,
+    NpxVoteRecord,
 )
 
 SAMPLES_DIR = Path(__file__).resolve().parents[3] / "data" / "samples"
@@ -123,11 +125,13 @@ class EdgarSecProvider:
         *,
         holdings: list[HoldingRecord] | None = None,
         vote_results: list[MeetingVoteResult] | None = None,
+        npx_records: list[NpxVoteRecord] | None = None,
     ) -> None:
         self.client = client or EdgarClient()
         self.comp_fallback = comp_fallback  # 보수 표 mini 폴백 (#13, 기본 없음)
         self.holdings = holdings  # KIC 13F 보유 (#6, 없으면 비중 유지)
         self.vote_results = vote_results  # 8-K 5.07 결과 (#6, 없으면 지지율 미기재)
+        self.npx_records = npx_records  # KIC N-PX 투표 (#19, 있으면 작년 투표를 candidate 선례로)
         self.director_extractions: dict[str, DirectorExtraction] = {}
         self.agenda_warnings: dict[str, list[str]] = {}  # meeting_id -> 안건 생성 경고
         self.pretier_reports: dict[str, PreTierInputsReport] = {}
@@ -217,6 +221,8 @@ class EdgarSecProvider:
             # 주총일을 못 찾으면 DEF 14A 접수일 기준 1년 안의 경쟁 서식만 본다
             contest_since=None if bundle.meeting_date else _year_before(def14a.filing_date),
         )
+        if self.npx_records is not None:
+            bundle.prior_kic_votes = prior_votes_for_bundle(self.npx_records, bundle)
         self.pretier_reports[meeting_id] = report
         self.bundles[meeting_id] = bundle
         return bundle
