@@ -60,8 +60,13 @@ _MEETING = re.compile(
     r"([A-Z][a-z]+ \d{1,2}, \d{4})"
     # 주총 문맥일 때만: "annual meeting … will be conducted in an audio-only format on Monday,
     # March 2, 2026"(NDSN). 'meeting' 없이 쓰면 액면분할·실적발표 날짜를 잡는다
-    r"|[Mm]eeting[^.]{0,60}?(?:will be (?:conducted|hosted)|will take place)\b[^.]{0,80}?\bon\s+"
-    r"(?:[A-Z][a-z]+day,\s+)?([A-Z][a-z]+ \d{1,2}, \d{4})"
+    # 문장 끝이 아닌 점(주소 "virtualshareholdermeeting.com/MSFT25")은 건너뛴다 (#30 MSFT·TMO)
+    r"|[Mm]eeting(?:[^.]|\.(?=\S)){0,60}?"
+    r"(?:will be (?:conducted|hosted)|will take place|[Tt]o [Bb]e [Hh]eld)\b"
+    r"(?:[^.]|\.(?=\S)){0,80}?\bon\s+(?:[A-Z][a-z]+day,\s+)?([A-Z][a-z]+ \d{1,2}, \d{4})"
+    # 주총 안내 칸 "When: Monday, May 4, 2026"(LLY)·"Date: December 5, 2025"(MSFT).
+    # 앞에 단어가 붙은 "Record Date:"·"Grant Date:"(TSLA 2018 보상)는 제외
+    r"|(?<![A-Za-z] )(?<![A-Za-z])(?:When|Date)\s*:\s*(?:[A-Z][a-z]+day,\s+)?([A-Z][a-z]+ \d{1,2}, \d{4})"
 )
 _MAX_HEADING = 150
 # 굵지 않은 안건 헤딩(글자 크기·색으로만 구분, 표 첫 행 등): "ITEM 1— ELECTION OF DIRECTORS",
@@ -803,7 +808,8 @@ def parse_def14a(html: str | bytes, prefix: str = "SEC") -> ParsedDef14A:
     dates = []
     for m in _MEETING.finditer(full):
         try:
-            dates.append(datetime.strptime(m.group(1) or m.group(2), "%B %d, %Y").date())
+            raw = next(g for g in m.groups() if g)
+            dates.append(datetime.strptime(raw, "%B %d, %Y").date())
         except ValueError:
             continue
     out.meeting_date_candidates = sorted({d.isoformat() for d in dates})
