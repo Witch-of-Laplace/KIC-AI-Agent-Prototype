@@ -35,8 +35,9 @@ COLUMNS: list[tuple[str, re.Pattern[str]]] = [
     ),
     ("all_other", re.compile(r"all other", re.IGNORECASE)),
     # "Restricted Stock Units"·"Stock Options" (UTHR)도 주식·옵션 보상 열
-    ("stock_awards", re.compile(r"stock awards?|restricted stock", re.IGNORECASE)),
-    ("option_awards", re.compile(r"option awards?|stock options?", re.IGNORECASE)),
+    # "RSUs ($)" (SMR)도 주식 보상 열, "Option/SAR Awards" (L)도 옵션 보상 열
+    ("stock_awards", re.compile(r"stock awards?|restricted stock|\bRSUs?\b", re.IGNORECASE)),
+    ("option_awards", re.compile(r"option(?:/SARs?)? awards?|stock options?", re.IGNORECASE)),
     # 머리말 뒤에 붙은 각주 숫자("Bonus1 ($)", WFC)도 같은 열
     ("salary", re.compile(r"\bsalary(?![a-z])", re.IGNORECASE)),
     ("bonus", re.compile(r"\bbonus(?![a-z])", re.IGNORECASE)),
@@ -44,12 +45,14 @@ COLUMNS: list[tuple[str, re.Pattern[str]]] = [
 ]
 _VALUE_KEYS = {k for k, _ in COLUMNS[2:]}
 COMPONENTS = [k for k, _ in COLUMNS if k not in ("name", "year", "total", "total_supplemental")]
-_DASH = re.compile(r"^\$?\s*(?:[—–-]+|N/?A)$", re.IGNORECASE)  # 값 없는 칸: —, $— (AXON), N/A
+# 값 없는 칸: —, $— (AXON), N/A, -0- (UDR)
+_DASH = re.compile(r"^\$?\s*(?:[—–-]+|N/?A|-0-)$", re.IGNORECASE)
 _MARKERS = re.compile(r"\(\d{1,2}\)|[*†‡§]")
 _MARK_ONLY = re.compile(r"^(?:\(\d{1,2}\)|\([a-z]\)|[*†‡§])+$")  # 각주 마커만 든 칸
 _TRAIL_MARKS = re.compile(r"(?<=[\d)])\s*(?:\(\d{1,2}\)|\([a-z]\)|[*†‡§])+$")
 # 여는 괄호가 빠진 각주 "786,06810)" (CRWV): 천 단위 세 자리 뒤에 붙은 "10)"는 숫자가 아니다
 _BROKEN_MARK = re.compile(r"(?<=,\d{3})\d{1,2}\)$")
+_LEAD_MARKS = re.compile(r"^(?:\(\d{1,2}\)|\([a-z]\)|[*†‡§])+\s*(?=[$\d])")  # "(6) 38,686" (SMR)
 _ZERO_WIDTH = re.compile("[\u200b\u200c\u200d\u2060\ufeff]")
 _CURRENCY = {"$", "US$", "USD"}
 _NON_DOLLAR_UNIT = re.compile(r"million|thousand|['‘’(]000\b", re.IGNORECASE)
@@ -72,6 +75,8 @@ _SUM_TOLERANCE = 1.0  # SCT는 달러 단위 반올림
 _SUM_REL_TOLERANCE = 1e-4
 _SUM_MAX_TOLERANCE = 100.0
 _MIN_PARTIAL_COMPONENTS = 3  # 열이 생략된 표도 구성 항목이 이만큼 있으면 합계를 본다
+_HEADER_STACK = 8  # 여러 줄 머리말을 위로 합쳐 보는 최대 줄 수
+_YEAR = re.compile(r"^(?:19|20)\d{2}$")
 
 
 def _txt(raw: str) -> str:
@@ -89,7 +94,8 @@ def _kind(raw: str) -> str:
 
 def _amount(raw: str) -> float | None:
     """값 칸 숫자: 폭 없는 공백·끝에 붙은 각주 마커 여러 개((2)(3)…)를 떼고 parse_number."""
-    return parse_number(_BROKEN_MARK.sub("", _TRAIL_MARKS.sub("", _txt(raw))))
+    t = _LEAD_MARKS.sub("", _TRAIL_MARKS.sub("", _txt(raw)))
+    return parse_number(_BROKEN_MARK.sub("", t))
 
 
 class SctValue(BaseModel):
@@ -161,13 +167,101 @@ def _value(
 _Head = tuple[int, list[tuple[int, str | None]]]
 
 
+def _key_of(text: str) -> str | None:
+    return next((k for k, p in COLUMNS if p.search(text)), None)
+
+
+def _stacked(table: ParsedTable, r: int) -> list[tuple[int, str]] | None:
+    """r행 칸마다 바로 위 머리말 줄(숫자 없는 줄)에서 그 칸 격자 범위 안에 든 칸 글자를 위에서부터 잇는다.
+
+    여러 줄로 쌓인 머리말 "Name and / Principal Position", "Fiscal / Year" (CAG·UDR·ORLY·RBLX).
+    여러 열에 걸친 칸(표 제목 줄 등)은 어느 열에도 넣지 않는다. 위에 머리말 줄이 없으면 None.
+    """
+    rows, grid = table.rows, table.grid
+    if len(grid) != len(rows) or len(grid[r]) != len(rows[r]):
+        return None
+    top = r
+    while (
+        top > 0
+        and r - top < _HEADER_STACK
+        and len(grid[top - 1]) == len(rows[top - 1])
+        and not any(_amount(t) is not None for t in rows[top - 1])
+    ):
+        top -= 1
+    if top == r:
+        return None
+    out = []
+    for c, (s, e) in enumerate(grid[r]):
+        parts = [
+            _txt(rows[i][j])
+            for i in range(top, r + 1)
+            for j, (s2, e2) in enumerate(grid[i])
+            if s <= s2 and e2 <= e and _kind(rows[i][j])
+        ]
+        if parts:
+            out.append((c, " ".join(parts)))
+    return out
+
+
+def _year_gap(table: ParsedTable, r: int, cols: list[tuple[int, str | None]]) -> int | None:
+    """머리말에 Year가 없을 때 이름 열과 다음 열 사이 빈 머리말 칸 중 아래 값이 모두 연도인 칸 (PRU).
+
+    그런 칸이 정확히 하나일 때만 그 칸 번호, 아니면 None.
+    """
+    grid = table.grid
+    if len(grid) != len(table.rows) or not cols or cols[0][1] != "name" or len(cols) < 2:
+        return None
+    lo, hi = grid[r][cols[0][0]][1], grid[r][cols[1][0]][0]
+    hits = []
+    for c, (s, e) in enumerate(grid[r]):
+        if not lo <= s < hi or _kind(table.rows[r][c]):
+            continue
+        below = [
+            _txt(table.rows[i][j])
+            for i in range(r + 1, len(table.rows))
+            if len(grid[i]) == len(table.rows[i])
+            for j, (s2, _) in enumerate(grid[i])
+            if s <= s2 < e and _kind(table.rows[i][j]) == "val"
+        ]
+        if below and all(_YEAR.match(t) for t in below):
+            hits.append(c)
+    return hits[0] if len(hits) == 1 else None
+
+
 def _header(table: ParsedTable) -> _Head | None:
-    """Year·Total 열이 있는 첫 행 → (행 번호, [(칸 번호, 열 KEY)]) (빈 칸·통화 기호 칸 제외)."""
+    """Year·Total 열이 있는 첫 행 → (행 번호, [(칸 번호, 열 KEY)]) (빈 칸·통화 기호 칸 제외).
+
+    한 줄 머리말이 없으면 여러 줄로 쌓인 머리말(_stacked)을, 그것도 없으면 Year 머리말 없이
+    연도만 든 열(_year_gap)을 본다. 한 줄 머리말이 있어도 같은 행의 쌓인 머리말이 같은 열 KEY를
+    모두 유지하며 열 KEY를 더 알려 주면 그쪽을 쓴다 (RBLX "Stock / Awards").
+    """
+    found: list[tuple[int, list[tuple[int, str]]]] = []
     for r, row in enumerate(table.rows):
-        cells = [(c, _txt(t)) for c, t in enumerate(row) if _kind(t)]
-        keys = [next((k for k, p in COLUMNS if p.search(t)), None) for _, t in cells]
+        found.append((r, [(c, _txt(t)) for c, t in enumerate(row) if _kind(t)]))
+    for r, cells in found:
+        keys = [_key_of(t) for _, t in cells]
         if "total" in keys and "year" in keys:
-            return r, [(c, k) for (c, _), k in zip(cells, keys, strict=True)]
+            head = list(zip((c for c, _ in cells), keys, strict=True))
+            stacked = _stacked(table, r)
+            if stacked:
+                more = {c: _key_of(t) for c, t in stacked}
+                if all(more.get(c) == k for c, k in head if k) and sum(
+                    1 for k in more.values() if k
+                ) > sum(1 for _, k in head if k):
+                    return r, list(more.items())
+            return r, head
+    for r, _ in found:
+        stacked = _stacked(table, r)
+        keys = [_key_of(t) for _, t in stacked or []]
+        if "total" in keys and "year" in keys:
+            return r, [(c, k) for (c, _), k in zip(stacked or [], keys, strict=True)]
+    for r, cells in found:
+        head = [(c, _key_of(t)) for c, t in cells]
+        keys = {k for _, k in head}
+        if {"name", "salary", "total"} <= keys and "year" not in keys:
+            gap = _year_gap(table, r, head)
+            if gap is not None:
+                return r, sorted([*head, (gap, "year")])
     return None
 
 
@@ -321,6 +415,13 @@ def _parse_table(table: ParsedTable) -> CompExtraction:
         lay = _layout(table, head, r, carry=bool(people))
         texts = [_txt(t) for t in table.rows[r] if _kind(t) == "val"]
         title_only = len(texts) == 1 and _TEXT_ONLY.match(texts[0]) and not _DASH.match(texts[0])
+        if title_only and "name" not in header_keys:
+            # 머리말에 이름 열이 없는 표 (IQV·L): 표 폭 한 줄에 이름·직함만, 아래 행이 연도·값
+            c = next(c for c, t in enumerate(table.rows[r]) if _kind(t) == "val")
+            pending = pending or _Person([], [])
+            pending.lines.append(_MARKERS.sub("", texts[0]).strip())
+            pending.fns += _fns(table, (r, c))
+            continue
         if lay is None and people and pending is None and title_only:
             people[-1].lines.append(_MARKERS.sub("", texts[0]).strip())  # 직함만 든 짧은 줄 (HALO)
             continue
@@ -420,6 +521,12 @@ def _sct_like(table: ParsedTable) -> bool:
     return head is not None and {"name", "year", "salary", "total"} <= {k for _, k in head[1]}
 
 
+def _title_rows(table: ParsedTable) -> str:
+    """머리행 위 표 안 줄 글자 — 표 첫 줄에 든 제목 "Summary Compensation Table" (SMR·ORLY)."""
+    head = _header(table)
+    return " ".join(_txt(t) for row in table.rows[: head[0] if head else 0] for t in row)
+
+
 def _sct_candidates(parsed: ParsedDef14A) -> list[ParsedTable]:
     """SCT 후보 표: 머리행에 Name·Year·Salary·Total이 있고, 제목이 'Summary Compensation Table'.
 
@@ -429,7 +536,7 @@ def _sct_candidates(parsed: ParsedDef14A) -> list[ParsedTable]:
     heads = {s.doc_id: s.heading for s in parsed.sections}
 
     def titled(t: ParsedTable) -> bool:
-        texts = [heads.get(t.section_doc_id, ""), t.caption]
+        texts = [heads.get(t.section_doc_id, ""), t.caption, _title_rows(t)]
         return any(_SCT_TITLE.search(x) for x in texts) and not any(
             _PRO_FORMA.search(x) for x in texts
         )
