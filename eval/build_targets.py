@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -37,6 +38,20 @@ ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_KIC_DIR = ROOT / "data" / "cache" / "kic"
 DEFAULT_EDGAR_CACHE_DIR = ROOT / "data" / "cache" / "edgar"
 DEFAULT_TARGETS_DIR = ROOT / "data" / "targets"
+
+
+def _load_sec_user_agent(paths: tuple[Path, ...] | None = None) -> None:
+    """SEC_USER_AGENT가 환경 변수에 없으면 .env에서 읽는다 (값은 출력하지 않음)."""
+    if "SEC_USER_AGENT" in os.environ:
+        return
+    for path in paths or (Path(".env"), ROOT / ".env"):
+        if not path.is_file():
+            continue
+        for line in path.read_text(encoding="utf-8").splitlines():
+            key, sep, value = line.partition("=")
+            if sep and key.strip() == "SEC_USER_AGENT":
+                os.environ["SEC_USER_AGENT"] = value.strip().strip('"').strip("'")
+                return
 
 
 def load_cached_kic_data(
@@ -110,6 +125,7 @@ def _resolve_def14a_filter(
     f_elig, f_excl, f_unk = set(), set(), set()
     if pending:
         if edgar_client is None:
+            _load_sec_user_agent()
             from kic_proxy_agent.ingest.edgar_client import EdgarClient
 
             edgar_client = EdgarClient(cache_dir=edgar_cache_dir or DEFAULT_EDGAR_CACHE_DIR)
@@ -281,7 +297,7 @@ def main(argv: list[str] | None = None) -> int:
             check_def14a=args.check_def14a,
             def14a_since=args.def14a_since,
         )
-    except (FileNotFoundError, ValueError, OSError) as exc:
+    except (FileNotFoundError, ValueError, OSError, RuntimeError) as exc:
         print(f"[실패] {exc}", file=sys.stderr)
         return 1
 
