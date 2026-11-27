@@ -291,6 +291,31 @@ def test_cli_batch(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert (tmp_path / "o" / "summary.json").exists()
 
 
+def test_cli_batch_offline_replays_recorded_submissions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """온라인 batch가 submissions까지 남기면 --offline --force로 SEC_USER_AGENT 없이 재추출된다."""
+    from kic_proxy_agent.ingest.edgar_client import recording_transport
+
+    monkeypatch.delenv("SEC_USER_AGENT", raising=False)
+    monkeypatch.chdir(tmp_path)  # .env를 읽지 않게
+    cache, samples = tmp_path / "e", tmp_path / "s.csv"
+    samples.write_text("cik,year\n111,2026\n", encoding="utf-8")
+    args = ["batch", str(samples), "--out", str(tmp_path / "o"), "--cache-dir", str(cache)]
+
+    assert main([*args, "--offline"]) == 1  # 기록 전: 캐시에 submissions 없음 → 실패
+    assert "오프라인 모드" in capsys.readouterr().err
+
+    recorded = recording_transport(cache, FakeTransport(_routes("111")))
+    online = make_client(cache, FakeTransport({}))
+    online.transport = recorded
+    run_batch([SampleEntry("111", 2026)], EdgarSecProvider(online), tmp_path / "first")
+
+    assert main([*args, "--offline", "--force"]) == 0
+    summary = json.loads((tmp_path / "o" / "summary.json").read_text(encoding="utf-8"))
+    assert summary["failed"] == 0 and summary["companies"][0]["from_cache"] is False
+
+
 def test_meeting_date_long_after_filing_is_dropped(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

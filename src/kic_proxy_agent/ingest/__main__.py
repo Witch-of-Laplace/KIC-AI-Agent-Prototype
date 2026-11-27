@@ -12,9 +12,12 @@
 - vote-results: 8-K Item 5.07 주총 결과(전년 보수 지지율)를 data/cache/kic/vote_results/ 에
 
     uv run python -m kic_proxy_agent.ingest batch samples.csv [--out data/cache/batch] [--force]
+        [--offline] [--cache-dir data/cache/edgar]
 
 - batch: 표본 목록(CSV/JSON: cik 또는 ticker, year)을 블록 1~4로 일괄 처리 (#28).
-  회사별 결과·summary.json을 --out에 쓰고, 성공분은 다시 실행해도 캐시를 쓴다
+  회사별 결과·summary.json을 --out에 쓰고, 성공분은 다시 실행해도 캐시를 쓴다.
+  온라인 실행은 공시 목록(submissions)까지 캐시에 남기므로, 파서를 고친 뒤
+  `--offline --force`로 SEC 접속·SEC_USER_AGENT 없이 같은 표본을 다시 추출할 수 있다
 
     uv run python -m kic_proxy_agent.ingest precedents data/targets/pilot_15_2026.csv
 
@@ -34,7 +37,14 @@ from pathlib import Path
 from kic_proxy_agent.engine.precedent_lookup import load_npx_records, lookup_precedents
 from kic_proxy_agent.engine.tier_engine import RuleEngine
 from kic_proxy_agent.ingest.batch import DEFAULT_BATCH_DIR, load_sample_list, run_batch
-from kic_proxy_agent.ingest.edgar_client import DEFAULT_CACHE_DIR, EdgarClient, EdgarError
+from kic_proxy_agent.ingest.edgar_client import (
+    DEFAULT_CACHE_DIR,
+    OFFLINE_USER_AGENT,
+    EdgarClient,
+    EdgarError,
+    cache_only_transport,
+    recording_transport,
+)
 from kic_proxy_agent.ingest.kic_filings import KIC_CIK, load_kic_filings
 from kic_proxy_agent.ingest.security_map import OpenFigiClient, load_ticker_ciks, resolve_ciks
 from kic_proxy_agent.ingest.vote_results import load_vote_results
@@ -118,11 +128,28 @@ def _vote_results(argv: list[str], client: EdgarClient) -> int:
     return 1 if failed else 0
 
 
+def _client_options(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--offline", action="store_true", help="캐시만 사용 (SEC 접속 없음)")
+    parser.add_argument("--cache-dir", type=Path, default=DEFAULT_CACHE_DIR)
+
+
+def _batch_client(argv: list[str]) -> EdgarClient:
+    """--offline이면 캐시만 읽고, 아니면 submissions까지 캐시에 남겨 다음 --offline 재생에 쓴다."""
+    parser = argparse.ArgumentParser(add_help=False)
+    _client_options(parser)
+    args, _ = parser.parse_known_args(argv)
+    if args.offline:
+        transport = cache_only_transport(args.cache_dir)
+        return EdgarClient(OFFLINE_USER_AGENT, cache_dir=args.cache_dir, transport=transport)
+    return EdgarClient(cache_dir=args.cache_dir, transport=recording_transport(args.cache_dir))
+
+
 def _batch(argv: list[str], client: EdgarClient) -> int:
     parser = argparse.ArgumentParser(description="평가 표본 일괄 수집·추출 (블록 1~4)")
     parser.add_argument("samples", type=Path, help="표본 목록 CSV/JSON (cik 또는 ticker, year)")
     parser.add_argument("--out", type=Path, default=DEFAULT_BATCH_DIR)
     parser.add_argument("--force", action="store_true", help="성공 캐시를 무시하고 다시 실행")
+    _client_options(parser)  # 클라이언트는 main에서 _batch_client로 만든다
     args = parser.parse_args(argv)
     entries = load_sample_list(args.samples)
     summary = run_batch(entries, EdgarSecProvider(client), args.out, force=args.force)
@@ -201,7 +228,12 @@ def main(
     if argv and argv[0] in SUBCOMMANDS:
         try:
             _load_dotenv()
-            edgar = client or EdgarClient()
+            if client is not None:
+                edgar = client
+            elif argv[0] == "batch":
+                edgar = _batch_client(argv[1:])
+            else:
+                edgar = EdgarClient()
             if argv[0] == "kic":
                 return _kic(argv[1:], edgar, figi)
             return SUBCOMMANDS[argv[0]](argv[1:], edgar)
