@@ -21,7 +21,8 @@ from kic_proxy_agent.schemas import AgendaItem
 
 # 열 KEY와 머리말 패턴 (위에서부터 먼저 맞는 것). total 외 7개가 SCT 구성 항목.
 COLUMNS: list[tuple[str, re.Pattern[str]]] = [
-    ("name", re.compile(r"\bnamed?\b", re.IGNORECASE)),  # "Named Executive and …" (MSFT)
+    # "Named Executive and …" (MSFT), "Officer and Principal Position" (APD)
+    ("name", re.compile(r"\bnamed?\b|^officer and principal position", re.IGNORECASE)),
     ("year", re.compile(r"^(fiscal )?year\b", re.IGNORECASE)),
     # "Total Without Change in Pension" (DOW): Total·구성 항목이 아닌 보조 열 (연금 열보다 먼저 본다)
     ("total_supplemental", re.compile(r"^total\b.*\b(without|excluding)\b", re.IGNORECASE)),
@@ -253,6 +254,14 @@ class _Person:
 _TITLE_PREFIX = {"senior", "group", "global", "interim", "acting", "co", "deputy", "lead"}
 _NAME_WORD = re.compile(r"^(?:[A-Z][\w.'’-]*|Jr\.?|Sr\.?|de|van|von|da|del|la)$")
 _QUOTES = "“”\"'‘’()"
+# 직함 단어(_TITLE) 앞에 오는 직무 단어 — 사람 이름 단어로 보지 않는다
+_TITLE_WORDS = {
+    "human", "resources", "affairs", "general", "strategic", "strategy", "development",
+    "principal", "financial", "accounting", "operations", "operating", "legal", "technology",
+    "information", "administrative", "commercial", "corporate", "business", "marketing",
+    "communications", "investor", "relations", "compliance", "people", "product", "revenue",
+}  # fmt: skip
+_TEXT_ONLY = re.compile(r"^[^\d]*[A-Za-z][^\d]*$")  # 숫자 없는 글자 칸 (직함 줄)
 
 
 def _starts_with_name(line: str) -> bool:
@@ -262,6 +271,8 @@ def _starts_with_name(line: str) -> bool:
     words = [w for w in words if w.lower().strip(".-") not in _TITLE_PREFIX]
     # 따옴표·괄호로 감싼 별칭("John “Jack” Doe", "(Andy)")도 이름 단어로 본다
     words = [w.strip(_QUOTES) for w in words]
+    if any(w.lower() in _TITLE_WORDS for w in words):
+        return False  # 줄바꿈된 직함 "Human Resources Officer" (AVY·TREX)
     return 2 <= len(words) <= 5 and all(_NAME_WORD.match(w) for w in words)
 
 
@@ -308,6 +319,11 @@ def _parse_table(table: ParsedTable) -> CompExtraction:
         if not any(_kind(t) == "val" for t in table.rows[r]):
             continue  # 값 없는 행: 열 기호 줄 "(a) (b) …"·마커만 있는 줄
         lay = _layout(table, head, r, carry=bool(people))
+        texts = [_txt(t) for t in table.rows[r] if _kind(t) == "val"]
+        title_only = len(texts) == 1 and _TEXT_ONLY.match(texts[0]) and not _DASH.match(texts[0])
+        if lay is None and people and pending is None and title_only:
+            people[-1].lines.append(_MARKERS.sub("", texts[0]).strip())  # 직함만 든 짧은 줄 (HALO)
+            continue
         if lay is None:
             n = sum(1 for t in table.rows[r] if _kind(t) == "val")
             ex.issues.append(f"{table.doc_id} 행 {r}: 칸 수 {n} ≠ 머리행 {len(cols)}")
@@ -323,11 +339,29 @@ def _parse_table(table: ParsedTable) -> CompExtraction:
                 line_fns = _fns(table, (r, c), *mk)
             elif key is None:
                 t = _txt(table.rows[r][c])
-                if _amount(t) is not None or not _DASH.match(t):
+                if _TEXT_ONLY.match(t) and not _DASH.match(t):
+                    line = (
+                        f"{line} {_MARKERS.sub('', t).strip()}".strip()
+                    )  # 머리말 없는 직함 칸 (R)
+                elif _amount(t) is not None or not _DASH.match(t):
                     unknown.append(t)  # 열 KEY를 모르는 칸의 값 → 합계를 믿을 수 없다
             else:
                 vals[key] = _value(table, r, c, (hr, hc), mk)
         year = vals.pop("year", None)
+        if (
+            people
+            and pending is None
+            and not unknown
+            and all(_DASH.match(_txt(v.raw)) for v in vals.values())
+            and (year is None or year.amount is None or not _starts_with_name(line))
+            and not (year is None and not vals and line)
+        ):
+            # 값 칸이 모두 비었거나 '—'인 행 = 그해 보수가 없는 해 (SWKS 신임·TREX·NTRS): 행을 만들지
+            # 않고 줄바꿈된 직함만 직전 사람에게 붙인다 (첫 사람의 행은 그대로 둔다 — TSLA Musk)
+            if line:
+                people[-1].lines.append(line)
+                people[-1].fns += line_fns
+            continue
         if year is None and not vals and not unknown and line:
             if pending is None and people and _TITLE.search(line):
                 people[-1].lines.append(line)  # 값 행 아래 직함만 있는 줄 (ORCL)
