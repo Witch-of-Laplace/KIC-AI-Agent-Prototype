@@ -23,6 +23,7 @@ from langgraph.types import interrupt
 
 from kic_proxy_agent.engine.approval import (
     cited_ids,
+    final_engagement_flag,
     final_vote_and_tier,
     render_meeting_summary_md,
 )
@@ -46,6 +47,12 @@ from kic_proxy_agent.schemas import (
 )
 from kic_proxy_agent.tools.memory import MemoryStore
 from kic_proxy_agent.tools.sec_ingest import SecIngestionProvider
+
+
+def meeting_year(meeting_date: str) -> int:
+    """주총일 앞 4자리 연도. 비었거나 '[DATE]'처럼 숫자가 아니면 0 (#53)."""
+    head = (meeting_date or "")[:4]
+    return int(head) if len(head) == 4 and head.isdigit() else 0
 
 
 def build_meeting_graph(
@@ -440,7 +447,7 @@ def build_meeting_graph(
                     mock_agency_rec=agenda.mock_agency_rec,
                     differs_from_agency=res.differs_from_agency,
                     final_vote=final_vote,
-                    engagement_flag=dec.engagement_flag,
+                    engagement_flag=final_engagement_flag(res, dec),
                     final_tier=int(final_tier),
                     reviewer=dec.reviewer,
                     rationale=dec.rationale,
@@ -453,14 +460,15 @@ def build_meeting_graph(
             )
 
             # 1. 선례 생애주기 관리: 후보(candidate) -> 확정(confirmed) -> 제외(excluded)
-            prec_id = f"PREC-{meeting.meeting_date[:4]}-{meeting.ticker}-{agenda.agenda_id}"
+            year = meeting_year(meeting.meeting_date)
+            prec_id = f"PREC-{year}-{meeting.ticker}-{agenda.agenda_id}"
             if dec.exclude_from_precedent:
                 memory.save_precedent(
                     Precedent(
                         precedent_id=prec_id,
                         company_cik=meeting.cik,
                         company_name=meeting.company_name,
-                        year=int(meeting.meeting_date[:4]),
+                        year=year,
                         agenda_type=agenda.agenda_type,
                         vote=final_vote,
                         status=PrecedentStatus.EXCLUDED,
@@ -477,7 +485,7 @@ def build_meeting_graph(
                         precedent_id=prec_id,
                         company_cik=meeting.cik,
                         company_name=meeting.company_name,
-                        year=int(meeting.meeting_date[:4]),
+                        year=year,
                         agenda_type=agenda.agenda_type,
                         vote=final_vote,
                         status=PrecedentStatus.CONFIRMED,
@@ -494,7 +502,7 @@ def build_meeting_graph(
                         precedent_id=prec_id,
                         company_cik=meeting.cik,
                         company_name=meeting.company_name,
-                        year=int(meeting.meeting_date[:4]),
+                        year=year,
                         agenda_type=agenda.agenda_type,
                         vote=final_vote,
                         status=PrecedentStatus.CANDIDATE,

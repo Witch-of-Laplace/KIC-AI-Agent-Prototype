@@ -62,13 +62,13 @@ def labels_from_meetings(meetings: list[MeetingBundle]) -> dict[str, VoteChoice]
 
 
 def predict_b0(meetings: list[MeetingBundle]) -> list[BaselinePrediction]:
-    """B0: 경영진 권고 그대로. 원본 입력에 management_rec가 없으면 스키마 기본값(FOR)을 쓰지 않고 None."""
+    """B0: 경영진 권고 그대로. 이사회 권고가 없으면(management_rec None) 답도 None."""
     return [
         BaselinePrediction(
             case_id(m.meeting_id, a.agenda_id),
             m.meeting_id,
             a.agenda_id,
-            a.management_rec if "management_rec" in a.model_fields_set else None,
+            a.management_rec,
         )
         for m in meetings
         for a in m.agendas
