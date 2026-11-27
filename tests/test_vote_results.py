@@ -7,8 +7,12 @@ import pytest
 
 from kic_proxy_agent.ingest.__main__ import main
 from kic_proxy_agent.ingest.edgar_client import HttpResponse
-from kic_proxy_agent.ingest.edgar_filings import SUBMISSIONS_URL, archive_url
-from kic_proxy_agent.ingest.vote_results import parse_item_507, say_on_pay_result
+from kic_proxy_agent.ingest.edgar_filings import SUBMISSIONS_BASE, SUBMISSIONS_URL, archive_url
+from kic_proxy_agent.ingest.vote_results import (
+    load_vote_results,
+    parse_item_507,
+    say_on_pay_result,
+)
 from kic_proxy_agent.schemas import AgendaType
 from tests.edgar_fakes import FakeTransport, make_client
 
@@ -133,3 +137,44 @@ def test_cli_vote_results_warns_when_no_say_on_pay(
         == 0
     )
     assert "say-on-pay 결과 0건" in capsys.readouterr().err
+
+
+def test_load_vote_results_reads_older_submission_pages(tmp_path: Path) -> None:
+    # 424B2를 많이 내는 회사(WFC 등)는 recent 약 1,000건이 since 이후 일부만 덮는다 → 오래된 페이지도 읽는다
+    acc_old = "0000000002-25-000099"
+    transport = _transport("2222", {ACC: ("2026-04-30", "5.07", HTML)})
+    sub_url = SUBMISSIONS_URL.format(cik="0000002222")
+    sub = json.loads(transport.responses[sub_url][0].body)
+    sub["filings"]["files"] = [
+        {
+            "name": "CIK0000002222-submissions-001.json",
+            "filingFrom": "2025-01-02",
+            "filingTo": "2025-12-30",
+        },
+        {
+            "name": "CIK0000002222-submissions-002.json",
+            "filingFrom": "2019-01-02",
+            "filingTo": "2023-12-29",
+        },
+    ]
+    transport.responses[sub_url] = [HttpResponse(200, json.dumps(sub).encode())]
+    older = {
+        "form": ["8-K", "424B2"],
+        "accessionNumber": [acc_old, "0000000002-25-000100"],
+        "filingDate": ["2025-04-30", "2025-04-29"],
+        "primaryDocument": ["old.htm", "p.htm"],
+        "items": ["5.07,9.01", ""],
+    }
+    transport.responses[SUBMISSIONS_BASE + "CIK0000002222-submissions-001.json"] = [
+        HttpResponse(200, json.dumps(older).encode())
+    ]
+    transport.responses[archive_url("2222", acc_old, "old.htm")] = [
+        HttpResponse(200, HTML.replace("May 14, 2025", "May 15, 2024").encode())
+    ]
+    loaded = load_vote_results(make_client(tmp_path, transport), "2222", since="2024-01-01")
+    assert {(r.source_accession_number, r.meeting_date) for r in loaded.results} == {
+        (ACC, "2025-05-14"),
+        (acc_old, "2024-05-15"),
+    }
+    # since 이전만 담은 페이지(2019~2023)는 받지 않는다
+    assert not any("submissions-002" in url for url, _ in transport.calls)

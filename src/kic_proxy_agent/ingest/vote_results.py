@@ -17,7 +17,12 @@ from html import unescape
 from html.parser import HTMLParser
 
 from kic_proxy_agent.ingest.edgar_client import EdgarClient
-from kic_proxy_agent.ingest.edgar_filings import SUBMISSIONS_URL, download_filing, parse_submissions
+from kic_proxy_agent.ingest.edgar_filings import (
+    SUBMISSIONS_BASE,
+    SUBMISSIONS_URL,
+    download_filing,
+    parse_submissions,
+)
 from kic_proxy_agent.schemas import AgendaType, FormType, MeetingVoteResult, normalize_cik
 
 # 정규화한 머리말(_label) → 필드
@@ -98,6 +103,7 @@ _WORD = (
     r"(votes?\s+(?:cast\s+)?(?:for|against|withheld)|affirmative\s+votes?|negative\s+votes?"
     r"|shares\s*(?:\([^)]*\)\s*)?(?:were\s+)?(?:counted\s+as\s+)?(?:voted|cast)\s+(?:for|against)"
     r"|shares\s+(?:for|against)\s+the\s+proposal|shares\s+abstaining"
+    r"|(?:votes?|shares)\s+in\s+favor|shares\s+against"  # '123 shares in favor, 45 shares against'
     r"|abstentions?|broker\s+non-votes?|(?:for|against)(?=\s*[;,]|\s+and\b))"  # '123 for; 45 against'
 )
 _NUM_WORD = re.compile(rf"{_NUM}\s+{_WORD}\b", re.IGNORECASE)
@@ -481,6 +487,38 @@ class _Reader:
         self.flush_vertical()
 
 
+# 주총일이 아닌 날짜: 기준일·회계연도 말·위임장 접수일
+_NOT_MEETING_BEFORE = re.compile(
+    r"(record\s+date|\bof\s+record\b[^.]{0,60}|(?:year|period)\s+(?:ending|ended)"
+    r"|\bfiled\b[^.]{0,100}|\bdated)\W*$",
+    re.IGNORECASE,
+)
+_NOT_MEETING_AFTER = re.compile(r"^\W*(?:\(?the\s+)?[\"“]?record\s+date", re.IGNORECASE)
+_HELD = re.compile(r"\b(held|convened)\b", re.IGNORECASE)
+_MEETING = re.compile(r"\bmeeting\b", re.IGNORECASE)
+
+
+def _meeting_date(text: str) -> re.Match[str] | None:
+    """본문에서 주총일. 'On May 21, 2025, … held its Annual Meeting'처럼 개최 문장의 날짜를 먼저,
+    없으면 첫 날짜. 기준일('May 8, 2025, the record date')·회계연도 말('fiscal year ending
+    January 31, 2026')·위임장 접수일('filed … on April 18, 2024')은 주총일로 쓰지 않는다.
+    """
+    dates = [
+        m
+        for m in _DATE.finditer(text)
+        # 'U.S. Securities and Exchange Commission'의 마침표는 문장 끝이 아니다
+        if not _NOT_MEETING_BEFORE.search(
+            text[max(0, m.start() - 120) : m.start()].replace("U.S.", "US")
+        )
+        and not _NOT_MEETING_AFTER.search(text[m.end() : m.end() + 40])
+    ]
+    for m in dates:
+        near = text[max(0, m.start() - 120) : m.end() + 80]
+        if _HELD.search(near) and _MEETING.search(near):
+            return m
+    return dates[0] if dates else None
+
+
 def parse_item_507(
     html: str, *, cik: str, accession_number: str, skipped: list[str] | None = None
 ) -> list[MeetingVoteResult]:
@@ -493,7 +531,7 @@ def parse_item_507(
     parser.feed(html)
     parser.close()
     lines = _section(parser.blocks)
-    found = _DATE.search(" ".join(" ".join(line.cells) for line in lines))
+    found = _meeting_date(" ".join(" ".join(line.cells) for line in lines))
     if found is None and (cover := _COVER_DATE.search(html)):
         # 본문에 날짜가 없으면 표지의 '보고 사건일'(인라인 XBRL DocumentPeriodEndDate)
         found = _DATE.search(" ".join(unescape(re.sub(r"<[^>]+>", " ", cover.group(1))).split()))
@@ -520,8 +558,22 @@ def load_vote_results(client: EdgarClient, cik: str, since: str = "2024-01-01") 
     raw = json.loads(body)
     recent = raw.get("filings", {}).get("recent", {})
     items = dict(zip(recent.get("accessionNumber", []), recent.get("items", []), strict=False))
+    filings = parse_submissions(raw, forms=(FormType.FORM_8K,), since=since).filings
+    # recent(최근 약 1,000건)가 since까지 못 덮는 회사(424B2 대량 공시 등)는 오래된 페이지도 본다
+    for page in raw.get("filings", {}).get("files", []):
+        name = page.get("name")
+        if not name or str(page.get("filingTo", "9999")) < since:
+            continue
+        # 지난 페이지는 바뀌지 않으므로 캐시를 쓴다 (오프라인 재생에도 남는다)
+        older = json.loads(client.get(f"{SUBMISSIONS_BASE}{name}"))
+        items.update(zip(older.get("accessionNumber", []), older.get("items", []), strict=False))
+        filings += parse_submissions(
+            {"cik": raw["cik"], "filings": {"recent": older}},
+            forms=(FormType.FORM_8K,),
+            since=since,
+        ).filings
     out = VoteResults()
-    for f in parse_submissions(raw, forms=(FormType.FORM_8K,), since=since).filings:
+    for f in sorted(filings, key=lambda f: f.filing_date, reverse=True):
         if "5.07" not in str(items.get(f.accession_number, "")):
             continue
         _, doc = download_filing(client, f)

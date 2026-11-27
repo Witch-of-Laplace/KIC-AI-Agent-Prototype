@@ -91,3 +91,31 @@ def test_real_appointment_of_auditors_is_auditor_ratification() -> None:
     results, _ = _parse("rbi_2025_against_withheld.htm")
     auditor = [r for r in results if r.agenda_type is AgendaType.AUDITOR_RATIFICATION]
     assert [(r.votes_for, r.votes_against) for r in auditor] == [(386_532_921, 15_024_384)]
+
+
+def test_real_in_favor_sentence_oracle_2024() -> None:
+    # '1,806,791,973 shares in favor, 508,390,449 shares against, … shares abstaining' (Oracle 2024)
+    results, _ = _parse("oracle_2024_in_favor.htm")
+    sop = say_on_pay_result(results)
+    assert sop is not None
+    assert sop.meeting_date == "2024-11-14"
+    assert (sop.votes_for, sop.votes_against, sop.abstentions, sop.broker_non_votes) == (
+        1_806_791_973,
+        508_390_449,
+        7_129_921,
+        250_464_124,
+    )
+    assert [r.agenda_type for r in results] == [
+        AgendaType.SAY_ON_PAY,
+        AgendaType.AUDITOR_RATIFICATION,
+        AgendaType.SHAREHOLDER_PROPOSAL,
+    ]
+
+
+def test_real_record_date_is_not_meeting_date_snowflake_2025() -> None:
+    # 본문 첫 날짜는 기준일('May 8, 2025, the record date') — 주총일은 표지 보고 사건일 July 2, 2025
+    results, _ = _parse("snowflake_2025_record_date.htm")
+    sop = say_on_pay_result(results)
+    assert sop is not None
+    assert sop.meeting_date == "2025-07-02"
+    assert (sop.votes_for, sop.votes_against) == (63_012_394, 145_942_393)
