@@ -4,7 +4,7 @@
 - 유형: 헤딩(없으면 본문 앞부분) 문구로 분류. say-on-frequency·주식 보상 계획은 AgendaType에 없어
   OTHER + extracted_facts["proposal_kind"]로 구분하고, 분류 못 한 안건은 OTHER + 경고.
 - 이사 선임은 샘플 규약대로 후보별 안건(1A, 1B…)으로 펼치고 #14 추출 결과를 붙인다.
-- 이사회 권고: 본문의 "recommends … vote FOR/AGAINST" 문장. 못 찾으면 경고 (management_rec은 스키마 기본값).
+- 이사회 권고: 본문의 "recommends … vote FOR/AGAINST" 문장. 못 찾으면 경고하고 management_rec은 None (#53).
 - say-on-pay ← enrich_say_on_pay(#13), 감사인 ← 감사 보수 표의 비감사 보수 비율(표 없으면 키 없음).
 모든 값은 원문 위치(doc_id·section)와 함께 두고, 원문에 없는 값은 만들지 않는다.
 """
@@ -547,15 +547,16 @@ def build_agendas(
             vote, rec = None, {**rec, "vote": None}
         if vote is None:
             why = "FOR/AGAINST 아님" if rec else "문장 없음"
-            out.warnings.append(f"Proposal {num} ({sec.doc_id}) 이사회 권고 {why} — 기본값 유지")
+            out.warnings.append(
+                f"Proposal {num} ({sec.doc_id}) 이사회 권고 {why} — 권고 없음(None)"
+            )
         facts: dict[str, Any] = {"proposal_kind": pkind, "board_recommendation": rec}
         base: dict[str, Any] = {
             "title": _prop_title(prop),
             "agenda_type": kind,
             "source_doc_ids": [sec.doc_id],
+            "management_rec": vote,  # 원문 FOR/AGAINST가 없으면 None (FOR로 채우지 않는다)
         }
-        if vote is not None:  # 원문 권고가 있을 때만 — 없으면 B0가 기본값을 쓰지 않는다
-            base["management_rec"] = vote
 
         if kind is AgendaType.DIRECTOR_ELECTION:
             noms = _nominees(prop, parsed, directors, n_dir == 1, out.warnings) if directors else []

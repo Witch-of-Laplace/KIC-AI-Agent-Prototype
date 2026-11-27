@@ -158,13 +158,8 @@ def test_missing_meeting_date_stops_before_graph(tmp_path, monkeypatch):
         _run(client, tmp_path, auto_approve_demo=True)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=ValueError,
-    reason="#53: meeting_date가 비면 meeting_graph Block 13이 int(meeting_date[:4])에서 실패 (박승호)",
-)
 def test_graph_block13_with_empty_meeting_date(tmp_path, monkeypatch):
-    """스크립트의 #53 사전 차단 없이 그래프에 빈 meeting_date bundle을 넣은 기록용 테스트."""
+    """스크립트의 #53 사전 차단 없이 빈 meeting_date bundle을 넣어도 Block 13이 끝난다 (연도 0)."""
     monkeypatch.setenv("SEC_USER_AGENT", "Dokseo Team dokseo@school.ac.kr")
     client = rrm.make_client(tmp_path / "edgar", offline=False, transport=_fake())
     provider = EdgarSecProvider(client)
@@ -177,4 +172,5 @@ def test_graph_block13_with_empty_meeting_date(tmp_path, monkeypatch):
     )
     cfg = {"configurable": {"thread_id": "t53"}}
     state = graph.invoke({"meeting_ref": CIK}, config=cfg)
-    graph.invoke(Command(resume=rrm.demo_decisions(state)), config=cfg)
+    final = graph.invoke(Command(resume=rrm.demo_decisions(state)), config=cfg)
+    assert final["deliverable"].voting_instructions

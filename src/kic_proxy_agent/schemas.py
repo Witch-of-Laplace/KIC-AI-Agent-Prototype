@@ -87,7 +87,7 @@ class AgendaItem(BaseModel):
     proposal_number: str
     title: str
     agenda_type: AgendaType
-    management_rec: VoteChoice = VoteChoice.FOR
+    management_rec: VoteChoice | None = None  # 이사회 권고 없음이면 None — FOR로 보지 않는다 (#53)
     mock_agency_rec: VoteChoice | None = None
     extracted_facts: dict[str, Any] = Field(default_factory=dict)
     prior_year_support_pct: float | None = None
@@ -327,7 +327,7 @@ class HumanDecision(BaseModel):
     action: HumanAction
     final_vote: VoteChoice | None = None
     final_tier: Tier | None = None  # 하향은 오직 사람 승인 단계에서만 허용
-    engagement_flag: bool = False
+    engagement_flag: bool | None = None  # None이면 선택 초안의 관여 플래그 승계 (#53)
     rationale: str = ""  # 이유를 쓴 승인만 선례로 확정
     follow_up_instruction: str | None = None
     # 선례 생애주기 제어 및 교훈 확정 / Tier 3 표본 오류 신고 (기획서 p.5, p.8)

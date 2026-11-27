@@ -53,6 +53,14 @@ def final_vote_and_tier(res: AgendaAnalysisResult, dec: HumanDecision) -> tuple[
     )
 
 
+def final_engagement_flag(res: AgendaAnalysisResult, dec: HumanDecision) -> bool:
+    """담당자가 정했으면 그 값, 비어 있으면 초안 승계 — 단 최종 투표가 찬성일 때만 (#53)."""
+    if dec.engagement_flag is not None:
+        return dec.engagement_flag
+    vote, _ = final_vote_and_tier(res, dec)
+    return res.selected_draft.engagement_flag and vote == VoteChoice.FOR
+
+
 def cited_ids(res: AgendaAnalysisResult) -> tuple[list[str], list[str]]:
     """선택 초안 주장들이 인용한 근거 ID·규칙 ID (정렬, 중복 제거)."""
     claims = res.selected_draft.claims
@@ -131,7 +139,7 @@ def render_meeting_summary_md(
         lines.append(
             f"| {agenda.proposal_number} | {_md_cell(agenda.title)} | Tier {int(tier)} | "
             f"{agency} | {res.selected_draft.recommended_vote.value.upper()} | "
-            f"**{vote.value.upper()}** | {'YES' if dec.engagement_flag else '-'} | "
+            f"**{vote.value.upper()}** | {'YES' if final_engagement_flag(res, dec) else '-'} | "
             f"{', '.join(ev_ids)} | {_md_cell(reason)} |"
         )
         details += [
