@@ -26,6 +26,7 @@ from kic_proxy_agent.schemas import (
     LessonMemory,
     MeetingBundle,
     Precedent,
+    PrecedentStatus,
     PreTierResult,
     RepairAction,
     SearchBudget,
@@ -250,11 +251,14 @@ class MockAgentLLMClient:
             for lesson in lessons:
                 if lesson.recommended_query and lesson.recommended_query not in queries:
                     queries.append(lesson.recommended_query)
-            yoy = agenda.extracted_facts.get("ceo_pay_yoy_pct", 0.0)
+            raw_yoy = agenda.extracted_facts.get("ceo_pay_yoy_pct")
+            yoy_txt = (
+                f"CEO 보수 변동({float(raw_yoy):+.1f}% YoY)" if raw_yoy is not None else "보수 구성"
+            )
             return InvestigationPlan(
                 agenda_id=agenda.agenda_id,
                 hypothesis=(
-                    f"CEO 보수 변동({yoy:+.1f}% YoY) 및 선례/레드 플래그가 존재하므로 "
+                    f"{yoy_txt} 및 선례/레드 플래그가 존재하므로 "
                     "성과-보수 연계성과 예외 보상 각주 사유를 확인해야 한다."
                 ),
                 required_evidence=[
@@ -306,16 +310,18 @@ class MockAgentLLMClient:
         audit_feedback: str | None = None,
     ) -> list[VoteDraft]:
         doc_ids = {e.doc_id for e in evidences}
-        all_prec_ids = [p.precedent_id for p in precedents]
-        for pp in peer_precedents:
-            if pp.precedent_id not in all_prec_ids:
-                all_prec_ids.append(pp.precedent_id)
+        all_prec_ids = list(
+            dict.fromkeys(
+                p.precedent_id
+                for p in (*precedents, *peer_precedents)
+                if p.status == PrecedentStatus.CONFIRMED and p.rationale.strip()
+            )
+        )
         num_samples = max(1, plan.budget.draft_samples)
 
         recalc = recalculated_metrics or {}
-        effective_yoy = recalc.get(
-            "ceo_pay_yoy_pct", agenda.extracted_facts.get("ceo_pay_yoy_pct", 0.0)
-        )
+        raw_yoy = recalc.get("ceo_pay_yoy_pct", agenda.extracted_facts.get("ceo_pay_yoy_pct"))
+        effective_yoy = float(raw_yoy) if raw_yoy is not None else 0.0
 
         # 1. 보수 안건 (A사/B사 및 DEFA14A 추가 공시 시나리오)
         if agenda.agenda_type == AgendaType.SAY_ON_PAY:
@@ -424,47 +430,91 @@ class MockAgentLLMClient:
                     cited_precedent_ids=all_prec_ids,
                 )
             else:
-                # 1차 시도: 각주 미발견 상태 -> 반대 초안(이후 Auditor가 각주 누락 지적하여 재탐색 트리거)
-                base = VoteDraft(
-                    agenda_id=agenda.agenda_id,
-                    recommended_vote=VoteChoice.AGAINST,
-                    engagement_flag=False,
-                    confidence=0.68,
-                    summary=f"CEO 보수 {effective_yoy:+.1f}% 급증 대비 TSR 부진으로 반대 초안(단, Stock Awards 각주 미확인).",
-                    claims=[
-                        Claim(
-                            statement=f"CEO 총보수가 {effective_yoy:+.1f}% YoY 급증했으나 TSR이 피어 중앙값 미만임.",
-                            evidence_ids=[table_id],
-                            rule_ids=["L2-COMP-01", "RF-COMP-03"],
-                        )
-                    ],
-                    counter_argument=(
-                        "찬성 논거: 원문 표에 언급된 각주(Footnote)에 일회성 인수 보상 등 예외 사유가 존재할 수 있어 추가 확인 필요."
-                    ),
-                    cited_precedent_ids=all_prec_ids,
+                support_pct = agenda.prior_year_support_pct
+                has_comp_risk = bool(
+                    agenda.detected_red_flags
+                    or (raw_yoy is not None and effective_yoy >= 30.0)
+                    or (support_pct is not None and support_pct < 80.0)
                 )
+                if has_comp_risk:
+                    stmt = (
+                        f"CEO 총보수가 {effective_yoy:+.1f}% YoY 급증했으나 TSR이 피어 중앙값 미만임."
+                        if raw_yoy is not None
+                        else "보수 레드 플래그 또는 전년 저조한 지지율이 확인됨."
+                    )
+                    summary_txt = (
+                        f"CEO 보수 {effective_yoy:+.1f}% 급증 대비 TSR 부진으로 반대 초안(단, Stock Awards 각주 미확인)."
+                        if raw_yoy is not None
+                        else "보수 레드 플래그·지지율 위험 신호로 반대 초안을 제시합니다."
+                    )
+                    r_ids = (
+                        ["L2-COMP-01", "RF-COMP-03"]
+                        if raw_yoy is not None
+                        else ["L1-COMP-01", *(agenda.detected_red_flags or ["L2-COMP-01"])]
+                    )
+                    base = VoteDraft(
+                        agenda_id=agenda.agenda_id,
+                        recommended_vote=VoteChoice.AGAINST,
+                        engagement_flag=False,
+                        confidence=0.68,
+                        summary=summary_txt,
+                        claims=[Claim(statement=stmt, evidence_ids=[table_id], rule_ids=r_ids)],
+                        counter_argument="찬성 논거: 원문 표에 언급된 각주(Footnote)에 일회성 인수 보상 등 예외 사유가 존재할 수 있어 추가 확인 필요.",
+                        cited_precedent_ids=all_prec_ids,
+                    )
+                else:
+                    base = VoteDraft(
+                        agenda_id=agenda.agenda_id,
+                        recommended_vote=VoteChoice.FOR,
+                        engagement_flag=False,
+                        confidence=0.88,
+                        summary="원문 보수 표 검토 결과 특이 레드 플래그 및 과도한 보수 급증 신호가 없어 찬성 초안을 제시합니다.",
+                        claims=[
+                            Claim(
+                                statement="원문 보수 표 기준 레드 플래그 및 과도한 보수 인상 신호 미감지.",
+                                evidence_ids=[table_id],
+                                rule_ids=["L1-COMP-01"],
+                            )
+                        ],
+                        counter_argument="반대 논거: 세부 성과목표(Non-GAAP 조정 등) 공시 충분성에 대한 점검 여지가 있음.",
+                        cited_precedent_ids=all_prec_ids,
+                    )
 
         # 2. 이사 선임 안건
         elif agenda.agenda_type == AgendaType.DIRECTOR_ELECTION:
             facts = agenda.extracted_facts
-            name = facts.get("director_name", "후보")
-            boards = facts.get("outside_boards", 0)
-            attendance = facts.get("attendance_pct", 100.0)
+            name = facts.get("director_name") or agenda.title
+            raw_boards = facts.get("outside_boards")
+            boards = int(raw_boards) if raw_boards is not None else None
+            raw_att = facts.get("attendance_pct")
+            attendance = float(raw_att) if raw_att is not None else None
+            att_below_75 = bool(facts.get("attendance_below_75")) or (
+                attendance is not None and attendance < 75.0
+            )
             max_boards = 2 if facts.get("is_active_ceo") else 4
+            overboarded = boards is not None and boards > max_boards
             fn_ids = [e.doc_id for e in evidences if e.kind == "footnote"]
+            unexcused_low_att = att_below_75 and not fn_ids
+            rights_issue = bool(facts.get("shareholder_rights_issue"))
+            src_ids = agenda.source_doc_ids or sorted(doc_ids)
 
-            if boards > max_boards or facts.get("shareholder_rights_issue"):
-                ev_ids = sorted(set(agenda.source_doc_ids + fn_ids))
+            if overboarded or rights_issue or unexcused_low_att:
+                ev_ids = sorted(set(src_ids + fn_ids))
                 claims = []
-                if attendance < 75.0:
+                if att_below_75:
+                    att_stmt = (
+                        f"이사회 참석률 {attendance:.0f}% 미달은 예정된 수술 사유로 각주에 소명됨."
+                        if (fn_ids and attendance is not None)
+                        else "이사회 참석률 기준(75%) 미달 및 정당한 예외 사유 소명 미확인."
+                    )
                     claims.append(
                         Claim(
-                            statement=f"이사회 참석률 {attendance:.0f}% 미달은 예정된 수술 사유로 각주에 소명됨.",
-                            evidence_ids=fn_ids or agenda.source_doc_ids,
+                            statement=att_stmt,
+                            evidence_ids=fn_ids or src_ids,
                             rule_ids=["L1-DIR-03", "L3-DIR-01"],
                         )
                     )
-                if boards > max_boards:
+                if overboarded and boards is not None:
                     claims.append(
                         Claim(
                             statement=f"상장사 사외이사 {boards}곳 겸직으로 KIC 과다 겸직 기준({max_boards}곳)을 초과함.",
@@ -472,65 +522,133 @@ class MockAgentLLMClient:
                             rule_ids=["L1-DIR-02", "L3-DIR-02"],
                         )
                     )
-                if facts.get("shareholder_rights_issue"):
+                if rights_issue:
                     claims.append(
                         Claim(
                             statement="주주권리 보호 미흡 사안(초다수결 유지)에 책임이 있음.",
-                            evidence_ids=agenda.source_doc_ids,
+                            evidence_ids=src_ids,
                             rule_ids=["L1-DIR-04"],
                         )
+                    )
+                if overboarded and attendance is not None and attendance < 75.0:
+                    sum_txt = f"{name}: 출석률 미달({attendance:.0f}%)은 예외 각주로 소명되나, 상장사 {boards}곳 과다 겸직(기준 {max_boards}곳 초과)으로 반대."
+                elif unexcused_low_att:
+                    sum_txt = f"{name}: 이사회 참석률 기준(75%) 미달 및 예외 소명 미확인으로 반대."
+                else:
+                    sum_txt = (
+                        f"{name}: 이사 결격 사유(과다 겸직 또는 주주권 침해 책임) 확인으로 반대."
                     )
                 base = VoteDraft(
                     agenda_id=agenda.agenda_id,
                     recommended_vote=VoteChoice.AGAINST,
                     engagement_flag=False,
                     confidence=0.91,
-                    summary=f"{name}: 출석률 미달({attendance:.0f}%)은 예외 각주로 소명되나, 상장사 {boards}곳 과다 겸직(기준 {max_boards}곳 초과)으로 반대.",
+                    summary=sum_txt,
                     claims=claims,
                     counter_argument="찬성 논거: 감사위원회 핵심 전문성 및 일시적 참석률 저하를 참작할 수 있음.",
                     cited_precedent_ids=all_prec_ids,
                 )
             else:
-                ev_ids = agenda.source_doc_ids
+                if attendance is not None and boards is not None:
+                    sum_txt = f"{name}: 참석률 {attendance:.0f}%, 겸직 {boards}곳으로 이사 선임 기준 충족(찬성)."
+                    stmt = f"{name}은 독립이사로서 참석률 {attendance:.0f}%, 상장사 겸직 {boards}곳으로 결격 사유 없음."
+                else:
+                    sum_txt = f"{name}: 원문상 결격 사유(출석률 75% 미달·과다 겸직) 미감지로 이사 선임 기준 충족(찬성)."
+                    stmt = f"{name} 후보 원문 검토 결과 출석률 미달·과다 겸직 등 결격 사유 미감지."
                 base = VoteDraft(
                     agenda_id=agenda.agenda_id,
                     recommended_vote=VoteChoice.FOR,
                     engagement_flag=False,
                     confidence=0.90,
-                    summary=f"{name}: 참석률 {attendance:.0f}%, 겸직 {boards}곳으로 이사 선임 기준 충족(찬성).",
-                    claims=[
-                        Claim(
-                            statement=f"{name}은 독립이사로서 참석률 {attendance:.0f}%, 상장사 겸직 {boards}곳으로 결격 사유 없음.",
-                            evidence_ids=ev_ids,
-                            rule_ids=["L1-DIR-01"],
-                        )
-                    ],
+                    summary=sum_txt,
+                    claims=[Claim(statement=stmt, evidence_ids=src_ids, rule_ids=["L1-DIR-01"])],
                     counter_argument="반대 논거: 보수위원회 위원장으로서 보수 안건에 대한 책임 연계 검토가 필요함.",
                     cited_precedent_ids=all_prec_ids,
                 )
 
-        # 3. 외부감사인 선임 (Tier 3 기본 정책)
+        # 3~4. 외부감사인 · 정관 변경 · 주주제안 · 기타 안건 (안건 유형별 조항 매핑·수치 창작 금지)
         else:
-            ev_ids = agenda.source_doc_ids
-            ratio = recalc.get(
-                "non_audit_fee_ratio", agenda.extracted_facts.get("non_audit_fee_ratio", 0.0)
-            )
-            base = VoteDraft(
-                agenda_id=agenda.agenda_id,
-                recommended_vote=VoteChoice.FOR,
-                engagement_flag=False,
-                confidence=0.95,
-                summary=f"비감사 보수 비율 {ratio * 100:.1f}%(<=50%)로 기존 정책 충족 -> 찬성(Tier 3).",
-                claims=[
-                    Claim(
-                        statement=f"외부감사인 비감사 보수 비율 {ratio * 100:.1f}%로 기준(50%) 이내.",
-                        evidence_ids=ev_ids,
-                        rule_ids=["L3-AUD-01"],
+            ev_ids = agenda.source_doc_ids or sorted(doc_ids)
+
+            def _mk(
+                vote: VoteChoice,
+                conf: float,
+                summary: str,
+                stmt: str,
+                r_ids: list[str],
+                counter: str,
+            ) -> VoteDraft:
+                return VoteDraft(
+                    agenda_id=agenda.agenda_id,
+                    recommended_vote=vote,
+                    confidence=conf,
+                    summary=summary,
+                    claims=[Claim(statement=stmt, evidence_ids=ev_ids, rule_ids=r_ids)],
+                    counter_argument=counter,
+                    cited_precedent_ids=all_prec_ids,
+                )
+
+            if agenda.agenda_type == AgendaType.AUDITOR_RATIFICATION:
+                raw_ratio = recalc.get(
+                    "non_audit_fee_ratio", agenda.extracted_facts.get("non_audit_fee_ratio")
+                )
+                if raw_ratio is not None and float(raw_ratio) > 0.50:
+                    pct = float(raw_ratio) * 100
+                    base = _mk(
+                        VoteChoice.AGAINST,
+                        0.92,
+                        f"비감사 보수 비율 {pct:.1f}%(>50%) 초과로 독립성 우려 -> 반대.",
+                        f"외부감사인 비감사 보수 비율 {pct:.1f}%로 기준(50%)을 초과함.",
+                        ["L3-AUD-01"],
+                        "찬성 논거: 일회성 세무·실사 자문 비용일 경우 예외 참작 여지가 있음.",
                     )
-                ],
-                counter_argument="반대 논거: 장기 감사인 연속 수임에 따른 독립성 점검 필요.",
-                cited_precedent_ids=all_prec_ids,
-            )
+                elif raw_ratio is not None:
+                    pct = float(raw_ratio) * 100
+                    base = _mk(
+                        VoteChoice.FOR,
+                        0.95,
+                        f"비감사 보수 비율 {pct:.1f}%(<=50%)로 기존 정책 충족 -> 찬성(Tier 3).",
+                        f"외부감사인 비감사 보수 비율 {pct:.1f}%로 기준(50%) 이내.",
+                        ["L3-AUD-01"],
+                        "반대 논거: 장기 감사인 연속 수임에 따른 독립성 점검 필요.",
+                    )
+                else:
+                    base = _mk(
+                        VoteChoice.FOR,
+                        0.82,
+                        "외부감사인 선임 원문 확인(비감사 보수 비율 수치 미추출) -> 기본 찬성 초안.",
+                        "감사인 추인 원문 확인(보수 표 세부 비율 미기재로 결격 신호 미감지).",
+                        ["L3-AUD-01"],
+                        "반대 논거: 감사 보수 세부 내역 원문 대조가 필요할 수 있음.",
+                    )
+            elif agenda.agenda_type == AgendaType.CHARTER_AMENDMENT:
+                base = _mk(
+                    VoteChoice.FOR,
+                    0.80,
+                    "정관 변경 안건 원문 검토 결과 주주권 침해 조항 미감지 -> 찬성 초안(담당자 확인 대상).",
+                    "정관 변경 원문 검토(단순과반 등 주주권리 기준 대조).",
+                    ["L1-GOV-02"],
+                    "반대 논거: 세부 정관 문구가 소수주주 권리를 제한하는지 원문 조문 확인 필요.",
+                )
+            elif agenda.agenda_type == AgendaType.SHAREHOLDER_PROPOSAL:
+                base = _mk(
+                    VoteChoice.FOR,
+                    0.74,
+                    "주주제안 안건으로 주주권리 강화 원칙에 따른 심층 검토 초안 제시.",
+                    "주주제안 원문 및 이사회 반대 의견서 대조 검토.",
+                    ["L1-GOV-01"],
+                    "반대 논거: 기존 지배구조 정책으로 취지가 달성되었거나 과도한 비용을 유발할 수 있음.",
+                )
+            else:
+                kind = agenda.extracted_facts.get("proposal_kind") or "일반"
+                base = _mk(
+                    agenda.management_rec or VoteChoice.FOR,
+                    0.78,
+                    f"기타 안건({kind}: {agenda.title}) 원문 및 지배구조 원칙 검토 초안.",
+                    f"기타 안건({kind}) 원문 검토 완료.",
+                    ["L1-GOV-01"],
+                    "반대 논거: 지분 희석률 또는 세부 조건에 대한 추가 검토 여지가 있음.",
+                )
 
         return [base.model_copy(update={"sample_index": i + 1}) for i in range(num_samples)]
 
@@ -575,6 +693,25 @@ class MockAgentLLMClient:
                             f"보수 YoY 수치 오류 감지: 추출값 {claimed_yoy:.2f}% vs "
                             f"계산값 {expected_yoy:.2f}% -> 코드 재계산 후 초안 재작성 필요."
                         ),
+                    )
+        if (
+            agenda.agenda_type == AgendaType.AUDITOR_RATIFICATION
+            and "non_audit_fee_ratio" not in recalc
+        ):
+            af, nf, cr = (
+                agenda.extracted_facts.get("audit_fees_usd"),
+                agenda.extracted_facts.get("non_audit_fees_usd"),
+                agenda.extracted_facts.get("non_audit_fee_ratio"),
+            )
+            if af is not None and nf is not None and cr is not None and (float(af) + float(nf)) > 0:
+                exp_r = round(float(nf) / (float(af) + float(nf)), 4)
+                if abs(exp_r - float(cr)) > 0.02:
+                    return AuditResult(
+                        passed=False,
+                        failure_type=AuditFailureType.NUMERIC_ERROR,
+                        repair_action=RepairAction.RECALCULATE,
+                        confidence=0.50,
+                        notes=f"비감사 보수 비율 오류: 추출 {float(cr):.3f} vs 계산 {exp_r:.3f}",
                     )
 
         # 3. 데모 시나리오 2: 보수 표에 'Footnote' 참조가 있으나 각주 원문 미확보 시 재탐색 지시
