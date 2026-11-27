@@ -23,8 +23,9 @@ from kic_proxy_agent.ingest.agenda_builder import build_agendas
 from kic_proxy_agent.ingest.comp_extract import CompExtraction, CompFallback, extract_sct
 from kic_proxy_agent.ingest.def14a_parser import ParsedDef14A, parse_def14a
 from kic_proxy_agent.ingest.director_extract import DirectorExtraction, extract_directors
-from kic_proxy_agent.ingest.edgar_client import EdgarClient
+from kic_proxy_agent.ingest.edgar_client import EdgarClient, sha256_hex
 from kic_proxy_agent.ingest.edgar_filings import (
+    CompanyFilings,
     additional_filings_after,
     download_filing,
     latest,
@@ -38,6 +39,7 @@ from kic_proxy_agent.schemas import (
     MeetingBundle,
     MeetingVoteResult,
     NpxVoteRecord,
+    normalize_cik,
 )
 
 SAMPLES_DIR = Path(__file__).resolve().parents[3] / "data" / "samples"
@@ -62,6 +64,17 @@ def _pick_meeting_date(candidates: list[str], filing: str) -> tuple[str | None, 
         c for c in candidates if 0 <= (date.fromisoformat(c) - f).days <= MAX_DAYS_FILING_TO_MEETING
     ]
     return (min(ok) if ok else None), [c for c in candidates if c not in ok]
+
+
+def _pick_near(candidates: list[str], anchor: str | None) -> tuple[str | None, list[str]]:
+    """접수일을 모를 때: 표본 주총일 ±45일 안에서 가장 가까운 후보와, 범위 밖이라 버린 후보들."""
+    if not anchor:
+        return None, list(candidates)
+    a = date.fromisoformat(anchor)
+    gap = {c: abs((date.fromisoformat(c) - a).days) for c in candidates}
+    ok = [c for c in candidates if gap[c] <= MEETING_DATE_TOLERANCE_DAYS]
+    best = min(ok, key=lambda c: (gap[c], c)) if ok else None
+    return best, [c for c in candidates if c not in ok]
 
 
 def _year_before(iso_date: str) -> str:
@@ -169,12 +182,60 @@ class EdgarSecProvider:
         meeting_id = f"MTG-{company.cik}-{def14a.accession_number}"
         self._def14a_by_meeting[meeting_id] = def14a
         self._filings_by_meeting[meeting_id] = company.filings
+        return self._build_bundle(
+            company, meeting_id, body, filing=def14a, meeting_date=meeting_date
+        )
+
+    def fetch_cached_def14a(
+        self,
+        cik: str,
+        *,
+        source_url: str,
+        company_name: str,
+        ticker: str = "",
+        meeting_date: str | None = None,
+    ) -> MeetingBundle:
+        """공시 목록(submissions) 없이 캐시의 DEF 14A 원문 하나로 bundle을 만든다 (#30 오프라인).
+
+        회사명·티커·원문 주소는 앞서 SEC에서 받은 값(일괄 수집 결과)을 넘긴다. 접수일을 모르므로
+        주총일은 표본(N-PX) 주총일 ±45일 안의 원문 후보만 쓰고, 추가 공시·위임장 경쟁은 확인하지
+        않는다(경고로 남김). 원문은 client 캐시에서 읽는다 (오프라인 client면 네트워크 없음).
+        """
+        acc = source_url.rstrip("/").split("/")[-2] if source_url.count("/") >= 2 else ""
+        if not (acc.isdigit() and len(acc) == 18):
+            raise LookupError(f"DEF 14A 주소에서 accession을 읽지 못함: {source_url}")
+        body = self.client.get(source_url)
+        company = CompanyFilings(
+            cik=normalize_cik(cik), name=company_name, tickers=[ticker] if ticker else []
+        )
+        meeting_id = f"MTG-{company.cik}-{acc[:10]}-{acc[10:12]}-{acc[12:]}"
+        bundle = self._build_bundle(
+            company, meeting_id, body, filing=None, meeting_date=meeting_date, url=source_url
+        )
+        self.agenda_warnings[meeting_id].append(
+            "공시 목록(submissions) 캐시 없음 — 접수일·추가 공시(DEFA14A·8-K)·위임장 경쟁 확인 생략"
+        )
+        return bundle
+
+    def _build_bundle(
+        self,
+        company: CompanyFilings,
+        meeting_id: str,
+        body: bytes,
+        *,
+        filing: FilingMetadata | None,
+        meeting_date: str | None,
+        url: str = "",
+    ) -> MeetingBundle:
         self.raw_documents[meeting_id] = body
         parsed = self.parsed_documents[meeting_id] = parse_def14a(body)
-        # 다음 해 주총 안내(주주제안 마감 등)·접수일 이전 날짜는 주총일로 쓰지 않는다
-        parsed.meeting_date, dropped = _pick_meeting_date(
-            parsed.meeting_date_candidates, def14a.filing_date
-        )
+        if filing is not None:
+            # 다음 해 주총 안내(주주제안 마감 등)·접수일 이전 날짜는 주총일로 쓰지 않는다
+            parsed.meeting_date, dropped = _pick_meeting_date(
+                parsed.meeting_date_candidates, filing.filing_date
+            )
+        else:
+            parsed.meeting_date, dropped = _pick_near(parsed.meeting_date_candidates, meeting_date)
         if meeting_date and parsed.meeting_date:
             gap = abs(
                 (date.fromisoformat(parsed.meeting_date) - date.fromisoformat(meeting_date)).days
@@ -189,10 +250,15 @@ class EdgarSecProvider:
         dirs = self.director_extractions[meeting_id] = extract_directors(parsed)
         built = build_agendas(parsed, directors=dirs, comp=comp)
         self.agenda_warnings[meeting_id] = built.warnings
-        if dropped:
+        if dropped and filing is not None:
             self.agenda_warnings[meeting_id].append(
-                f"주총일 후보 {dropped}는 접수일 {def14a.filing_date} 이전이거나 "
+                f"주총일 후보 {dropped}는 접수일 {filing.filing_date} 이전이거나 "
                 f"{MAX_DAYS_FILING_TO_MEETING}일 넘게 뒤 — 이번 주총일로 쓰지 않음"
+            )
+        elif dropped:
+            self.agenda_warnings[meeting_id].append(
+                f"주총일 후보 {dropped}는 표본 주총일 {meeting_date}과 "
+                f"{MEETING_DATE_TOLERANCE_DAYS}일 넘게 차이 — 이번 주총일로 쓰지 않음"
             )
         if meeting_date and not parsed.meeting_date:
             # 원문에서 주총일을 못 찾으면 표본(N-PX) 날짜로 채우지 않고 경고만 남긴다
@@ -205,9 +271,9 @@ class EdgarSecProvider:
             company_name=company.name,
             ticker=company.tickers[0] if company.tickers else "",
             meeting_date=parsed.meeting_date or "",
-            filing_type=def14a.form_type.value,
-            filing_url=def14a.source_url,
-            filing_hash=def14a.sha256_hash or "",
+            filing_type=(filing.form_type if filing else FormType.DEF_14A).value,
+            filing_url=filing.source_url if filing else url,
+            filing_hash=sha256_hex(body),
             collected_at=datetime.now(UTC).isoformat(),
             xbrl_reconciliation=reconcile_xbrl(parsed, comp),
             documents=parsed.to_chunks(),
@@ -219,7 +285,9 @@ class EdgarSecProvider:
             vote_results=self.vote_results,
             submissions=company.submissions or None,
             # 주총일을 못 찾으면 DEF 14A 접수일 기준 1년 안의 경쟁 서식만 본다
-            contest_since=None if bundle.meeting_date else _year_before(def14a.filing_date),
+            contest_since=(
+                None if bundle.meeting_date or filing is None else _year_before(filing.filing_date)
+            ),
         )
         if self.npx_records is not None:
             bundle.prior_kic_votes = prior_votes_for_bundle(self.npx_records, bundle)

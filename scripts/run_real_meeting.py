@@ -74,6 +74,7 @@ class RunResult:
     warnings: list[str] = field(default_factory=list)
     deliverable: FinalDeliverable | None = None
     written: list[Path] = field(default_factory=list)
+    approval_state: dict | None = None  # 첫 Block 12 승인 대기 상태 (데모 캐시용, #34)
 
 
 def make_client(
@@ -133,8 +134,10 @@ def run_meeting(
     auto_approve_demo: bool = False,
     memory_dir: Path | None = None,
     llm: Any | None = None,
+    bundle: MeetingBundle | None = None,
 ) -> RunResult:
-    bundle = provider.fetch_meeting(cik, year=year)
+    """`bundle`을 주면 다시 수집하지 않는다 (submissions 없는 오프라인 원문 경로, #30)."""
+    bundle = bundle or provider.fetch_meeting(cik, year=year)
     warnings = list(provider.agenda_warnings.get(bundle.meeting_id, []))
     report = provider.pretier_reports.get(bundle.meeting_id)
     if report is not None:
@@ -173,6 +176,8 @@ def run_meeting(
         if not pending:
             break
         payload = pending[0].value
+        if payload.get("type") == "human_approval" and result.approval_state is None:
+            result.approval_state = state
         if payload.get("type") != "human_approval" or not auto_approve_demo:
             # 담당자 질문·승인 대기: 사람 답을 지어내지 않고 대기 목록만 남긴다
             body = json.dumps(payload, ensure_ascii=False, indent=2, default=str)

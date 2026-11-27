@@ -8,6 +8,7 @@
 
 실행:
     uv run python app/demo_cache.py acorp bcorp
+    uv run python scripts/run_real_15.py --demo-cache data/cache/demo   # 실기업 15곳 (#30 오프라인)
     streamlit run app/streamlit_app.py   # 사이드바에서 '데모 캐시' 모드 선택
 """
 
