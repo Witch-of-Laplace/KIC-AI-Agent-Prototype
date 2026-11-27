@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 from datetime import date
 from typing import Any, Literal, Protocol
 
@@ -415,7 +416,9 @@ _HONORIFIC = {"mr", "mrs", "ms", "dr", "miss", "mx", "jr", "sr", "ii", "iii", "i
 
 
 def _name_tokens(name: str) -> list[str]:
-    words = re.findall(r"[a-z]+(?:['’-][a-z]+)*", name.lower())
+    # 악센트를 뗀다: XBRL 멤버 이름 StephaneDeLaFaverie ↔ SCT "Stéphane de La Faverie" (EL)
+    plain = "".join(c for c in unicodedata.normalize("NFKD", name) if not unicodedata.combining(c))
+    words = re.findall(r"[a-z]+(?:['’-][a-z]+)*", plain.lower())
     return [w for w in words if w not in _HONORIFIC]
 
 
@@ -430,6 +433,19 @@ def peo_name_matches(peo_name: str, row_name: str) -> bool:
     return bool(want) and all(w in have for w in want)
 
 
+def fiscal_year_of(end: str) -> int | None:
+    """회계연도 끝 날짜(YYYY-MM-DD…)의 회계연도.
+
+    52/53주 회계연도는 12월 마지막 토요일 근처에 끝나 1월 첫 주로 넘어가기도 한다
+    (EXEL FY2025 = 2025-01-04~2026-01-02). 1월 1~7일에 끝나면 앞 해의 회계연도로 본다.
+    """
+    try:
+        d = date.fromisoformat(end[:10])
+    except ValueError:
+        return None
+    return d.year - 1 if d.month == 1 and d.day <= 7 else d.year
+
+
 def _fiscal_year(ctx: Any) -> int | None:
     """1년짜리 기간 context의 끝 연도 (여러 해에 걸친 context는 연도를 정하지 않는다)."""
     if ctx is None or not ctx.end_date:
@@ -441,7 +457,7 @@ def _fiscal_year(ctx: Any) -> int | None:
         return None
     if start is not None and not 300 <= (end - start).days <= 400:
         return None
-    return end.year
+    return fiscal_year_of(ctx.end_date)
 
 
 def peo_rows(ex: CompExtraction, parsed: ParsedDef14A) -> list[SctRow]:
