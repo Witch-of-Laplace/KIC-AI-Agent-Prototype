@@ -44,6 +44,36 @@ MODEL_ENV_VARS: dict[ModelRole, str] = {
     ModelRole.GPT: "KIC_GPT_MODEL",
     ModelRole.MINI: "KIC_MINI_MODEL",
 }
+LEGACY_MODEL_ENV_VARS: dict[ModelRole, str] = {
+    ModelRole.CLAUDE: "AGENT_MODEL",
+    ModelRole.GPT: "AUDITOR_MODEL",
+    ModelRole.MINI: "EXTRACTOR_MODEL",
+}
+
+
+def read_llm_dotenv(dotenv_path: Path | None = None) -> dict[str, str]:
+    """선택적 로컬 `.env` 파서 — `os.environ`을 오염시키거나 비밀값을 출력하지 않는다."""
+    candidates = (
+        [dotenv_path]
+        if dotenv_path is not None
+        else [Path.cwd() / ".env", Path(__file__).resolve().parents[3] / ".env"]
+    )
+    for p in candidates:
+        if p.is_file():
+            out: dict[str, str] = {}
+            for raw in p.read_text(encoding="utf-8").splitlines():
+                line = raw.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                k, _, v = line.removeprefix("export ").partition("=")
+                key = k.strip()
+                val = v.strip().strip('"').strip("'")
+                if key and val:
+                    out[key] = val
+            return out
+    return {}
+
+
 DEFAULT_PRICING_USD_PER_1M: dict[str, tuple[float, float]] = {
     "claude-sonnet-4-5-20250929": (3.00, 15.00),
     "claude-sonnet": (3.00, 15.00),
