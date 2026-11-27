@@ -21,9 +21,14 @@ from kic_proxy_agent.schemas import AgendaType, DocumentChunk, EvidenceItem, Mee
 DenseScorer = Callable[[str, DocumentChunk], float]
 
 _TOKEN_RE = re.compile(r"[a-z0-9가-힣]+")
-_FOOTNOTE_NUM_RE = re.compile(
-    r"(?:footnotes?|notes?|fn)(?:\s*[-_a-z]*\s*|\s+no\.?\s*)(\d+)", re.IGNORECASE
+_QUERY_FN_NUM_RE = re.compile(
+    r"\b(?:footnotes?|notes?|fn)\s*(?:no\.?\s*|#\s*)?\(?(\d+)\)?(?!\w)", re.IGNORECASE
 )
+_QUERY_FN_ALPHA_RE = re.compile(
+    r"\b(?:footnotes?\s*(?:no\.?\s*|#\s*)?\(?([a-z])\)?(?!\w)|(?:notes?|fn)\s*\(([a-z])\))",
+    re.IGNORECASE,
+)
+_FN_ID_TAIL_RE = re.compile(r"\bfn-(?:[a-z0-9]+-)*\(?([0-9]+|[a-z*])\)?(?!\w)", re.IGNORECASE)
 _STOPWORDS = frozenset(
     {"the", "of", "and", "to", "in", "for", "a", "an", "is", "are", "was", "were"}
     | {"with", "by", "on", "at", "from", "as", "that", "this", "be", "or"}
@@ -49,8 +54,31 @@ def _char_ngrams(text: str, n: int = 3) -> Counter[str]:
     return Counter(compact[i : i + n] for i in range(len(compact) - n + 1))
 
 
+def _norm_fn_marker(raw: str) -> set[str]:
+    m = raw.strip("()[] ").lower()
+    if not m:
+        return set()
+    return {m, m.lstrip("0") or "0"} if m.isdigit() else {m}
+
+
 def _extract_footnote_numbers(text: str) -> set[str]:
-    return set(_FOOTNOTE_NUM_RE.findall(text))
+    out: set[str] = set()
+    for num in _QUERY_FN_NUM_RE.findall(text):
+        out |= _norm_fn_marker(num)
+    for g1, g2 in _QUERY_FN_ALPHA_RE.findall(text):
+        out |= _norm_fn_marker(g1 or g2)
+    for tail in _FN_ID_TAIL_RE.findall(text):
+        out |= _norm_fn_marker(tail)
+    return out
+
+
+def _extract_doc_footnote_markers(doc: DocumentChunk) -> set[str]:
+    out = _extract_footnote_numbers(doc.section)
+    if doc.doc_id.upper().startswith("FN-"):
+        tail = doc.doc_id.rsplit("-", 1)[-1].strip("()[] ")
+        if tail.isdigit() or len(tail) == 1:
+            out |= _norm_fn_marker(tail)
+    return out
 
 
 def _cosine_similarity(a: Counter[str], norm_a: float, b: Counter[str], norm_b: float) -> float:
@@ -110,7 +138,7 @@ class ReadOnlyToolkit:
             ng = _char_ngrams(f"{doc.section} {doc.text}")
             norm = math.sqrt(sum(v * v for v in ng.values()))
             self._ngrams.append((ng, norm))
-            self._fn_anchors.append(_extract_footnote_numbers(f"{doc.doc_id} {doc.section}"))
+            self._fn_anchors.append(_extract_doc_footnote_markers(doc))
 
         self._avgdl = (sum(self._doc_len) / len(self._doc_len)) if self._doc_len else 1.0
 
@@ -195,6 +223,11 @@ class ReadOnlyToolkit:
             dense_hits = [(i, s) for i, s in enumerate(dense_scores) if s >= 0.20]
             if dense_hits:
                 _add_rank_list(dense_hits, weight=1.4)
+
+        if q_fn_nums:
+            for i, anchors in enumerate(self._fn_anchors):
+                if self._docs[i].kind == "footnote" and (q_fn_nums & anchors):
+                    candidates.add(i)
 
         if not candidates:
             return []

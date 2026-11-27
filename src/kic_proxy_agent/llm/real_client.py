@@ -79,7 +79,7 @@ def _enforce_plan_budget(
     else:
         deduped = list(dict.fromkeys(q.strip() for q in plan.planned_queries if q.strip()))
         queries = deduped[: max(0, budget.max_search_turns)]
-    default_rules = [str(r["rule_id"]) for r in mapped_rules if r.get("rule_id")]
+    default_rules = [str(r["rule_id"]) for r in mapped_rules if r.get("rule_id")] or ["L1-GOV-01"]
     triggered = list(pre_tier.triggered_rule_ids) if pre_tier is not None else []
     rule_ids = list(dict.fromkeys((plan.mapped_rule_ids or default_rules) + triggered))
     return plan.model_copy(
@@ -247,15 +247,33 @@ class RealAgentLLMClient:
         callers: dict[ModelRole, ProviderCaller] | None = None,
         fallback_mock: MockAgentLLMClient | None = None,
         force_mock: bool = False,
+        load_dotenv: bool = False,
+        dotenv_path: Path | None = None,
         max_retries: int = 3,
         retry_delay_sec: float = 0.05,
         max_snippet_chars: int = DEFAULT_MAX_SNIPPET_CHARS,
         timeout_sec: float = rt.DEFAULT_TIMEOUT_SEC,
     ) -> None:
-        self._anthropic_key = anthropic_api_key or os.environ.get("ANTHROPIC_API_KEY") or None
-        self._openai_key = openai_api_key or os.environ.get("OPENAI_API_KEY") or None
+        dotenv_vals = rt.read_llm_dotenv(dotenv_path) if load_dotenv else {}
+        self._anthropic_key = (
+            anthropic_api_key
+            or os.environ.get("ANTHROPIC_API_KEY")
+            or dotenv_vals.get("ANTHROPIC_API_KEY")
+            or None
+        )
+        self._openai_key = (
+            openai_api_key
+            or os.environ.get("OPENAI_API_KEY")
+            or dotenv_vals.get("OPENAI_API_KEY")
+            or None
+        )
         self.models = {
-            r: (models or {}).get(r) or os.environ.get(rt.MODEL_ENV_VARS[r]) or rt.DEFAULT_MODELS[r]
+            r: (models or {}).get(r)
+            or os.environ.get(rt.MODEL_ENV_VARS[r])
+            or dotenv_vals.get(rt.MODEL_ENV_VARS[r])
+            or os.environ.get(rt.LEGACY_MODEL_ENV_VARS[r])
+            or dotenv_vals.get(rt.LEGACY_MODEL_ENV_VARS[r])
+            or rt.DEFAULT_MODELS[r]
             for r in ModelRole
         }
         self.cache = cache or (rt.ResponseCache(cache_dir) if use_cache else None)
@@ -510,7 +528,14 @@ class RealAgentLLMClient:
             {str(r["rule_id"]) for r in rules if r.get("rule_id")}
             | set(ag.detected_red_flags)
             | set(plan.mapped_rule_ids)
-        )
+        ) or ["L1-GOV-01", "L1-GOV-02"]
+        conf_precs = [
+            p for p in precs if p.status == s.PrecedentStatus.CONFIRMED and p.rationale.strip()
+        ]
+        conf_peers = [
+            p for p in peers if p.status == s.PrecedentStatus.CONFIRMED and p.rationale.strip()
+        ]
+        valid_prec_ids = {p.precedent_id for p in (*conf_precs, *conf_peers)}
         audit_feedback = args[9] if len(args) > 9 else kwargs.get("audit_feedback")
         base = {
             "agenda": ag.model_dump(mode="json"),
@@ -518,8 +543,8 @@ class RealAgentLLMClient:
             "evidences": _wrap_evidences(evs, max_snippet_chars=self.max_snippet_chars),
             "valid_doc_ids": valid_docs,
             "valid_rule_ids": valid_rules,
-            "precedents": [p.model_dump(mode="json") for p in precs],
-            "peer_precedents": [p.model_dump(mode="json") for p in peers],
+            "precedents": [p.model_dump(mode="json") for p in conf_precs],
+            "peer_precedents": [p.model_dump(mode="json") for p in conf_peers],
             "mapped_rules": rules,
             "human_instruction": args[6] if len(args) > 6 else kwargs.get("human_instruction"),
             "human_question_answer": (
@@ -560,6 +585,13 @@ class RealAgentLLMClient:
                         system_prompt=pr.DRAFTER_CITATION_REPAIR_PROMPT,
                         metadata=meta,
                     ).model_copy(update={"agenda_id": ag.agenda_id, "sample_index": i + 1})
+            draft = draft.model_copy(
+                update={
+                    "cited_precedent_ids": [
+                        pid for pid in draft.cited_precedent_ids if pid in valid_prec_ids
+                    ]
+                }
+            )
             drafts.append(draft)
         return drafts
 

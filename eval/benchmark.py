@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 import tempfile
 from dataclasses import dataclass, field
@@ -63,7 +64,7 @@ class EvalCase:
     case_id: str
     ground_truth_kic_vote: VoteChoice
     predicted_tier: Tier
-    predicted_vote: VoteChoice
+    predicted_vote: VoteChoice | None
     supported_claims: int = 1
     total_claims: int = 1
     llm_calls: int = 4  # 대형 LLM 호출 횟수 (비용 실측용)
@@ -175,7 +176,11 @@ def compute_confidence_calibration(
     sum_acc = 0.0
     for c in cases:
         conf = min(1.0, max(0.0, float(c.confidence)))
-        acc = 1.0 if c.predicted_vote == c.ground_truth_kic_vote else 0.0
+        acc = (
+            1.0
+            if (c.predicted_vote is not None and c.predicted_vote == c.ground_truth_kic_vote)
+            else 0.0
+        )
         idx = min(n_bins - 1, int(conf * n_bins))
         buckets[idx].append((conf, acc))
         sum_conf += conf
@@ -278,8 +283,9 @@ def anonymize_meeting_for_eval(meeting: MeetingBundle) -> MeetingBundle:
         for alias in _company_aliases(meeting.company_name)
     ]
     ticker = meeting.ticker.strip()
-    # 빈 문자열 치환으로 본문이 파괴되거나 1글자 티커("T" 등)가 일반 단어를 훼손하지 않게 경계 매칭
-    ticker_pat = re.compile(rf"(?<!\w){re.escape(ticker)}(?!\w)") if ticker else None
+    # 빈 문자열 치환으로 본문이 파괴되거나 1~2글자 티커("T" 등)가 일반 단어를 훼손하지 않게 경계 매칭
+    ticker_flags = re.IGNORECASE if len(ticker) >= 3 else 0
+    ticker_pat = re.compile(rf"(?<!\w){re.escape(ticker)}(?!\w)", ticker_flags) if ticker else None
 
     def _mask(text: str) -> str:
         out = text
@@ -289,11 +295,31 @@ def anonymize_meeting_for_eval(meeting: MeetingBundle) -> MeetingBundle:
             out = ticker_pat.sub(masked_ticker, out)
         return year_pat.sub("20XX", out)
 
+    def _mask_val(v: Any) -> Any:
+        if isinstance(v, str):
+            return _mask(v)
+        if isinstance(v, list):
+            return [_mask_val(x) for x in v]
+        if isinstance(v, dict):
+            return {k: _mask_val(val) for k, val in v.items()}
+        return v
+
     new_docs = [
         d.model_copy(update={"text": _mask(d.text), "section": _mask(d.section)})
         for d in meeting.documents
     ]
-    new_agendas = [a.model_copy(update={"title": _mask(a.title)}) for a in meeting.agendas]
+    new_agendas = [
+        a.model_copy(
+            update={
+                "title": _mask(a.title),
+                "extracted_facts": {
+                    k: (v if k == "proposal_kind" else _mask_val(v))
+                    for k, v in a.extracted_facts.items()
+                },
+            }
+        )
+        for a in meeting.agendas
+    ]
     new_priors = [
         p.model_copy(
             update={
@@ -309,6 +335,7 @@ def anonymize_meeting_for_eval(meeting: MeetingBundle) -> MeetingBundle:
             "company_name": masked_name,
             "ticker": masked_ticker,
             "meeting_date": "20XX-MM-DD",
+            "filing_url": "https://www.sec.gov/Archives/edgar/data/[MASKED]/def14a.htm",
             "documents": new_docs,
             "agendas": new_agendas,
             "prior_kic_votes": new_priors,
@@ -351,6 +378,16 @@ def perturb_compensation_yoy(
     return meeting.model_copy(update={"agendas": new_agendas, "documents": new_docs})
 
 
+def mcnemar_exact_p_value(b_only: int, c_only: int) -> float:
+    """불일치 쌍(b_only vs c_only)에 대한 양측 정확 McNemar(이항 부호) 검정 p-value."""
+    n = int(b_only) + int(c_only)
+    if n <= 0:
+        return 1.0
+    k = min(int(b_only), int(c_only))
+    tail = sum(math.comb(n, i) for i in range(k + 1)) / (2**n)
+    return round(min(1.0, 2.0 * tail), 6)
+
+
 @dataclass(frozen=True)
 class PairedComparisonReport:
     """B3(본 Agent) vs B2'(고정 파이프라인) 동일 표본 짝 비교 결과 (기획서 p.9, #29/#31)."""
@@ -360,6 +397,9 @@ class PairedComparisonReport:
     recall_gain_pp: float
     cost_reduction_pct: float
     paired_flips: list[str] = field(default_factory=list)
+    mcnemar_p_value: float = 1.0
+    b3_only_caught: list[str] = field(default_factory=list)
+    b2_prime_only_caught: list[str] = field(default_factory=list)
 
 
 def run_agenda_eval(
@@ -485,13 +525,62 @@ def compare_b3_vs_b2_prime(
             or c.predicted_tier != by_id[c.case_id].predicted_tier
         )
     ]
+
+    def _caught(c: EvalCase) -> bool:
+        return (
+            c.predicted_tier in (Tier.TIER_1, Tier.TIER_2) or c.predicted_vote == VoteChoice.AGAINST
+        )
+
+    against_pairs = [
+        (c, by_id[c.case_id])
+        for c in cases_b3
+        if c.case_id in by_id and c.ground_truth_kic_vote == VoteChoice.AGAINST
+    ]
+    b3_only = [c.case_id for c, p in against_pairs if _caught(c) and not _caught(p)]
+    b2p_only = [c.case_id for c, p in against_pairs if not _caught(c) and _caught(p)]
     return PairedComparisonReport(
         b2_prime=m_b2p,
         b3=m_b3,
         recall_gain_pp=round(m_b3.against_recall_pct - m_b2p.against_recall_pct, 2),
         cost_reduction_pct=estimate_cost_reduction_pct(m_b2p.avg_llm_calls, m_b3.avg_llm_calls),
         paired_flips=flips,
+        mcnemar_p_value=mcnemar_exact_p_value(len(b3_only), len(b2p_only)),
+        b3_only_caught=b3_only,
+        b2_prime_only_caught=b2p_only,
     )
+
+
+def run_full_benchmark(
+    meetings: list[MeetingBundle],
+    labels: dict[str, VoteChoice] | None = None,
+    *,
+    llm: Any,
+    whole_proxy_llm: Any | None = None,
+    anonymize: bool = True,
+    rule_engine: Any | None = None,
+) -> dict[str, EvalMetrics]:
+    """기획서 p.9 5대 기준선(B0·B1·B2·B2'·B3)을 동일 라벨 표본에서 일괄 실행한다."""
+    from kic_proxy_agent.engine.baselines import (
+        MockWholeProxyLLM,
+        labels_from_meetings,
+        run_baselines,
+    )
+
+    resolved = labels if labels is not None else labels_from_meetings(meetings)
+    b2_caller = whole_proxy_llm or getattr(llm, "call_whole_proxy", None) or MockWholeProxyLLM()
+    out = run_baselines(meetings, resolved, llm=b2_caller, engine=rule_engine)
+    out["B2'"], _ = run_b2_prime(
+        meetings, resolved, llm=llm, anonymize=anonymize, rule_engine=rule_engine
+    )
+    out["B3"], _ = run_agenda_eval(
+        meetings,
+        resolved,
+        llm=llm,
+        ablation=ABLATION_PRESETS[0],
+        anonymize=anonymize,
+        rule_engine=rule_engine,
+    )
+    return out
 
 
 def run_ablation_suite(
