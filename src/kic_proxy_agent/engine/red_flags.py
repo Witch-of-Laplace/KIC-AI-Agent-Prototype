@@ -111,6 +111,19 @@ _CLAUSE_BREAK = re.compile(
 )
 _WINDOW = 40
 _SNIPPET_MAX = 200
+# 리프라이싱 금지 규정의 폐지(RF-COMP-04, #94): "removal of the repricing prohibition",
+# "eliminated the prohibition on repricing", "the ban on repricing was repealed".
+_LIFT = r"remov\w*|eliminat\w*|repeal\w*|rescind\w*|rescission|lift\w*|delet\w*|abolish\w*"
+_BAN = r"prohibit\w*|bans?|restrict\w*"
+_LIFT_BAN = re.compile(rf"\b(?:{_LIFT})\W+(?:[\w-]+\W+){{0,5}}?(?:{_BAN})\b", _I)
+_BAN_LIFTED = re.compile(
+    rf"\b(?:{_BAN})\b.{{0,60}}?\b(?:was|were|has been|have been|had been|is|are|been) (?:{_LIFT})",
+    _I,
+)
+_LIFT_GUARD = re.compile(
+    r"\b(?:not|no|never|cannot|would|could|may|might|must|require\w*|subject to|if|unless)\b", _I
+)
+_LIFT_WINDOW = 60
 
 
 @dataclass(frozen=True)
@@ -150,16 +163,36 @@ def _make_hit(
     )
 
 
-def _negated(sentence: str, start: int, end: int) -> bool:
-    """매치 [start, end) 주변 같은 절 안(앞뒤 _WINDOW자)에 부정 표현이 있는지."""
-    lo, hi = max(0, start - _WINDOW), min(len(sentence), end + _WINDOW)
+def _clause(sentence: str, start: int, end: int, window: int = _WINDOW) -> str:
+    """매치 [start, end) 주변 앞뒤 window자, 단 같은 절(_CLAUSE_BREAK) 안쪽만."""
+    lo, hi = max(0, start - window), min(len(sentence), end + window)
     for b in _CLAUSE_BREAK.finditer(sentence):
         if b.end() <= start:
             lo = max(lo, b.end())
         elif b.start() >= end:
             hi = min(hi, b.start())
             break
-    return _NEGATION.search(sentence[lo:hi]) is not None
+    return sentence[lo:hi]
+
+
+def _negated(sentence: str, start: int, end: int) -> bool:
+    """매치 [start, end) 주변 같은 절 안(앞뒤 _WINDOW자)에 부정 표현이 있는지."""
+    return _NEGATION.search(_clause(sentence, start, end)) is not None
+
+
+def _ban_lifted(sentence: str, start: int, end: int) -> bool:
+    """리프라이싱 매치의 같은 절이 금지 규정 자체를 없앴다고 말하는지 (#94).
+
+    "removal of the repricing prohibition"처럼 'prohibit'·'removal'이 부정·폐지 문맥으로 걸러지지만
+    사라진 것은 보호 장치이므로 위험이다. 가정·조건("would require", "may not") 표현이 문장 어디에든
+    있으면 제외한다 — 실원문 계획 개정 조항은 "subject to stockholder approval if it would (a) …,
+    (b) delete … the repricing prohibition"처럼 조건이 쉼표 너머 앞 절에 있다.
+    """
+    clause = _clause(sentence, start, end, _LIFT_WINDOW)
+    return bool(
+        (_LIFT_BAN.search(clause) or _BAN_LIFTED.search(clause))
+        and not _LIFT_GUARD.search(sentence)
+    )
 
 
 def _abolished(sentence: str, start: int, end: int) -> bool:
@@ -173,6 +206,8 @@ def _abolished(sentence: str, start: int, end: int) -> bool:
 
 def _excluded(flag_id: str, sentence: str, m: re.Match[str]) -> bool:
     """매치가 부정·폐지 문맥이거나, 실제 관행이 아닌 정책 일반론·분포 설명이면 True."""
+    if flag_id == "RF-COMP-04" and _ban_lifted(sentence, m.start(), m.end()):
+        return False
     if _negated(sentence, m.start(), m.end()):
         return True
     if flag_id == "RF-COMP-05":
