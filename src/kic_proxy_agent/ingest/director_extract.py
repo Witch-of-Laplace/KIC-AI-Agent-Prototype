@@ -51,10 +51,11 @@ _ALL_DIRS = re.compile(
     r"\b(?:each|all|every)\b(?:\s+of\s+(?:our|the))?(?:\s+\w+)?\s+directors?\b", re.IGNORECASE
 )
 _GE75 = re.compile(
-    r"(?:at least|more than|over|in excess of)\s+75\s*%|75\s*%\s+or\s+more|attended all\b",
+    r"(?:at least|more than|over|in excess of)\s+75\s*(?:%|percent)|75\s*(?:%|percent)\s+or\s+more|"
+    r"attended all\b",
     re.IGNORECASE,
 )
-_BELOW = re.compile(r"\b(?:fewer|less)\s+than\s+75\s*%", re.IGNORECASE)
+_BELOW = re.compile(r"\b(?:fewer|less)\s+than\s+75\s*(?:%|percent)", re.IGNORECASE)
 # "Each member of the Board …", "Each Board member attended 75% or more"
 _ALL_MEMBERS = re.compile(
     r"\b(?:each|all|every)\s+(?:board\s+members?|members?\s+of\s+(?:the|our)\s+board)\b",
@@ -63,7 +64,7 @@ _ALL_MEMBERS = re.compile(
 # "No director attended fewer than 75% …" (예외는 except·with the exception of로)
 _NO_BELOW = re.compile(
     r"\bno\s+(?:\w+\s+)?(?:director|board\s+member|member\s+of\s+(?:the|our)\s+board)\b"
-    r"[^.]{0,40}?\b(?:fewer|less)\s+than\s+75\s*%",
+    r"[^.]{0,40}?\b(?:fewer|less)\s+than\s+75\s*(?:%|percent)",
     re.IGNORECASE,
 )
 
@@ -115,13 +116,45 @@ _ALL_DIRS_INDEP = re.compile(
     re.IGNORECASE,
 )
 _PERSON = re.compile(r"\b(?:Mr|Ms|Mrs|Dr)\.\s+([A-Z][\w'-]+)|\bDirector\s+([A-Z][\w'-]+)")
-_SENT = re.compile(r"(?<!\bMr)(?<!\bMs)(?<!\bMrs)(?<!\bDr)(?<!\bGen)(?<!\bAdm)(?<!\b[A-Z])\.\s+")
+_SENT = re.compile(
+    r"(?<!\bMr)(?<!\bMs)(?<!\bMrs)(?<!\bDr)(?<!\bGen)(?<!\bAdm)(?<!\bMmes)(?<!\bMessrs)(?<!\b[A-Z])"
+    r"\.\s+(?![(a-z])"  # 'Inc. (Dragonfly), the Board …'은 문장 끝이 아니다
+)
+# 콜론, 또는 'Current' 라벨 바로 뒤 '•' 목록 ("Other Current Public Company Directorships •Duke …").
+# 'Other Public Company Boards •A (since 2025) •B (2003 to 2016)'(WDAY)는 지난 이사직이 섞여 안 읽는다.
 _BOARDS_LABEL = re.compile(
-    r"other\s+(?:current\s+)?public(?:\s+company)?\s+(?:boards?|directorships?)\s*:\s*([^\n]+)",
+    r"other\s+(?:(?:current\s+)?public(?:\s+company)?\s+(?:boards?|directorships?)\s*:|"
+    r"current\s+public(?:\s+company)?\s+(?:boards?|directorships?)\s*(?=[•●▪]))\s*([^\n]+)",
     re.IGNORECASE,
 )
 _COMMITTEES_LABEL = re.compile(r"\bcommittees?(?:\s+memberships?)?\s*:\s*([^\n]+)", re.IGNORECASE)
 _INDEP_LABEL = re.compile(r"\bindependent\s*:\s*(yes|no)\b", re.IGNORECASE)
+# 콜론 없는 다음 라벨 ("… Prior Public Company Directorships •…", "Other Leadership Service")
+_LABEL_STOP = re.compile(
+    r"\s+(?:(?:Prior|Former|Previous\w*|Past)\s+(?:Public\s+)?(?:Company\s+)?(?:Boards?|Directorships?)"
+    r"|Within\s+(?:the\s+)?(?:Last|Past)|Other\s+Leadership|Qualifications|Key\s+Experience|Education)"
+    r"\b.*",
+    re.DOTALL,
+)
+# 한 칸짜리 라벨 행 (값은 다음 '•' 행들, 또는 바로 다음 한 칸 행)
+_LABEL_ROW = re.compile(
+    r"other\s+current\s+public\s+company\s+(?:boards?|directorships?)|"
+    r"(?:board\s+)?committees?(?:\s+memberships?)?",
+    re.IGNORECASE,
+)
+_BULLET = {"•", "●", "▪", "◦"}
+# 이름 칸의 독립성 ("Brad W. Buss Lead Independent Director", "Kenneth J. Bacon, Chair & Independent")
+_NAME_INDEP = re.compile(r"\s*,?\s*(?:Chair\s*&\s*)?(?:Lead\s+)?Independent\b")
+# 이름 칸 "… Director since 2008 Nominating Committee People and Compensation Committee (Chair)",
+# "… Director Since | 2018 Committees Audit, Finance (Chair)". 칸 끝까지 위원회 이름만 있을 때
+# ("Chair of the Finance Committee and Member of …" 같은 문장은 아니다)
+_CNAME = r"(?!Committee\b)[A-Z][\w&/-]*(?:\s+(?:(?!Committee\b)[A-Z][\w&/-]*|and|&))*"
+_SINCE_COMMITTEES = re.compile(
+    rf"\bDirector\s+[Ss]ince\W+\d{{4}}\s+(?:Committees\s+({_CNAME}(?:\s*\(Chair\))?"
+    rf"(?:,\s*{_CNAME}(?:\s*\(Chair\))?)*)|((?:{_CNAME}\s+Committee(?:\s*\(Chair\))?\s*)+))$"
+)
+# "Mr. Casper is not an independent director", "the Board determined he is not independent"
+_NOT_INDEP = re.compile(r"\b(?:is|was)\s+not\s+(?:an?\s+)?[“\"]?independent\b", re.IGNORECASE)
 
 
 class SourceRef(BaseModel):
@@ -257,15 +290,20 @@ def _set_boards(rec: DirectorRecord, text: str, src: SourceRef) -> None:
         count, names = int(n), []
     else:
         names = []
-        for part in re.split(r"[;•●]", t) if re.search(r"[;•●]", t) else t.split(","):
+        for part in re.split(r"[;•●▪]", t) if re.search(r"[;•●▪]", t) else t.split(","):
             part = part.strip()
             if names and _CO_SUFFIX.match(part):
                 names[-1] += ", " + part
             elif part:
                 names.append(part)
-        if len(names) == 1 and not _ONE_CO.search(names[0]):
+        if len(names) == 1 and not _ONE_CO.search(names[0]) and t[0] not in _BULLET:
             # 구분자 없는 한 덩어리("Honeywell International Royal Philips" = 2곳, 줄바꿈 소실)는
-            # 회사 수를 알 수 없다 — 끝이 회사 접미사(Inc.·Corp.·Co.…) 하나일 때만 1곳
+            # 회사 수를 알 수 없다 — 끝이 회사 접미사(Inc.·Corp.·Co.…) 하나일 때만 1곳.
+            # '•Public Storage'처럼 글머리표로 시작하는 항목 하나는 1곳 (WELL)
+            return
+        if any(len(n) > 80 or re.search(r"\d{4}\s*[–-]\s*\d{4}", n) for n in names):
+            # 값 뒤에 바이오 문장이 이어 붙음("None Mr. King has served …"), 또는 끝난 이사직
+            # ("Exelon Corporation …, 2018 – 2022")이 섞인 목록 — 현재 이사직 수를 모른다
             return
         count = len(names)
     _set(rec, "outside_boards", count, src)
@@ -546,8 +584,12 @@ def _card_nominees(parsed: ParsedDef14A) -> tuple[ParsedTable, list[str]] | None
 
 
 def _label_value(v: str) -> str:
-    """라벨 값에서 같은 칸에 이어진 다음 라벨("… Other Current Public Company Boards: …") 앞까지."""
-    return re.split(r"\s+(?=[A-Z][A-Za-z ]{2,40}:)", v.strip(), maxsplit=1)[0]
+    """라벨 값에서 같은 칸에 이어진 다음 라벨("… Other Current Public Company Boards: …") 앞까지.
+    'Current: …'면 그 뒤, 다른 라벨('Within Last Five Years: …')로 시작하면 현재 값이 없다(모름)."""
+    v = re.sub(r"^current\s*:\s*", "", v.strip(), flags=re.IGNORECASE)
+    if re.match(r"(?:Within|Former|Prior|Past|Previous)\b[A-Za-z ]{0,40}:", v):
+        return ""
+    return re.split(r"\s+(?=[A-Z][A-Za-z ]{2,40}:)", _LABEL_STOP.sub("", v), maxsplit=1)[0]
 
 
 def _read_bio(
@@ -559,6 +601,40 @@ def _read_bio(
         _set_committees(rec, _label_value(m.group(1)), src, known)
     if m := _INDEP_LABEL.search(text):
         _set(rec, "is_independent", m.group(1).lower() == "yes", src)
+    if text.startswith(rec.name):  # 바이오 상자 이름 칸
+        head = text[len(rec.name) :]
+        if _NAME_INDEP.match(head):
+            _set(rec, "is_independent", True, src)
+        if (m := _SINCE_COMMITTEES.search(head)) and "committees" not in rec.sources:
+            # 'X Committee Y Committee (Chair)'는 'Committee' 낱말마다 끊는다
+            v = m.group(1) or re.sub(r"\bCommittee\b(\s*\([^)]*\))?", r"Committee\1,", m.group(2))
+            _set_committees(rec, v, src, known)
+
+
+def _bio_lines(rows: list[list[str]]) -> list[str]:
+    """바이오 상자 행들 → 칸 글자. 한 칸 라벨 행('Other Current Public Company Directorships')은
+    뒤따르는 '•' 행 값(없으면 바로 다음 한 칸 행)을 붙여 'Label: a; b' 한 줄로."""
+    rows = [[c.strip(_INVISIBLE + " ") for c in r if c.strip(_INVISIBLE + " ")] for r in rows]
+    out: list[str] = []
+    i = 0
+    while i < len(rows):
+        cells, i = rows[i], i + 1
+        if len(cells) != 1 or not _LABEL_ROW.fullmatch(cells[0]):
+            out += cells
+            continue
+        vals: list[str] = []
+        while i < len(rows) and rows[i] and rows[i][0] in _BULLET:
+            vals += rows[i][1:]
+            i += 1
+        if (
+            not vals
+            and i < len(rows)
+            and len(rows[i]) == 1
+            and not _LABEL_ROW.fullmatch(rows[i][0])
+        ):
+            vals, i = rows[i], i + 1
+        out.append(f"{cells[0]}: {'; '.join(vals)}" if vals else cells[0])
+    return out
 
 
 def _new_nominees(parsed: ParsedDef14A, roster: list[DirectorRecord]) -> list[DirectorRecord]:
@@ -588,9 +664,16 @@ def _read_independence(
       → 나온 이름(둘 이상)만 True. 'non-employee'·위원회 한정 문장은 대상을 알 수 없어 건너뛴다.
     - 판단 뒤 콜론 나열("… are independent …: Steven D. Black, Mark A. Chancy, …")이면 나열된 이름만 True.
     - 전원 적용 문장에 'nominee'가 없으면 새 후보(new_nominees)는 현 이사가 아니라 빼고 None.
+    - "Mr. Casper is not an independent director" (이사 한 명만 나온 문장) → False.
     """
     for text, src in texts:
         for s in _SENT.split(text):
+            if _NOT_INDEP.search(s) and len(who := _mentioned(roster, s)) == 1:
+                _set(who[0], "is_independent", False, src)
+                continue
+            # "… interfere with the exercise of independent judgment … and that each of these
+            # directors is “independent”" (PANW): 판단 문구만 지우고 나머지로 판단한다
+            s = re.sub(r"\bindependent judgment\b", "", s, flags=re.IGNORECASE)
             if not (_INDEP_DET.search(s) and _INDEP_IS.search(s)):
                 continue
             if _INDEP_SKIP.search(s):
@@ -732,20 +815,37 @@ def extract_directors(parsed: ParsedDef14A) -> DirectorExtraction:
             for line in s.text.split("\n"):
                 if rec := next((r for r in roster if line.startswith(r.name)), None):
                     _read_bio(rec, line, src, known)
-    # 이사 한 명의 바이오 상자 표 ("Other current public company boards: None")
+    # 이사 한 명의 바이오 상자 표 ("Other current public company boards: None").
+    # 표 어느 칸에든 이름이 나오는 이사가 정확히 한 명일 때만. 여럿이면 행마다 이사 한 명인 행만
+    # (AAPL: 한 표에 행마다 바이오 상자). 두 명이 든 행은 값 주인을 모른다.
     for t in parsed.tables:
-        cells = [c.strip(_INVISIBLE + " ") for r in t.rows for c in r]
-        # 표 어느 칸에든 이름이 나오는 이사가 정확히 한 명일 때만 (두 명이 든 상자는 값 주인을 모른다)
+        src = SourceRef(doc_id=t.doc_id, section=t.section)
+        cells = _bio_lines(t.rows)
         who = {id(r): r for c in cells for r in roster if full_name_in(r, c)}
-        if len(who) == 1:
-            rec = next(iter(who.values()))
-            for c in cells:
-                _read_bio(rec, c, SourceRef(doc_id=t.doc_id, section=t.section), known)
+        # 겸직 라벨이 둘 이상이면 바이오 상자 여럿 (로스터와 이름 표기가 달라 못 찾은 이사 포함)
+        whole = len(who) == 1 and sum(bool(_BOARDS_LABEL.search(c)) for c in cells) <= 1
+        groups = [cells] if whole else [_bio_lines([r]) for r in t.rows] if who else []
+        for g in groups:
+            who = {id(r): r for c in g for r in roster if full_name_in(r, c)}
+            if len(who) == 1:
+                rec = next(iter(who.values()))
+                for c in g:
+                    _read_bio(rec, c, src, known)
 
     texts = [(s.text, SourceRef(doc_id=s.doc_id, section=s.name)) for s in parsed.sections]
     texts += [(f.text, SourceRef(doc_id=f.doc_id, section=f.section)) for f in parsed.footnotes]
+    # 표 안 문단(TMO 'Independence determinations …' 상자)
+    texts += [
+        (c, SourceRef(doc_id=t.doc_id, section=t.section))
+        for t in parsed.tables
+        for r in t.rows
+        for c in r
+        if len(c) >= 200
+    ]
+    # 문장으로 된 소제목 (ORCL 'Each director attended at least 75% of all Board …')
+    heads = [(s.heading, SourceRef(doc_id=s.doc_id, section=s.name)) for s in parsed.sections]
     _read_independence(texts, roster, _new_nominees(parsed, roster))
-    _read_attendance(texts, roster, warns)
+    _read_attendance(texts + heads, roster, warns)
     if not roster:
         warns.append("이사 로스터 표(Name/Director/Nominee 열)를 찾지 못함")
     return DirectorExtraction(directors=roster, warnings=warns)
