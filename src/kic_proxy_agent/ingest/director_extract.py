@@ -637,6 +637,56 @@ def _bio_lines(rows: list[list[str]]) -> list[str]:
     return out
 
 
+# 문단 하나뿐인 라벨 줄 (값은 뒤따르는 작은 표들, TMO)
+_BOARDS_LINE = re.compile(
+    r"other\s+current\s+(?:public\s+(?:company\s+)?)?(?:boards?|directorships?)\s*:", re.IGNORECASE
+)
+
+
+def _bullet_value(t: ParsedTable) -> str | None:
+    """글머리표 하나짜리 표 ['•', '', 'Chubb Limited'] → 'Chubb Limited'."""
+    if len(t.rows) != 1:
+        return None
+    cells = [c.strip(_INVISIBLE + " ") for c in t.rows[0] if c.strip(_INVISIBLE + " ")]
+    return " ".join(cells[1:]) if len(cells) >= 2 and cells[0] in _BULLET else None
+
+
+def _read_label_tables(parsed: ParsedDef14A, roster: list[DirectorRecord]) -> None:
+    """TMO: 바이오 문단 'Other current directorships:'의 값이 글머리표 하나짜리 표들로 따로 실림.
+    섹션 본문의 k번째 라벨 줄 ↔ 그 섹션에서 캡션 끝이 그 라벨인 k번째 표(+캡션 없이 바로 이어지는
+    '•' 표들). 이사는 라벨 뒤 첫 긴 문단의 첫 문장에 나온 한 명 ('Mr. Casper currently serves …').
+    라벨 수와 표 묶음 수가 다르면 그 섹션은 읽지 않는다."""
+    for s in parsed.sections:
+        lines = s.text.split("\n")
+        owners: list[DirectorRecord | None] = []
+        for i, line in enumerate(lines):
+            if _BOARDS_LINE.fullmatch(line.strip()):
+                para = next((x for x in lines[i + 1 :] if len(x) > 80), "")
+                who = _mentioned(roster, _SENT.split(para)[0]) if para else []
+                owners.append(who[0] if len(who) == 1 else None)
+        if not owners:
+            continue
+        lists: list[tuple[ParsedTable, list[str]]] = []
+        cur: list[str] | None = None
+        for t in (t for t in parsed.tables if t.section_doc_id == s.doc_id):
+            v = _bullet_value(t)
+            if v and _BOARDS_LINE.fullmatch(t.caption.split(" / ")[-1].strip()):
+                cur = [v]
+                lists.append((t, cur))
+            elif v and cur is not None and not t.caption.strip():
+                cur.append(v)
+            else:
+                cur = None
+        if len(lists) != len(owners):
+            continue
+        for rec, (t, vals) in zip(owners, lists, strict=True):
+            if rec:
+                text = (
+                    vals[0] if len(vals) == 1 and vals[0].lower() in _DASH else "•" + "•".join(vals)
+                )
+                _set_boards(rec, text, SourceRef(doc_id=t.doc_id, section=t.section))
+
+
 def _new_nominees(parsed: ParsedDef14A, roster: list[DirectorRecord]) -> list[DirectorRecord]:
     """새 후보로 보이는 이사: 이름이 든 표 행에 'New Nominee' 등, 또는 그런 문장에 이름이 나온 이사."""
     out: list[DirectorRecord] = []
@@ -831,6 +881,7 @@ def extract_directors(parsed: ParsedDef14A) -> DirectorExtraction:
                 rec = next(iter(who.values()))
                 for c in g:
                     _read_bio(rec, c, src, known)
+    _read_label_tables(parsed, roster)
 
     texts = [(s.text, SourceRef(doc_id=s.doc_id, section=s.name)) for s in parsed.sections]
     texts += [(f.text, SourceRef(doc_id=f.doc_id, section=f.section)) for f in parsed.footnotes]

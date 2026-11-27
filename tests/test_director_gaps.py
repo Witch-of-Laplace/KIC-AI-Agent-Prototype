@@ -229,3 +229,51 @@ def test_unsafe_board_values_stay_unknown() -> None:
     assert plant.outside_board_names == ["Jabil Circuit Corporation", "Masco Corporation"]
     assert ex.get("Michelle T. Collins").outside_boards == 2
     assert "committees" not in ex.get("Deborah J. Kissire").sources
+
+
+def test_label_paragraph_then_one_bullet_tables() -> None:
+    """TMO: 'Other current directorships:' 라벨은 문단, 값은 글머리표 하나짜리 작은 표들로 따로.
+    이사는 라벨 뒤 'Director qualifications' 문단의 'Mr. Casper'. 지난 이사직 표는 세지 않는다."""
+
+    def bullets(*vals: str) -> str:
+        return "".join(_t(f"•¶¶{v}") for v in vals)
+
+    body = (
+        "<p>Professional highlights</p>"
+        + bullets("Chairman and CEO (March 2026 - Present)")
+        + "<p>Other current directorships:</p>"
+        + bullets("None")
+        + "<p>Previously held directorships:</p>"
+        + bullets("Synopsys, Inc.", "U.S. Bancorp")
+        + "<p>Director qualifications</p>"
+        + "<p>Mr. Casper currently serves as the Chief Executive Officer of the Company, and over "
+        "the course of his long-standing tenure with the Company, he served in various other "
+        "senior level management roles.</p>"
+        + "<p>Professional highlights</p>"
+        + bullets("Pall Corporation")
+        + "<p>Other current directorships:</p>"
+        + bullets("DuPont de Nemours Inc.", "Flowserve Corporation")
+        + "<p>Previously held directorships:</p>"
+        + bullets("Ametek, Inc.")
+        + "<p>Director qualifications</p>"
+        + "<p>Ms. Chandy previously served as President of the Industrial Division of Pall "
+        "Corporation, a leading supplier of filtration, separation and purification "
+        "technologies.</p>"
+        + "<p>Professional highlights</p>"
+        + bullets("Chief Executive Officer (2025 - Present)")
+        + "<p>Other current directorships:</p>"
+        + bullets(
+            "Franklin Resources, Inc., and director or trustee of certain funds registered as "
+            "investment companies managed or advised by subsidiaries of Franklin Resources(1)"
+        )
+        + "<p>Director qualifications</p>"
+        + "<p>Ms. Johnson currently serves as Chief Executive Officer of Franklin Resources, Inc., "
+        "a publicly traded global investment management company.</p>"
+    )
+    names = ["Marc N. Casper", "Ruby R. Chandy", "Jennifer M. Johnson"]
+    ex = _doc(names, body)
+    casper, chandy, johnson = (ex.get(n) for n in names)
+    assert casper.outside_boards == 0
+    assert chandy.outside_board_names == ["DuPont de Nemours Inc.", "Flowserve Corporation"]
+    assert chandy.sources["outside_boards"].doc_id.startswith("SEC-")
+    assert johnson.outside_boards is None  # 회사 + 펀드 이사직 설명 — 몇 곳인지 모른다
