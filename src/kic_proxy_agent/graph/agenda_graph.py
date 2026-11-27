@@ -27,12 +27,33 @@ from kic_proxy_agent.schemas import (
     AuditLogEntry,
     InvestigationPlan,
     LessonMemory,
+    MeetingBundle,
+    Precedent,
+    PrecedentStatus,
     RepairAction,
     SearchBudget,
     VoteDraft,
 )
 from kic_proxy_agent.tools.memory import MemoryStore
 from kic_proxy_agent.tools.retrieval import ReadOnlyToolkit
+
+
+def _prior_company_votes(
+    meeting: MeetingBundle, agenda_type: AgendaType, memory: MemoryStore
+) -> list[Precedent]:
+    """동일 기업·안건 유형의 과거 KIC 투표(확정 선례 + N-PX candidate)를 중복 없이 조회한다."""
+    by_id: dict[str, Precedent] = {}
+    for p in memory.query_precedents(meeting.cik, agenda_type, only_confirmed=False):
+        if p.status != PrecedentStatus.EXCLUDED:
+            by_id[p.precedent_id] = p
+    for p in meeting.prior_kic_votes:
+        if (
+            p.agenda_type == agenda_type
+            and p.status != PrecedentStatus.EXCLUDED
+            and (not p.company_cik or p.company_cik == meeting.cik)
+        ):
+            by_id.setdefault(p.precedent_id, p)
+    return list(by_id.values())
 
 
 def _select_majority_draft(drafts: list[VoteDraft]) -> VoteDraft:
@@ -140,7 +161,7 @@ def build_agenda_graph(
 
         mapped_rules = rule_engine.map_rules_for_agenda(agenda.agenda_type)
         budget = _effective_budget(pre_tier.pre_tier)
-        precedents = memory.query_precedents(meeting.cik, agenda.agenda_type)
+        precedents = _prior_company_votes(meeting, agenda.agenda_type, memory)
         lessons = memory.query_lessons(agenda.agenda_type) if enable_lesson_memory else []
 
         replan_reason = None
@@ -289,6 +310,7 @@ def build_agenda_graph(
         )
         drafts = drafts[: max(1, budget.draft_samples)]
         selected = _select_majority_draft(drafts)
+        drafts = [selected, *[d for d in drafts if d is not selected]]
         memory.append_audit_log(
             AuditLogEntry(
                 meeting_id=meeting.meeting_id,
@@ -438,7 +460,7 @@ def build_agenda_graph(
     def node_finalize_tier(state: AgendaGraphState) -> dict:
         meeting = state["meeting"]
         agenda = state["agenda"]
-        precedents = memory.query_precedents(meeting.cik, agenda.agenda_type)
+        precedents = _prior_company_votes(meeting, agenda.agenda_type, memory)
 
         out = rule_engine.finalize_tier(
             meeting_id=meeting.meeting_id,
