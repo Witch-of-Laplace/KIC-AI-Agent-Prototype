@@ -144,3 +144,34 @@ def test_percentile_distribution_is_not_peer_distortion() -> None:
     assert detect_red_flags("We reviewed the 25th, 50th and 75th percentile of peer pay.") == []
     hits = detect_red_flags("We target CEO pay at the 75th percentile of our peer group.")
     assert detected_flag_ids(hits) == ["RF-COMP-05"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "The amendment provides for the removal of the repricing prohibition from the plan.",
+        "In 2025 the Board eliminated the prohibition on repricing of stock options.",
+        "The amended plan removes the provision prohibiting repricing of underwater options.",
+        "The ban on option repricing was repealed by the Board in 2025.",
+    ],
+)
+def test_lifted_repricing_ban_is_flagged(text: str) -> None:
+    """합성 문장: 리프라이싱 금지(보호 장치)를 없앤 것은 RF-COMP-04다 (#94)."""
+    assert detected_flag_ids(detect_red_flags(text)) == ["RF-COMP-04"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "We prohibit repricing without shareholder approval.",
+        "The plan prohibits repricing, and this prohibition may not be removed.",
+        "Any removal of the repricing prohibition would require shareholder approval.",
+        (
+            "Amendments are subject to approval if they would (a) add shares, "
+            "(b) delete the repricing prohibition, or (c) extend the term."
+        ),
+    ],
+)
+def test_existing_repricing_ban_not_flagged(text: str) -> None:
+    """합성 문장: 금지가 유지되거나 폐지에 주주 승인이 필요하면 탐지하지 않는다 (#94)."""
+    assert detected_flag_ids(detect_red_flags(text)) == []
