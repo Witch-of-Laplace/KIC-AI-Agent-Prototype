@@ -89,7 +89,7 @@ def test_real_def14a_folder_red_flags() -> None:
         ex = extract_sct(parsed)
         texts = [s.text for s in parsed.section_span("CDA")]
         texts += [fn.text for fn in parsed.footnotes if fn.owner_doc_id == ex.table_doc_id]
-        got[f.stem.split("_")[1]] = detected_flag_ids(
+        got[f.stem.split("_")[-1]] = detected_flag_ids(
             [h for t in texts for h in detect_red_flags(t)]
         )
     assert got and got == {k: EXPECTED.get(k) for k in got}
