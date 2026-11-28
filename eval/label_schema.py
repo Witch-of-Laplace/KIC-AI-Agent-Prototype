@@ -15,12 +15,12 @@ from kic_proxy_agent.schemas import normalize_cik
 
 
 class CompLabel(BaseModel):
-    """보수 표(SCT) PEO 추출 정답 1건 (#9·#13)."""
+    """보수 표(SCT) PEO 추출 정답 1건 (#9·#13; TSLA '—' 등 원문 무값은 None 허용)."""
 
     cik: str
     year: int = Field(ge=2000, le=2100)
     peo_name: str
-    peo_total_usd: float = Field(ge=0.0)
+    peo_total_usd: float | None = Field(default=None, ge=0.0)
     peo_prev_total_usd: float | None = Field(default=None, ge=0.0)
     table_doc_id: str | None = None
     footnote_doc_ids: list[str] = Field(default_factory=list)
@@ -40,6 +40,7 @@ class DirectorLabel(BaseModel):
     outside_boards: int | None = Field(default=None, ge=0)
     attendance_pct: float | None = Field(default=None, ge=0.0, le=100.0)
     attendance_below_75: bool | None = None
+    is_independent: bool | None = None
     is_comp_committee_chair: bool | None = None
     source_doc_id: str | None = None
 
@@ -68,6 +69,7 @@ class ExtractionLabelSet(BaseModel):
     """`data/labels/`에 동결 저장하는 전체 추출·검색 정답 세트 (#9)."""
 
     version: str = "0.1.0"
+    verified_by_human: bool = True
     comp_labels: list[CompLabel] = Field(default_factory=list)
     director_labels: list[DirectorLabel] = Field(default_factory=list)
     footnote_queries: list[FootnoteQueryLabel] = Field(default_factory=list)
@@ -94,8 +96,14 @@ def score_comp_extraction(
     total = len(labels)
     correct = 0
     for lb in labels:
-        pred = norm_preds.get((lb.cik, lb.year))
-        if pred is not None and abs(float(pred) - lb.peo_total_usd) <= tolerance_usd:
+        key = (lb.cik, lb.year)
+        if key not in norm_preds:
+            continue
+        pred = norm_preds[key]
+        if lb.peo_total_usd is None:
+            if pred is None:
+                correct += 1
+        elif pred is not None and abs(float(pred) - lb.peo_total_usd) <= tolerance_usd:
             correct += 1
     acc = round(correct / total * 100.0, 2) if total else 0.0
     return {
@@ -118,28 +126,34 @@ def score_director_extraction(
         (normalize_cik(k[0]), k[1], " ".join(k[2].lower().split())): v
         for k, v in predictions.items()
     }
+    core = ("outside_boards", "attendance_below_75")
+    fields = (*core, "is_independent", "is_comp_committee_chair")
+    f_tot = dict.fromkeys(fields, 0)
+    f_hit = dict.fromkeys(fields, 0)
     total = len(labels)
     correct = 0
     for lb in labels:
         key = (lb.cik, lb.year, " ".join(lb.director_name.lower().split()))
         pred = norm_preds.get(key)
-        if pred is None:
-            continue
-        ok = True
-        if lb.outside_boards is not None and pred.get("outside_boards") != lb.outside_boards:
-            ok = False
-        if (
-            lb.attendance_below_75 is not None
-            and pred.get("attendance_below_75") != lb.attendance_below_75
-        ):
-            ok = False
+        ok = pred is not None
+        for fname in fields:
+            expected = getattr(lb, fname)
+            if expected is None:
+                continue
+            f_tot[fname] += 1
+            if pred is not None and pred.get(fname) == expected:
+                f_hit[fname] += 1
+            elif fname in core:
+                ok = False
         if ok:
             correct += 1
     acc = round(correct / total * 100.0, 2) if total else 0.0
+    field_acc = {k: round(f_hit[k] / f_tot[k] * 100.0, 2) for k in fields if f_tot[k] > 0}
     return {
         "total": total,
         "correct": correct,
         "accuracy_pct": acc,
         "target_pct": target_pct,
         "meets_target": total > 0 and acc >= target_pct,
+        "field_accuracy": field_acc,
     }
