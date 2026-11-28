@@ -60,8 +60,40 @@ def _member_is(parsed: ParsedDef14A, member: str, row_name: str) -> bool:
     ]
     if not names:
         local = member.split(":")[-1].removesuffix("Member")
-        names = [" ".join(re.findall(r"[A-Z][a-z]+|[a-z]+", local))]
+        names = [" ".join(re.findall(r"[A-Z][a-z]+|[a-z]+", local)), *_linked_names(parsed, member)]
     return any(peo_name_matches(n, row_name) for n in names)
+
+
+def _linked_names(parsed: ParsedDef14A, member: str) -> list[str]:
+    """이름 없는 멤버(ceg:Peo1Member)를 같은 해 차원 없는 ecd:PeoName에 잇는다 (CEG).
+
+    그해 ecd:PeoTotalCompAmt 멤버가 이 멤버 하나뿐이고, 같은 해 차원 없는 PeoTotalCompAmt 값이
+    모두 이 멤버 값과 같고, 그해 차원 없는 PeoName이 하나일 때만 그 이름을 이 멤버의 이름으로 본다.
+    """
+    out = []
+    years = {_ctx_year(parsed, f) for f in parsed.facts if _individual(parsed, f) == member}
+    for year in sorted(y for y in years if y and y.isdigit()):
+        if _year_members(parsed, PEO_TOTAL, int(year)) != [member]:
+            continue
+        facts = [f for f in parsed.facts if f.name == PEO_TOTAL and _ctx_year(parsed, f) == year]
+        plain = {f.value for f in facts if _no_dims(parsed, f)}
+        mine = {f.value for f in facts if _individual(parsed, f) == member}
+        peo_names = [
+            f.text
+            for f in parsed.facts
+            if f.name == "ecd:PeoName"
+            and f.text
+            and _ctx_year(parsed, f) == year
+            and _no_dims(parsed, f)
+        ]
+        if plain and None not in plain and plain == mine and len(set(peo_names)) == 1:
+            out.append(peo_names[0])
+    return list(dict.fromkeys(out))
+
+
+def _no_dims(parsed: ParsedDef14A, fact: XbrlFact) -> bool:
+    ctx = parsed.contexts.get(fact.context_ref)
+    return ctx is not None and not ctx.dims
 
 
 def _fact_for_year(
