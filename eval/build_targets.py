@@ -46,14 +46,13 @@ def _load_sec_user_agent(paths: tuple[Path, ...] | None = None) -> None:
     """SEC_USER_AGENT가 환경 변수에 없으면 .env에서 읽는다 (값은 출력하지 않음)."""
     if "SEC_USER_AGENT" in os.environ:
         return
+    from kic_proxy_agent.llm.runtime import read_llm_dotenv
+
     for path in paths or (Path(".env"), ROOT / ".env"):
-        if not path.is_file():
-            continue
-        for line in path.read_text(encoding="utf-8").splitlines():
-            key, sep, value = line.partition("=")
-            if sep and key.strip() == "SEC_USER_AGENT":
-                os.environ["SEC_USER_AGENT"] = value.strip().strip('"').strip("'")
-                return
+        val = read_llm_dotenv(path).get("SEC_USER_AGENT")
+        if val:
+            os.environ["SEC_USER_AGENT"] = val
+            return
 
 
 def load_cached_kic_data(

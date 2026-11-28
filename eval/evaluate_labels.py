@@ -30,7 +30,15 @@ def _iter_batch_meetings(batch_dir: Path) -> list[tuple[int, MeetingBundle]]:
         meta = mpath.with_name(mpath.name.removesuffix(".meeting.json") + ".json")
         yr = json.loads(meta.read_text(encoding="utf-8")).get("year") if meta.is_file() else None
         tail = meta.stem.rsplit("_", 1)[-1]
-        year = int(yr) if yr else (int(tail) if tail.isdigit() and len(tail) == 4 else 2026)
+        m_yr = mtg.meeting_date[:4] if mtg.meeting_date else ""
+        if yr:
+            year = int(yr)
+        elif tail.isdigit() and len(tail) == 4:
+            year = int(tail)
+        elif m_yr.isdigit() and len(m_yr) == 4:
+            year = int(m_yr)
+        else:
+            year = 2026
         items.append((year, mtg))
     return items
 
@@ -43,6 +51,30 @@ def _peo_total(facts: dict[str, Any]) -> float | None:
         else facts.get("ceo_pay_curr_usd")
     )
     return float(val) if val is not None else None
+
+
+def _peo_name(facts: dict[str, Any], mtg: MeetingBundle, cik: str) -> str:
+    if facts.get("peo_name"):
+        return str(facts["peo_name"])
+    sct = facts.get("sct")
+    if isinstance(sct, dict):
+        rows = (sct.get("extraction") or {}).get("rows") or []
+        target = sct.get("peo_total_usd")
+        best = max(
+            (r for r in rows if isinstance(r, dict) and r.get("name")),
+            key=lambda r: (
+                target is not None
+                and ((r.get("values") or {}).get("total") or {}).get("amount") == target,
+                int(r.get("year") or 0),
+            ),
+            default=None,
+        )
+        if best:
+            return str(best["name"])
+    for rec in getattr(mtg.xbrl_reconciliation, "peo_reconciliations", ()):
+        if getattr(rec, "name", None):
+            return str(rec.name)
+    return f"{mtg.ticker or cik} PEO"
 
 
 def export_label_template(batch_dir: Path, out_path: Path) -> ExtractionLabelSet:
@@ -64,7 +96,7 @@ def export_label_template(batch_dir: Path, out_path: Path) -> ExtractionLabelSet
                     CompLabel(
                         cik=cik,
                         year=year,
-                        peo_name=str(facts.get("peo_name") or f"{mtg.ticker or cik} PEO"),
+                        peo_name=_peo_name(facts, mtg, cik),
                         peo_total_usd=_peo_total(facts),
                         peo_prev_total_usd=float(prev) if prev is not None else None,
                         table_doc_id=doc_ids[0] if doc_ids else None,

@@ -394,7 +394,9 @@ def match_npx_to_agendas(
         )
         (best_score, best_reason), best_ag = scored[0]
         second_score = scored[1][0][0] if len(scored) > 1 else 0.0
-        if best_score < min_token_score or (len(scored) > 1 and best_score - second_score < 0.10):
+        if best_score < min_token_score or (
+            len(scored) > 1 and best_score - second_score < 0.10 - 1e-9
+        ):
             results.append(
                 _make_match(rec, matched=False, score=best_score, reason="ambiguous_or_low_score")
             )
