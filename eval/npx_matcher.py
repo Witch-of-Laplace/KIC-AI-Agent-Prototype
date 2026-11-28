@@ -10,9 +10,10 @@ import hashlib
 import json
 import random
 import re
+import unicodedata
 from collections import defaultdict
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -38,6 +39,9 @@ _CORP_NOISE = re.compile(
     re.IGNORECASE,
 )
 _ELECT_PREFIX = re.compile(r"^(?:elect(?:ion)?\s+(?:of\s+)?director(?:s)?\s*:?\s*)", re.IGNORECASE)
+_ITEM_PREFIX = re.compile(
+    r"^(?:(?:item|proposal)\s*)?\d{1,2}[a-z]?(?:\.\d{1,2})?\s*[:.\-–—)]\s*", re.IGNORECASE
+)
 _WORD_RE = re.compile(r"[a-z0-9]{2,}")
 SUBMISSIONS_BASE = "https://data.sec.gov/submissions/"
 SUBMISSIONS_URL = SUBMISSIONS_BASE + "CIK{cik}.json"
@@ -66,7 +70,9 @@ def _norm_company(name: str) -> str:
 
 
 def _name_tokens(text: str) -> list[str]:
-    clean = _ELECT_PREFIX.sub("", re.sub(r"\([^)]*\)|[*†‡§]", "", text)).strip()
+    folded = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii")
+    clean = re.sub(r"\([^)]*\)|[*†‡§]", "", folded).strip()
+    clean = _ELECT_PREFIX.sub("", _ITEM_PREFIX.sub("", clean)).strip()
     clean = _NAME_SUFFIX.sub("", _TITLE_PREFIX.sub("", clean)).strip()
     return [t for t in re.findall(r"[a-z]+", clean.lower()) if len(t) > 1]
 
@@ -94,35 +100,50 @@ def _older_submission_pages(raw: dict[str, Any], since: str | None) -> list[str]
     ]
 
 
-def has_def14a_in_submissions(raw: dict[str, Any], *, since: str | None = None) -> bool:
-    """SEC submissions(또는 older page) JSON에 `since` 이후 DEF 14A가 있는지 판정한다 (#88)."""
+def has_def14a_in_submissions(
+    raw: dict[str, Any], *, since: str | None = None, meeting_date: str | None = None
+) -> bool:
+    """SEC submissions JSON에 대상 기간(또는 주총일 이전 1년 윈도우) DEF 14A가 있는지 판정한다 (#88)."""
     cols = raw.get("filings", {}).get("recent")
     cols = cols if isinstance(cols, dict) else raw
+    lo, hi = since, None
+    if meeting_date:
+        lo = (date.fromisoformat(meeting_date) - timedelta(days=365)).isoformat()
+        hi = meeting_date
     return any(
-        f == "DEF 14A" and (since is None or str(d) >= since)
+        f == "DEF 14A" and (lo is None or str(d) >= lo) and (hi is None or str(d) <= hi)
         for f, d in zip(cols.get("form", []), cols.get("filingDate", []), strict=False)
     )
 
 
 def _classify_submissions(
-    ciks: set[str] | list[str], load_url: Any, *, since: str | None = None
+    ciks: set[str] | list[str],
+    load_url: Any,
+    *,
+    since: str | None = None,
+    meeting_dates: dict[str, str] | None = None,
 ) -> tuple[set[str], set[str], set[str]]:
     eligible, excluded, unknown = set(), set(), set()
+    mdates = {normalize_cik(k): v for k, v in (meeting_dates or {}).items() if v}
     for cik in sorted({normalize_cik(c) for c in ciks if c}):
+        mdate = mdates.get(cik)
+        eff_since = (
+            (date.fromisoformat(mdate) - timedelta(days=365)).isoformat() if mdate else since
+        )
         raw = load_url(SUBMISSIONS_URL.format(cik=cik))
         if raw is None:
             unknown.add(cik)
             continue
-        if has_def14a_in_submissions(raw, since=since):
+        if has_def14a_in_submissions(raw, since=since, meeting_date=mdate):
             eligible.add(cik)
             continue
         # 424B2 대량 공시 발행사는 older page에 DEF 14A가 있을 수 있으므로 미확인 페이지는 unknown 유지
         incomplete = False
-        for name in _older_submission_pages(raw, since):
+        for name in _older_submission_pages(raw, eff_since):
             older = load_url(SUBMISSIONS_BASE + name)
             if older is None:
                 incomplete = True
-            elif has_def14a_in_submissions(older, since=since):
+            elif has_def14a_in_submissions(older, since=since, meeting_date=mdate):
                 eligible.add(cik)
                 break
         else:
@@ -131,7 +152,11 @@ def _classify_submissions(
 
 
 def load_def14a_eligibility_from_cache(
-    ciks: set[str] | list[str], cache_dir: Path, *, since: str | None = None
+    ciks: set[str] | list[str],
+    cache_dir: Path,
+    *,
+    since: str | None = None,
+    meeting_dates: dict[str, str] | None = None,
 ) -> tuple[set[str], set[str], set[str]]:
     """`data/cache/edgar/` 캐시로 (eligible, excluded, unknown) CIK를 분류한다 (#88)."""
 
@@ -142,11 +167,15 @@ def load_def14a_eligibility_from_cache(
         except (OSError, ValueError):
             return None
 
-    return _classify_submissions(ciks, _read, since=since)
+    return _classify_submissions(ciks, _read, since=since, meeting_dates=meeting_dates)
 
 
 def fetch_def14a_eligibility(
-    ciks: set[str] | list[str], client: Any, *, since: str | None = None
+    ciks: set[str] | list[str],
+    client: Any,
+    *,
+    since: str | None = None,
+    meeting_dates: dict[str, str] | None = None,
 ) -> tuple[set[str], set[str], set[str]]:
     """EdgarClient로 submissions(캐시 우선·older page 포함)를 조회해 DEF 14A 대상을 가른다 (#88)."""
 
@@ -156,7 +185,7 @@ def fetch_def14a_eligibility(
         except Exception:  # noqa: BLE001 — 단건 조회 실패는 unknown으로 격리
             return None
 
-    return _classify_submissions(ciks, _fetch, since=since)
+    return _classify_submissions(ciks, _fetch, since=since, meeting_dates=meeting_dates)
 
 
 def load_non_def14a_ciks_from_batch_summary(summary_path: Path) -> set[str]:
@@ -332,11 +361,19 @@ def _make_match(
     )
 
 
+def _compatible_agenda_types(rec: NpxVoteRecord) -> set[AgendaType]:
+    if rec.agenda_type is AgendaType.OTHER:
+        return {AgendaType.OTHER, AgendaType.CHARTER_AMENDMENT}
+    if rec.agenda_type is AgendaType.SAY_ON_PAY and not is_annual_say_on_pay(rec):
+        return {AgendaType.SAY_ON_PAY, AgendaType.OTHER}
+    return {rec.agenda_type}
+
+
 def match_npx_to_agendas(
     records: list[NpxVoteRecord],
     meeting: MeetingBundle,
     *,
-    max_date_diff_days: int = 14,
+    max_date_diff_days: int = 45,
     min_token_score: float = 0.35,
 ) -> list[AgendaMatch]:
     """주총 1건의 DEF 14A 안건 목록에 해당 회사의 N-PX 레코드를 결정론적으로 매칭한다."""
@@ -345,7 +382,8 @@ def match_npx_to_agendas(
         if not _company_and_date_ok(rec, meeting, max_date_diff_days):
             results.append(_make_match(rec, matched=False, reason="company_or_date_mismatch"))
             continue
-        cands = [a for a in meeting.agendas if a.agenda_type is rec.agenda_type]
+        allowed = _compatible_agenda_types(rec)
+        cands = [a for a in meeting.agendas if a.agenda_type in allowed]
         if not cands:
             results.append(_make_match(rec, matched=False, reason="no_same_type_agenda"))
             continue
@@ -412,4 +450,29 @@ def evaluate_matching_accuracy(
         "accuracy_pct": acc,
         "target_pct": target_pct,
         "meets_target": total > 0 and acc >= target_pct,
+    }
+
+
+def score_audit_sample_csv(path: Path, *, target_pct: float = 95.0) -> dict[str, Any]:
+    """수동 검수가 기입된 `npx_audit_100.csv`의 `human_verified_correct` 열을 읽어 정확도를 판정한다."""
+    truthy = {"true", "1", "yes", "y", "o", "pass"}
+    falsy = {"false", "0", "no", "n", "x", "fail"}
+    verifications: list[bool] = []
+    unverified = 0
+    with path.open(encoding="utf-8-sig", newline="") as f:
+        for row in csv.DictReader(f):
+            raw = str(row.get("human_verified_correct") or "").strip().lower()
+            if not raw:
+                unverified += 1
+            elif raw in truthy:
+                verifications.append(True)
+            elif raw in falsy:
+                verifications.append(False)
+            else:
+                raise ValueError(f"해석할 수 없는 human_verified_correct 값: {raw!r}")
+    if not verifications:
+        raise ValueError(f"{path}에 수동 검수(human_verified_correct)가 기입된 행이 없습니다")
+    return {
+        **evaluate_matching_accuracy(verifications, target_pct=target_pct),
+        "unverified": unverified,
     }
