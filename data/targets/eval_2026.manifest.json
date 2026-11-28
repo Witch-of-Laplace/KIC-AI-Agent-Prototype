@@ -1,0 +1,12 @@
+{
+  "csv_file": "eval_2026.csv",
+  "csv_sha256": "d734e2be3dcf18245241f94ed88ff59affc963af000a1063f7072825dda03e04",
+  "total": 106,
+  "against_count": 53,
+  "for_count": 53,
+  "seed": 2026,
+  "def14a_checked": false,
+  "excluded_non_def14a_against": 32,
+  "excluded_non_def14a_for": 143,
+  "unknown_def14a_ciks": 0
+}
