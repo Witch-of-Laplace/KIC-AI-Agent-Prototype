@@ -1,0 +1,50 @@
+{
+  "total_npx_records": 3889,
+  "raw_us_npx_records": 2472,
+  "us_npx_records": 1873,
+  "excluded_non_def14a_ciks": 175,
+  "unmapped_13f_cusip_npx_records": 101,
+  "holdings_records": 8510,
+  "by_year_and_type": [
+    {
+      "filing_year": 2024,
+      "agenda_type": "say_on_pay",
+      "total": 627,
+      "votes_for": 555,
+      "votes_against": 70,
+      "votes_abstain": 2,
+      "against_rate_pct": 11.16,
+      "against_mgmt_count": 3
+    },
+    {
+      "filing_year": 2025,
+      "agenda_type": "say_on_pay",
+      "total": 605,
+      "votes_for": 524,
+      "votes_against": 81,
+      "votes_abstain": 0,
+      "against_rate_pct": 13.39,
+      "against_mgmt_count": 0
+    },
+    {
+      "filing_year": 2026,
+      "agenda_type": "say_on_pay",
+      "total": 640,
+      "votes_for": 578,
+      "votes_against": 62,
+      "votes_abstain": 0,
+      "against_rate_pct": 9.69,
+      "against_mgmt_count": 2
+    },
+    {
+      "filing_year": 2026,
+      "agenda_type": "shareholder_proposal",
+      "total": 1,
+      "votes_for": 1,
+      "votes_against": 0,
+      "votes_abstain": 0,
+      "against_rate_pct": 0.0,
+      "against_mgmt_count": 1
+    }
+  ]
+}
