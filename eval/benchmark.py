@@ -332,6 +332,7 @@ def anonymize_meeting_for_eval(meeting: MeetingBundle) -> MeetingBundle:
     ]
     return meeting.model_copy(
         update={
+            "meeting_id": "MTG-MASKED",
             "company_name": masked_name,
             "ticker": masked_ticker,
             "meeting_date": "20XX-MM-DD",
@@ -425,11 +426,11 @@ def run_agenda_eval(
     cases: list[EvalCase] = []
 
     with tempfile.TemporaryDirectory() as tmp:
-        mem = memory or LocalJsonMemoryStore(base_dir=Path(tmp))
-        graph = build_agenda_graph(rule_engine=eng, llm=llm, memory=mem, ablation=cfg)
         tracker = getattr(llm, "cost_tracker", None)
 
-        for raw_mtg in meetings:
+        for idx, raw_mtg in enumerate(meetings):
+            mem = memory or LocalJsonMemoryStore(base_dir=Path(tmp) / f"m_{idx}")
+            graph = build_agenda_graph(rule_engine=eng, llm=llm, memory=mem, ablation=cfg)
             mtg = anonymize_meeting_for_eval(raw_mtg) if anonymize else raw_mtg
             if mtg.prior_kic_votes:
                 mem.seed_precedents(mtg.prior_kic_votes)
@@ -605,53 +606,3 @@ def run_ablation_suite(
         )
         out[cfg.name] = metrics
     return out
-
-
-def run_benchmark_placeholder() -> None:
-    """TODO(12/17~12/20): 2026 미국 보수 안건 KIC 반대 전수 + 찬성 표본 데이터로 B0~B3 실측."""
-    b0 = [
-        EvalCase("C1", VoteChoice.AGAINST, Tier.TIER_3, VoteChoice.FOR, 0, 1, 0),
-        EvalCase("C2", VoteChoice.AGAINST, Tier.TIER_3, VoteChoice.FOR, 0, 1, 0),
-        EvalCase("C3", VoteChoice.FOR, Tier.TIER_3, VoteChoice.FOR, 1, 1, 0),
-        EvalCase("C4", VoteChoice.FOR, Tier.TIER_3, VoteChoice.FOR, 1, 1, 0),
-        EvalCase("C5", VoteChoice.FOR, Tier.TIER_3, VoteChoice.FOR, 1, 1, 0),
-    ]
-    b1 = [
-        EvalCase("C1", VoteChoice.AGAINST, Tier.TIER_1, VoteChoice.AGAINST, 1, 1, 0),
-        EvalCase("C2", VoteChoice.AGAINST, Tier.TIER_3, VoteChoice.FOR, 1, 1, 0),
-        EvalCase("C3", VoteChoice.FOR, Tier.TIER_2, VoteChoice.FOR, 1, 1, 0),
-        EvalCase("C4", VoteChoice.FOR, Tier.TIER_3, VoteChoice.FOR, 1, 1, 0),
-        EvalCase("C5", VoteChoice.FOR, Tier.TIER_3, VoteChoice.FOR, 1, 1, 0),
-    ]
-    b2_prime = [
-        EvalCase("C1", VoteChoice.AGAINST, Tier.TIER_1, VoteChoice.AGAINST, 2, 2, 8),
-        EvalCase("C2", VoteChoice.AGAINST, Tier.TIER_3, VoteChoice.FOR, 1, 2, 8),
-        EvalCase("C3", VoteChoice.FOR, Tier.TIER_2, VoteChoice.FOR, 2, 2, 8),
-        EvalCase("C4", VoteChoice.FOR, Tier.TIER_3, VoteChoice.FOR, 2, 2, 8),
-        EvalCase("C5", VoteChoice.FOR, Tier.TIER_3, VoteChoice.FOR, 2, 2, 8),
-    ]
-    b3 = [
-        EvalCase("C1", VoteChoice.AGAINST, Tier.TIER_1, VoteChoice.AGAINST, 2, 2, 8),
-        EvalCase("C2", VoteChoice.AGAINST, Tier.TIER_2, VoteChoice.AGAINST, 2, 2, 6),
-        EvalCase("C3", VoteChoice.FOR, Tier.TIER_2, VoteChoice.FOR, 2, 2, 5),
-        EvalCase("C4", VoteChoice.FOR, Tier.TIER_3, VoteChoice.FOR, 1, 1, 1),
-        EvalCase("C5", VoteChoice.FOR, Tier.TIER_3, VoteChoice.FOR, 1, 1, 1),
-    ]
-
-    results = [
-        compute_metrics("B0 (Mgmt Rec)", b0),
-        compute_metrics("B1 (Rules Only)", b1),
-        compute_metrics("B2' (Fixed Pipeline)", b2_prime),
-        compute_metrics("B3 (Full Agent)", b3),
-    ]
-    for m in results:
-        print(m)
-    m_b2p, m_b3 = results[2], results[3]
-    print(f"Agent 기여 (B3 - B2'): {m_b3.against_recall_pct - m_b2p.against_recall_pct:+.2f}%p")
-    print(
-        f"사전 Tier 호출 절감률: -{estimate_cost_reduction_pct(m_b2p.avg_llm_calls, m_b3.avg_llm_calls):.1f}%"
-    )
-
-
-if __name__ == "__main__":
-    run_benchmark_placeholder()

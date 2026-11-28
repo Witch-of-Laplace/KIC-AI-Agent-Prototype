@@ -33,9 +33,17 @@ from kic_proxy_agent.schemas import (
     RepairAction,
     SearchBudget,
     VoteDraft,
+    normalize_cik,
 )
 from kic_proxy_agent.tools.memory import MemoryStore
 from kic_proxy_agent.tools.retrieval import ReadOnlyToolkit
+
+
+def _safe_cik(cik: str) -> str:
+    try:
+        return normalize_cik(cik)
+    except ValueError:
+        return cik.strip()
 
 
 def _prior_company_votes(
@@ -43,14 +51,16 @@ def _prior_company_votes(
 ) -> list[Precedent]:
     """동일 기업·안건 유형의 과거 KIC 투표(확정 선례 + N-PX candidate)를 중복 없이 조회한다."""
     by_id: dict[str, Precedent] = {}
-    for p in memory.query_precedents(meeting.cik, agenda_type, only_confirmed=False):
-        if p.status != PrecedentStatus.EXCLUDED:
-            by_id[p.precedent_id] = p
+    m_cik = _safe_cik(meeting.cik)
+    for cik_q in dict.fromkeys((meeting.cik, m_cik)):
+        for p in memory.query_precedents(cik_q, agenda_type, only_confirmed=False):
+            if p.status != PrecedentStatus.EXCLUDED:
+                by_id[p.precedent_id] = p
     for p in meeting.prior_kic_votes:
         if (
             p.agenda_type == agenda_type
             and p.status != PrecedentStatus.EXCLUDED
-            and (not p.company_cik or p.company_cik == meeting.cik)
+            and (not p.company_cik or _safe_cik(p.company_cik) == m_cik)
         ):
             by_id.setdefault(p.precedent_id, p)
     return list(by_id.values())
@@ -392,9 +402,15 @@ def build_agenda_graph(
             and not audit.passed
             and audit.repair_action == RepairAction.REPLAN_SEARCH
         ):
+            base_id = f"LES-{agenda.agenda_type.value}-FN"
+            has_confirmed = any(
+                ls.lesson_id == base_id and ls.confirmed_by_human
+                for ls in memory.query_lessons(agenda.agenda_type, only_confirmed=True)
+            )
+            lesson_id = f"{base_id}-{meeting.meeting_id}" if has_confirmed else base_id
             memory.save_lesson(
                 LessonMemory(
-                    lesson_id=f"LES-{agenda.agenda_type.value}-FN",
+                    lesson_id=lesson_id,
                     agenda_type=agenda.agenda_type,
                     trigger="auditor_failure",
                     lesson_text=f"Auditor 탐지 교훈: {audit.notes}",

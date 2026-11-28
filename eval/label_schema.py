@@ -6,12 +6,18 @@
 
 from __future__ import annotations
 
+import unicodedata
 from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel, Field, model_validator
 
 from kic_proxy_agent.schemas import normalize_cik
+
+
+def _norm_name(text: str) -> str:
+    folded = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii")
+    return " ".join(folded.lower().split())
 
 
 class CompLabel(BaseModel):
@@ -122,10 +128,7 @@ def score_director_extraction(
     target_pct: float = 95.0,
 ) -> dict[str, Any]:
     """#14 완료 기준: 라벨된 이사 겸직 수·출석(<75%) 판정 일치 비율 >= 95%."""
-    norm_preds = {
-        (normalize_cik(k[0]), k[1], " ".join(k[2].lower().split())): v
-        for k, v in predictions.items()
-    }
+    norm_preds = {(normalize_cik(k[0]), k[1], _norm_name(k[2])): v for k, v in predictions.items()}
     core = ("outside_boards", "attendance_below_75")
     fields = (*core, "is_independent", "is_comp_committee_chair")
     f_tot = dict.fromkeys(fields, 0)
@@ -133,7 +136,7 @@ def score_director_extraction(
     total = len(labels)
     correct = 0
     for lb in labels:
-        key = (lb.cik, lb.year, " ".join(lb.director_name.lower().split()))
+        key = (lb.cik, lb.year, _norm_name(lb.director_name))
         pred = norm_preds.get(key)
         ok = pred is not None
         for fname in fields:

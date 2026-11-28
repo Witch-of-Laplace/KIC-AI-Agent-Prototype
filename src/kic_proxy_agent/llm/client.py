@@ -147,6 +147,118 @@ def validate_citations_deterministic(
     return len(invalid) == 0, invalid
 
 
+def check_numeric_consistency(
+    agenda: AgendaItem, recalculated_metrics: dict[str, float] | None
+) -> AuditResult | None:
+    """결정론적 수치 검증 하드 가드: 추출 수치와 재계산 수치가 어긋나면 RECALCULATE 반환."""
+    recalc = recalculated_metrics or {}
+    facts = agenda.extracted_facts
+    if agenda.agenda_type == AgendaType.SAY_ON_PAY and "ceo_pay_yoy_pct" not in recalc:
+        prev_v, curr_v, claimed = (
+            facts.get("ceo_pay_prev_usd"),
+            facts.get("ceo_pay_curr_usd"),
+            facts.get("ceo_pay_yoy_pct"),
+        )
+        if prev_v and curr_v and claimed is not None:
+            expected = round(((float(curr_v) - float(prev_v)) / float(prev_v)) * 100.0, 2)
+            if abs(expected - float(claimed)) > 1.0:
+                return AuditResult(
+                    passed=False,
+                    failure_type=AuditFailureType.NUMERIC_ERROR,
+                    repair_action=RepairAction.RECALCULATE,
+                    confidence=0.45,
+                    notes=f"보수 YoY 수치 불일치(추출 {float(claimed):.2f}% vs 계산 {expected:.2f}%)",
+                )
+    if (
+        agenda.agenda_type == AgendaType.AUDITOR_RATIFICATION
+        and "non_audit_fee_ratio" not in recalc
+    ):
+        audit_f, non_f, claimed_r = (
+            facts.get("audit_fees_usd"),
+            facts.get("non_audit_fees_usd"),
+            facts.get("non_audit_fee_ratio"),
+        )
+        if (
+            audit_f is not None
+            and non_f is not None
+            and claimed_r is not None
+            and (float(audit_f) + float(non_f)) > 0
+        ):
+            expected_r = round(float(non_f) / (float(audit_f) + float(non_f)), 4)
+            if abs(expected_r - float(claimed_r)) > 0.02:
+                return AuditResult(
+                    passed=False,
+                    failure_type=AuditFailureType.NUMERIC_ERROR,
+                    repair_action=RepairAction.RECALCULATE,
+                    confidence=0.45,
+                    notes=f"비감사 보수 비율 불일치(추출 {float(claimed_r):.3f} vs 계산 {expected_r:.3f})",
+                )
+    return None
+
+
+def enforce_synthesis_consistency(
+    meeting: MeetingBundle,
+    agenda_results: dict[str, AgendaAnalysisResult],
+    report: SynthesisReport | None = None,
+) -> SynthesisReport:
+    """Block 11 안전망: 유효 ID 필터링 + 보수안 반대·보수위원장 찬성 모순 강제 탐지 (#23)."""
+    valid_ids = set(agenda_results.keys())
+    recheck = [aid for aid in (report.recheck_agenda_ids if report else []) if aid in valid_ids]
+    issues = list(report.issues) if report else []
+
+    sops = [r for r in agenda_results.values() if r.agenda.agenda_type == AgendaType.SAY_ON_PAY]
+    chairs = [
+        r
+        for r in agenda_results.values()
+        if r.agenda.agenda_type == AgendaType.DIRECTOR_ELECTION
+        and r.agenda.extracted_facts.get("is_comp_committee_chair")
+    ]
+    for sop in sops:
+        sop_vote = sop.selected_draft.recommended_vote
+        sop_flagged = sop.selected_draft.engagement_flag
+        for chair in chairs:
+            if chair.agenda.agenda_id in recheck:
+                continue
+            if (
+                sop_vote == VoteChoice.AGAINST
+                and chair.selected_draft.recommended_vote == VoteChoice.FOR
+            ):
+                recheck.append(chair.agenda.agenda_id)
+                issues.append(
+                    SynthesisIssue(
+                        issue_id="SYN-COMP-CHAIR-01",
+                        related_agenda_ids=[sop.agenda.agenda_id, chair.agenda.agenda_id],
+                        description=(
+                            f"보수 안건({sop.agenda.agenda_id})은 반대(AGAINST)이나 "
+                            f"보수위원장 선임({chair.agenda.agenda_id})은 찬성(FOR)으로 정책 일관성 모순 -> Block 9 재검증 필요."
+                        ),
+                        suggested_action="보수위원장 선임 안건 Block 9 재검증 및 Tier 상향",
+                    )
+                )
+            elif sop_flagged and chair.final_tier >= 2:
+                recheck.append(chair.agenda.agenda_id)
+                issues.append(
+                    SynthesisIssue(
+                        issue_id="SYN-COMP-CHAIR-02",
+                        related_agenda_ids=[sop.agenda.agenda_id, chair.agenda.agenda_id],
+                        description=(
+                            f"보수 안건({sop.agenda.agenda_id})에 관여 플래그가 부여되어 "
+                            f"보수위원장({chair.agenda.agenda_id}) 선임과 연계 점검(Block 9 재검증 및 최소 Tier 2) 수행."
+                        ),
+                        suggested_action="보수위원장 안건 Block 9 재검증 및 최소 Tier 2 노출",
+                    )
+                )
+    dedup_recheck = sorted(set(recheck))
+    return SynthesisReport(
+        meeting_id=meeting.meeting_id,
+        has_contradiction=bool(
+            issues or dedup_recheck or (report.has_contradiction if report else False)
+        ),
+        issues=issues,
+        recheck_agenda_ids=dedup_recheck,
+    )
+
+
 class MockAgentLLMClient:
     """기획서 데모 시나리오 1~5 및 자기 수리 경로를 정확히 재현하는 결정론적 Mock LLM 클라이언트."""
 
@@ -335,7 +447,11 @@ class MockAgentLLMClient:
                 "discretionary" in e.snippet.lower() and "no performance" in e.snippet.lower()
                 for e in footnote_docs
             )
-            table_id = agenda.source_doc_ids[0] if agenda.source_doc_ids else next(iter(doc_ids))
+            table_id = (
+                agenda.source_doc_ids[0]
+                if agenda.source_doc_ids
+                else next(iter(doc_ids), "UNKNOWN-DOC")
+            )
 
             if has_discretionary_no_perf:
                 fn_id = footnote_docs[0].doc_id
@@ -676,43 +792,8 @@ class MockAgentLLMClient:
             )
 
         # 2. 결정론적 수치 오류 검증 -> 코드 재계산(RECALCULATE) 수리 경로 (기획서 p.5~6)
-        recalc = recalculated_metrics or {}
-        if agenda.agenda_type == AgendaType.SAY_ON_PAY and "ceo_pay_yoy_pct" not in recalc:
-            prev_v = agenda.extracted_facts.get("ceo_pay_prev_usd")
-            curr_v = agenda.extracted_facts.get("ceo_pay_curr_usd")
-            claimed_yoy = agenda.extracted_facts.get("ceo_pay_yoy_pct")
-            if prev_v and curr_v and claimed_yoy is not None:
-                expected_yoy = round(((curr_v - prev_v) / prev_v) * 100.0, 2)
-                if abs(expected_yoy - float(claimed_yoy)) > 1.0:
-                    return AuditResult(
-                        passed=False,
-                        failure_type=AuditFailureType.NUMERIC_ERROR,
-                        repair_action=RepairAction.RECALCULATE,
-                        confidence=0.50,
-                        notes=(
-                            f"보수 YoY 수치 오류 감지: 추출값 {claimed_yoy:.2f}% vs "
-                            f"계산값 {expected_yoy:.2f}% -> 코드 재계산 후 초안 재작성 필요."
-                        ),
-                    )
-        if (
-            agenda.agenda_type == AgendaType.AUDITOR_RATIFICATION
-            and "non_audit_fee_ratio" not in recalc
-        ):
-            af, nf, cr = (
-                agenda.extracted_facts.get("audit_fees_usd"),
-                agenda.extracted_facts.get("non_audit_fees_usd"),
-                agenda.extracted_facts.get("non_audit_fee_ratio"),
-            )
-            if af is not None and nf is not None and cr is not None and (float(af) + float(nf)) > 0:
-                exp_r = round(float(nf) / (float(af) + float(nf)), 4)
-                if abs(exp_r - float(cr)) > 0.02:
-                    return AuditResult(
-                        passed=False,
-                        failure_type=AuditFailureType.NUMERIC_ERROR,
-                        repair_action=RepairAction.RECALCULATE,
-                        confidence=0.50,
-                        notes=f"비감사 보수 비율 오류: 추출 {float(cr):.3f} vs 계산 {exp_r:.3f}",
-                    )
+        if (num_err := check_numeric_consistency(agenda, recalculated_metrics)) is not None:
+            return num_err
 
         # 3. 데모 시나리오 2: 보수 표에 'Footnote' 참조가 있으나 각주 원문 미확보 시 재탐색 지시
         has_footnote_evidence = any(e.kind == "footnote" for e in evidences)
@@ -767,58 +848,4 @@ class MockAgentLLMClient:
         agenda_results: dict[str, AgendaAnalysisResult],
     ) -> SynthesisReport:
         """Block 11: 주총 단위 안건 간 모순 점검 (시나리오 4: 보수안 <-> 보수위원 선임)."""
-        issues: list[SynthesisIssue] = []
-        recheck_ids: list[str] = []
-
-        sop_results = [
-            res
-            for res in agenda_results.values()
-            if res.agenda.agenda_type == AgendaType.SAY_ON_PAY
-        ]
-        comp_chairs = [
-            res
-            for res in agenda_results.values()
-            if res.agenda.agenda_type == AgendaType.DIRECTOR_ELECTION
-            and res.agenda.extracted_facts.get("is_comp_committee_chair")
-        ]
-
-        for sop in sop_results:
-            sop_vote = sop.selected_draft.recommended_vote
-            sop_flagged = sop.selected_draft.engagement_flag
-            for chair in comp_chairs:
-                chair_vote = chair.selected_draft.recommended_vote
-                # 모순 케이스 1: 보수안 반대인데 보수위원장 찬성 -> Block 9 재검증
-                if sop_vote == VoteChoice.AGAINST and chair_vote == VoteChoice.FOR:
-                    issues.append(
-                        SynthesisIssue(
-                            issue_id="SYN-COMP-CHAIR-01",
-                            related_agenda_ids=[sop.agenda.agenda_id, chair.agenda.agenda_id],
-                            description=(
-                                f"보수 안건({sop.agenda.agenda_id})은 반대(AGAINST)이나 "
-                                f"보수위원장 선임({chair.agenda.agenda_id})은 찬성(FOR)으로 정책 일관성 모순 -> Block 9 재검증 필요."
-                            ),
-                            suggested_action="보수위원장 선임 안건 Block 9 재검증 및 Tier 상향",
-                        )
-                    )
-                    recheck_ids.append(chair.agenda.agenda_id)
-                # 연계 케이스 2: 보수안에 관여 플래그가 붙었는데 보수위원장이 Tier 2 이상 심층/요약 검토에 노출되어야 함
-                elif sop_flagged and chair.final_tier >= 2:
-                    issues.append(
-                        SynthesisIssue(
-                            issue_id="SYN-COMP-CHAIR-02",
-                            related_agenda_ids=[sop.agenda.agenda_id, chair.agenda.agenda_id],
-                            description=(
-                                f"보수 안건({sop.agenda.agenda_id})에 관여 플래그가 부여되어 "
-                                f"보수위원장({chair.agenda.agenda_id}) 선임과 연계 점검(Block 9 재검증 및 최소 Tier 2) 수행."
-                            ),
-                            suggested_action="보수위원장 안건 Block 9 재검증 및 최소 Tier 2 노출",
-                        )
-                    )
-                    recheck_ids.append(chair.agenda.agenda_id)
-
-        return SynthesisReport(
-            meeting_id=meeting.meeting_id,
-            has_contradiction=len(issues) > 0,
-            issues=issues,
-            recheck_agenda_ids=sorted(set(recheck_ids)),
-        )
+        return enforce_synthesis_consistency(meeting, agenda_results)
