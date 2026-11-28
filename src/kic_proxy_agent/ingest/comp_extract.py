@@ -26,8 +26,12 @@ COLUMNS: list[tuple[str, re.Pattern[str]]] = [
     ("year", re.compile(r"^(fiscal )?year\b", re.IGNORECASE)),
     # "Total Without Change in Pension" (DOW): Total·구성 항목이 아닌 보조 열 (연금 열보다 먼저 본다)
     ("total_supplemental", re.compile(r"^total\b.*\b(without|excluding)\b", re.IGNORECASE)),
-    # "Non-Stock Incentive Plan Compensation" (LLY)·"Non- Equity …" (HSY)도 같은 SCT 열
-    ("non_equity_incentive", re.compile(r"non[-\s]*(equity|stock) incentive", re.IGNORECASE)),
+    # "Non-Stock Incentive Plan Compensation" (LLY)·"Non- Equity …" (HSY)도 같은 SCT 열,
+    # 붙임표 대신 en dash "Non–Equity" (PSTG)·줄바꿈 없는 하이픈 U+2011 "Non‑Equity" (ABBV)도
+    (
+        "non_equity_incentive",
+        re.compile(r"non[-\u2010-\u2014\s]*(equity|stock) incentive", re.IGNORECASE),
+    ),
     # "Change in Actuarial Present Value of Accumulated Benefits" (TPL)도 연금 가치 변동 열
     (
         "pension_nqdc_change",
@@ -388,8 +392,50 @@ def _positional_layout(table: ParsedTable, head: _Head, r: int, carry: bool) -> 
     return None if marks is None else (dict(zip(vals, cols, strict=True)), marks)
 
 
+_BARE_MARK = re.compile(r"^\d{1,2}$")
+
+
+def _gap_mark_layout(table: ParsedTable, head: _Head, r: int) -> _Layout | None:
+    """위 첨자 태그 없이 작은 글씨로만 올린 각주 번호 "5"가 머리말 없는 간격 열에 따로 든 행 (BE).
+
+    격자 맞춤이 실패한 행에서만(순서 맞춤보다 먼저 — 칸 수가 우연히 맞아 연도가 이름 열로 밀리지
+    않게), 머리말 열 밖(간격 열)에 떨어진 1~2자리 정수 칸을 바로 왼쪽 값 칸의 각주 마커로 보고
+    나머지 값 칸을 격자로 다시 맞춘다. 마커를 빼도 맞지 않으면 None.
+    """
+    hr, cols = head
+    grid, row = table.grid, table.rows[r]
+    if len(grid) != len(table.rows) or any(len(grid[i]) != len(table.rows[i]) for i in (hr, r)):
+        return None
+    spans = [grid[hr][hc] for hc, _ in cols]
+    filled = [c for c, t in enumerate(row) if _kind(t)]
+    gaps = {
+        c
+        for c in filled
+        if _BARE_MARK.match(_txt(row[c])) and not any(s <= grid[r][c][0] < e for s, e in spans)
+    }
+    if not gaps:
+        return None
+    for c in gaps:  # 바로 왼쪽 채워진 칸이 값 칸이어야 마커로 본다
+        left = [x for x in filled if x < c]
+        if not left or left[-1] in gaps or _kind(row[left[-1]]) != "val":
+            return None
+    masked = [("" if c in gaps else t) for c, t in enumerate(row)]
+    rows = [*table.rows[:r], masked, *table.rows[r + 1 :]]
+    lay = _grid_layout(table.model_copy(update={"rows": rows}), head, r)
+    if lay is None:
+        return None
+    out, marks = lay
+    for c in gaps:
+        marks[c] = max(x for x in out if x < c)
+    return out, marks
+
+
 def _layout(table: ParsedTable, head: _Head, r: int, carry: bool = True) -> _Layout | None:
-    return _grid_layout(table, head, r) or _positional_layout(table, head, r, carry)
+    return (
+        _grid_layout(table, head, r)
+        or _gap_mark_layout(table, head, r)
+        or _positional_layout(table, head, r, carry)
+    )
 
 
 def _check(row: SctRow, issues: list[str], header_keys: set[str] | None = None) -> None:
@@ -453,13 +499,19 @@ def _begins_like_name(line: str) -> bool:
     return len(words) == 2 and all(_NAME_WORD.match(w) and not _TITLE.fullmatch(w) for w in words)
 
 
-def _continues(years: list[int], y: int, line: str) -> bool:
+# 줄 끝이 쉼표·'&'·'and'·'of'면 직함이 다음 줄로 이어진다 ("Executive Vice President," / "North America", LIN)
+_WRAPPED = re.compile(r"(?:,|&|\band|\bof)\s*$", re.IGNORECASE)
+
+
+def _continues(years: list[int], y: int, line: str, prev: str = "") -> bool:
     """직전 사람의 다음 연도 행인가.
 
     한 사람의 행은 한 해씩 한 방향(내림차순·오름차순)으로 이어진다. 행이 둘 이상이면 앞 두 행이
     정한 방향으로, 하나뿐이면 ±1년일 때만 이어질 수 있다. 이어질 수 있어도 이름 칸이 사람 이름으로
     시작하면 새 사람이다 — 오름차순 표에서 1년치 임원 다음 임원의 첫 행을 합치지 않는다. 그 밖의
-    줄("Technology Officer"·"Architect")은 줄바꿈된 직함으로 본다. 잘못 나눴거나 합쳤으면
+    줄("Technology Officer"·"Architect")은 줄바꿈된 직함으로 본다. 직전 줄(prev)이 이름이 아닌
+    직함 줄이고 쉼표·'&'·'and'·'of'로 끝나면 이름처럼 보여도("North America") 그 직함의 이어진
+    줄이다. 잘못 나눴거나 합쳤으면
     _parse_table의 '사람마다 최근 연도 행' 검사가 low로 돌린다.
     """
     if not years or y in years:
@@ -471,6 +523,8 @@ def _continues(years: list[int], y: int, line: str) -> bool:
         )
     if step != (years[1] - years[0] if len(years) >= 2 else step) or abs(step) != 1:
         return False
+    if _WRAPPED.search(prev) and _TITLE.search(prev) and not _starts_with_name(prev):
+        return True
     return not _starts_with_name(line)
 
 
@@ -621,7 +675,8 @@ def _parse_rows(table: ParsedTable) -> CompExtraction:
         last = people[-1] if people else None
         years = [x.year for x in last.rows] if last else []
         # 새 사람: 이름만 있는 줄 뒤, 첫 행, 또는 같은 사람으로 이어 볼 수 없는 행
-        if pending or not _continues(years, y, line):
+        prev = last.lines[-1] if last and last.lines else ""
+        if pending or not _continues(years, y, line, prev):
             last = pending or _Person([], [])
             people.append(last)
             pending = None
@@ -710,9 +765,15 @@ _PAREN = re.compile(r"\([^)]*\)")
 _SENTENCE_WORDS = 6  # PeoName 단어가 이보다 많으면 이름이 아닌 설명 문장으로 본다
 
 
+# 소문자 사이 대문자 I는 산세리프에서 l과 같아 원문이 섞어 쓴다: SCT "Mclnerney" ↔ PeoName
+# "McInerney" (V). 양쪽을 같은 l로 바꿔 맞춘다 (대문자로만 쓴 이름은 건드리지 않는다)
+_MID_I = re.compile(r"(?<=[a-z])I(?=[a-z])")
+
+
 def _name_tokens(name: str) -> list[str]:
     # 악센트를 뗀다: XBRL 멤버 이름 StephaneDeLaFaverie ↔ SCT "Stéphane de La Faverie" (EL)
     plain = "".join(c for c in unicodedata.normalize("NFKD", name) if not unicodedata.combining(c))
+    plain = _MID_I.sub("l", plain)
     words = re.findall(r"[a-z]+(?:['’-][a-z]+)*", plain.lower())
     return [w for w in words if w not in _HONORIFIC]
 
@@ -730,15 +791,19 @@ def peo_name_matches(peo_name: str, row_name: str) -> bool:
     have = set(_name_tokens(row_name))
     if not want:
         return False
-    if all(w in have for w in want):
-        return True
     m = _TITLE.search(row_name)
     person = row_name[: m.start() if m else None].replace(",", " ").replace(";", " ").split()
+    names = _name_tokens(" ".join(person))
+    if len(want) == 1 and len(names) >= 2 and want[0] == names[0] and want[0] not in names[1:]:
+        # 성 하나만 쓴 PeoName이 이름 칸의 이름(first name)과만 같다: 전임 PEO "Kelly"(Alfred F.
+        # Kelly) ↔ "Kelly Mahon Tullier" (V)는 다른 사람
+        return False
+    if all(w in have for w in want):
+        return True
     if len(person) >= 2 and person[0].lower().rstrip(".") in _HONORIFIC:
         # "Ms. Buck Special Advisor" — 직함 단어가 늦게 나와도 경칭 바로 뒤 단어가 성
         return person[1].lower() == want[-1]
-    words = _name_tokens(" ".join(person))
-    return len(want) > _SENTENCE_WORDS and len(words) >= 2 and all(w in want for w in words)
+    return len(want) > _SENTENCE_WORDS and len(names) >= 2 and all(w in want for w in names)
 
 
 def fiscal_year_of(end: str) -> int | None:

@@ -143,3 +143,29 @@ def test_52_53_week_fiscal_year_ending_in_early_january() -> None:
 def test_accented_peo_name_matches_ascii_member_name() -> None:
     # EL (CIK 1001250): 멤버 el:StephaneDeLaFaverieMember ↔ SCT "Stéphane de La Faverie"
     assert peo_name_matches("Stephane De La Faverie", "Stéphane de La Faverie President and CEO")
+
+
+def test_mid_word_capital_i_and_lowercase_l_are_the_same_name() -> None:
+    # V (CIK 1403161): SCT "Ryan Mclnerney"(소문자 l) ↔ PeoName "McInerney"
+    assert peo_name_matches("McInerney", "Ryan Mclnerney Chief Executive Officer")
+    assert not peo_name_matches("MCINERNEY", "Ryan Mclnerney Chief Executive Officer")
+
+
+def test_single_surname_peo_name_does_not_match_a_first_name() -> None:
+    # V: 전임 PEO PeoName "Kelly"(Alfred F. Kelly, Jr.) ≠ NEO "Kelly Mahon Tullier"
+    assert not peo_name_matches("Kelly", "Kelly Mahon Tullier Vice Chair, Chief People Officer")
+    assert peo_name_matches("Kelly", "Alfred F. Kelly, Jr. Executive Chairman")
+    assert peo_name_matches("Mr. Ricks", "David A. Ricks Chair and Chief Executive Officer")
+
+
+def test_unnamed_member_linked_to_plain_peo_name_by_equal_value() -> None:
+    # CEG (CIK 1868275) FY2025: ceg:Peo1Member 17,115,179 = 차원 없는 사실, PeoName "Mr. Dominguez"
+    ctxs = {"y": (*FY25, None), "p": (*FY25, "ceg:Peo1Member")}
+    rows = [["Joseph Dominguez President and Chief Executive Officer", "2025", "1,400,000",
+             "14,000,000", "1,715,179", "17,115,179"]]  # fmt: skip
+    facts = [(T, "p", "17,115,179"), (T, "y", "17,115,179"), ("ecd:PeoName", "y", "Mr. Dominguez")]
+    rec = _rec(_html(rows, facts, ctxs))
+    assert rec.status == "matched" and rec.ceo_total_comp_xbrl_usd == 17_115_179
+    # 차원 없는 값이 멤버 값과 다르면 멤버가 누구인지 잇지 않는다 → missing
+    facts[1] = (T, "y", "17,000,000")
+    assert _rec(_html(rows, facts, ctxs)).status == "missing"
