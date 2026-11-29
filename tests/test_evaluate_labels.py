@@ -182,3 +182,19 @@ def test_multi_peo_total_and_clean_prioritized_footnote_queries(tmp_path: Path) 
     save_label_set(verified, ver_path)
     rep = score_batch_against_labels(ver_path, batch_dir)
     assert rep["comp"]["accuracy_pct"] == 100.0 and rep["footnote_recall_at_5"]["hits"] == 2
+
+
+def test_frozen_verified_labels_15_2026_integrity() -> None:
+    p = Path(__file__).resolve().parents[1] / "data" / "labels" / "extraction_labels_15_2026.json"
+    labels = load_label_set(p)
+    assert labels.verified_by_human is True
+    assert len(labels.comp_labels) == 15
+    assert len({(c.cik, c.year) for c in labels.comp_labels}) == 15
+    assert len(labels.director_labels) == 123
+    assert len({(d.cik, d.year, d.director_name) for d in labels.director_labels}) == 123
+    assert len(labels.footnote_queries) == 32
+    assert len({q.query_id for q in labels.footnote_queries}) == 32
+    tsla = next(c for c in labels.comp_labels if c.cik == "0001318605")
+    assert tsla.peo_total_usd is None
+    wfc_dirs = [d for d in labels.director_labels if d.cik == "0000072971"]
+    assert len(wfc_dirs) == 12 and all(d.attendance_below_75 is None for d in wfc_dirs)

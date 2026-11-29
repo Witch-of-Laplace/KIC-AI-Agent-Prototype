@@ -111,7 +111,9 @@ def _peo_total(
             if mtg is not None:
                 for rec in getattr(mtg.xbrl_reconciliation, "peo_reconciliations", ()):
                     rname = getattr(rec, "name", None)
-                    rtotal = getattr(rec, "sct_total_usd", None)
+                    rtotal = getattr(rec, "sct_usd", None)
+                    if rtotal is None:
+                        rtotal = getattr(rec, "sct_total_usd", None)
                     if rname and rtotal is not None and _names_match(peo_name, str(rname)):
                         return float(rtotal)
             rows = (sct.get("extraction") or {}).get("rows") or []
