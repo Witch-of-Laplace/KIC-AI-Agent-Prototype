@@ -147,12 +147,24 @@ def test_match_npx_cross_type_accented_numbered_director_and_audit_scorer(tmp_pa
             AgendaType.OTHER,
         ),
     ]
+    recs.append(
+        _rec(
+            "EL",
+            "0001001250",
+            "2025-12-10",
+            "Advisory vote on the compensation of named executive officers every year",
+            AgendaType.SAY_ON_PAY,
+        )
+    )
     matches = match_npx_to_agendas(recs, mtg)
-    assert [m.agenda_id for m in matches] == ["1A", "3", "4"] and all(m.matched for m in matches)
+    assert [m.agenda_id for m in matches] == ["1A", "3", "4", "3"]
+    assert all(m.matched and m.matched_agenda_title for m in matches)
+    assert matches[3].reason == "say_on_frequency"
 
     csv_path = tmp_path / "audit.csv"
-    export_audit_sample_csv(matches, csv_path, sample_size=3, seed=1)
+    export_audit_sample_csv(matches, csv_path, sample_size=4, seed=1)
     rows = list(csv.DictReader(csv_path.open(encoding="utf-8-sig", newline="")))
+    assert all(r["matched_agenda_title"] for r in rows)
     for r in rows:
         r["human_verified_correct"] = "true"
     with csv_path.open("w", encoding="utf-8-sig", newline="") as f:
@@ -160,7 +172,7 @@ def test_match_npx_cross_type_accented_numbered_director_and_audit_scorer(tmp_pa
         w.writeheader()
         w.writerows(rows)
     scored = score_audit_sample_csv(csv_path)
-    assert scored["total"] == 3 and scored["accuracy_pct"] == 100.0 and scored["meets_target"]
+    assert scored["total"] == 4 and scored["accuracy_pct"] == 100.0 and scored["meets_target"]
     assert main(["--score-audit", str(csv_path)]) == 0
 
 

@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
+import unicodedata
 from pathlib import Path
 from typing import Any
 
@@ -19,8 +21,59 @@ from eval.label_schema import (
     score_director_extraction,
 )
 from kic_proxy_agent.engine.tier_engine import RuleEngine
-from kic_proxy_agent.schemas import AgendaType, MeetingBundle, normalize_cik
+from kic_proxy_agent.schemas import AgendaType, DocumentChunk, MeetingBundle, normalize_cik
 from kic_proxy_agent.tools.retrieval import ReadOnlyToolkit, evaluate_recall_at_k
+
+_HONORIFICS = {"mr", "ms", "mrs", "dr", "jr", "sr", "ii", "iii", "iv"}
+_TITLE_CUT = re.compile(
+    r"\b(?:chief|ceo|president|chair(?:man|woman|person)?|executive|vice|senior|"
+    r"evp|svp|vp|officer|director|former|interim|founder|co-founder|technoking)\b",
+    re.IGNORECASE,
+)
+_FN_SUFFIX_RE = re.compile(r"\s*[—–-]\s*Footnote\s+(\S+)\s*$", re.IGNORECASE)
+_MARKER_SYMBOLS = {"STAR": "*", "STAR2": "**", "STAR3": "***", "DAGGER": "†", "DDAGGER": "‡"}
+
+
+def _person_tokens(text: str) -> list[str]:
+    m = _TITLE_CUT.search(text)
+    head = text[: m.start()] if m and m.start() > 0 else text
+    folded = unicodedata.normalize("NFKD", head).encode("ascii", "ignore").decode("ascii")
+    return [t for t in re.findall(r"[a-z]{2,}", folded.lower()) if t not in _HONORIFICS]
+
+
+def _names_match(want: str, candidate: str) -> bool:
+    wt, ct = _person_tokens(want), _person_tokens(candidate)
+    if not wt or not ct:
+        return False
+    if len(wt) == 1:
+        return wt[0] == ct[-1]
+    if len(ct) == 1:
+        return ct[0] == wt[-1]
+    ws, cs = set(wt), set(ct)
+    return ws <= cs or cs <= ws or (wt[-1] == ct[-1] and wt[0] == ct[0])
+
+
+def _footnote_priority(doc: DocumentChunk) -> int:
+    did, sec = doc.doc_id.upper(), doc.section.upper()
+    if "SCT" in did or "SUMMARY COMPENSATION" in sec:
+        return 0
+    if any(k in did or k in sec for k in ("CDA", "COMPENSATION", "DIRECTOR", "PROP-")):
+        return 1
+    if any(k in did or k in sec for k in ("TABLE-OF-CONTENTS", "TABLE OF CONTENTS", "OWNERSHIP")):
+        return 3
+    return 2
+
+
+def _build_footnote_query(fn: DocumentChunk) -> str:
+    m = _FN_SUFFIX_RE.search(fn.section)
+    if m:
+        base = fn.section[: m.start()].strip()
+        marker = m.group(1)
+    else:
+        base = fn.section.strip()
+        raw_marker = fn.doc_id.rsplit("-", 1)[-1]
+        marker = _MARKER_SYMBOLS.get(raw_marker.upper(), raw_marker)
+    return f"{base} Footnote {marker}".strip()
 
 
 def _iter_batch_meetings(batch_dir: Path) -> list[tuple[int, MeetingBundle]]:
@@ -43,13 +96,36 @@ def _iter_batch_meetings(batch_dir: Path) -> list[tuple[int, MeetingBundle]]:
     return items
 
 
-def _peo_total(facts: dict[str, Any]) -> float | None:
+def _peo_total(
+    facts: dict[str, Any],
+    mtg: MeetingBundle | None = None,
+    *,
+    peo_name: str | None = None,
+) -> float | None:
     sct = facts.get("sct")
-    val = (
-        sct.get("peo_total_usd")
-        if isinstance(sct, dict) and "peo_total_usd" in sct
-        else facts.get("ceo_pay_curr_usd")
-    )
+    if isinstance(sct, dict) and "peo_total_usd" in sct:
+        if sct["peo_total_usd"] is not None:
+            return float(sct["peo_total_usd"])
+        # 같은 해 복수 PEO(#85 AMZN·SNOW)는 sct.peo_total_usd=None이므로 peo_name으로 개별 행 조회
+        if peo_name:
+            if mtg is not None:
+                for rec in getattr(mtg.xbrl_reconciliation, "peo_reconciliations", ()):
+                    rname = getattr(rec, "name", None)
+                    rtotal = getattr(rec, "sct_total_usd", None)
+                    if rname and rtotal is not None and _names_match(peo_name, str(rname)):
+                        return float(rtotal)
+            rows = (sct.get("extraction") or {}).get("rows") or []
+            matched = [
+                r
+                for r in rows
+                if isinstance(r, dict) and r.get("name") and _names_match(peo_name, str(r["name"]))
+            ]
+            if matched:
+                latest = max(matched, key=lambda r: int(r.get("year") or 0))
+                amt = ((latest.get("values") or {}).get("total") or {}).get("amount")
+                return float(amt) if amt is not None else None
+        return None
+    val = facts.get("ceo_pay_curr_usd")
     return float(val) if val is not None else None
 
 
@@ -66,6 +142,14 @@ def _peo_name(facts: dict[str, Any], mtg: MeetingBundle, cik: str) -> str:
                 target is not None
                 and ((r.get("values") or {}).get("total") or {}).get("amount") == target,
                 int(r.get("year") or 0),
+                bool(
+                    re.search(
+                        r"\b(?:ceo|chief executive|principal executive)\b",
+                        str(r["name"]),
+                        re.IGNORECASE,
+                    )
+                ),
+                "former" not in str(r["name"]).lower(),
             ),
             default=None,
         )
@@ -92,12 +176,13 @@ def export_label_template(batch_dir: Path, out_path: Path) -> ExtractionLabelSet
                 prev = facts.get("ceo_pay_prev_usd")
                 sct = facts.get("sct") if isinstance(facts.get("sct"), dict) else {}
                 doc_ids = sct.get("doc_ids") or ag.source_doc_ids
+                pname = _peo_name(facts, mtg, cik)
                 comp_labels.append(
                     CompLabel(
                         cik=cik,
                         year=year,
-                        peo_name=_peo_name(facts, mtg, cik),
-                        peo_total_usd=_peo_total(facts),
+                        peo_name=pname,
+                        peo_total_usd=_peo_total(facts, mtg, peo_name=pname),
                         peo_prev_total_usd=float(prev) if prev is not None else None,
                         table_doc_id=doc_ids[0] if doc_ids else None,
                         footnote_doc_ids=[d.doc_id for d in fns if "SCT" in d.doc_id][:5],
@@ -117,14 +202,14 @@ def export_label_template(batch_dir: Path, out_path: Path) -> ExtractionLabelSet
                         source_doc_id=ag.source_doc_ids[0] if ag.source_doc_ids else None,
                     )
                 )
-        for idx, fn in enumerate(fns[:2], start=1):
-            marker = fn.doc_id.rsplit("-", 1)[-1]
+        prioritized_fns = sorted(fns, key=_footnote_priority)
+        for idx, fn in enumerate(prioritized_fns[:2], start=1):
             fn_queries.append(
                 FootnoteQueryLabel(
                     query_id=f"{mtg.ticker or cik}-{year}-FN-{idx}",
                     cik=cik,
                     year=year,
-                    query=f"{fn.section} Footnote {marker}",
+                    query=_build_footnote_query(fn),
                     expected_doc_ids=[fn.doc_id],
                 )
             )
@@ -156,6 +241,7 @@ def score_batch_against_labels(
     comp_preds: dict[tuple[str, int], float | None] = {}
     dir_preds: dict[tuple[str, int, str], dict[str, Any]] = {}
     by_cik_year: dict[tuple[str, int], MeetingBundle] = {}
+    sop_facts_by_key: dict[tuple[str, int], dict[str, Any]] = {}
 
     for year, mtg in _iter_batch_meetings(batch_dir):
         cik = normalize_cik(mtg.cik)
@@ -163,10 +249,18 @@ def score_batch_against_labels(
         for ag in mtg.agendas:
             facts = ag.extracted_facts
             if ag.agenda_type is AgendaType.SAY_ON_PAY:
-                comp_preds[(cik, year)] = _peo_total(facts)
+                sop_facts_by_key[(cik, year)] = facts
+                comp_preds[(cik, year)] = _peo_total(facts, mtg)
             elif ag.agenda_type is AgendaType.DIRECTOR_ELECTION:
                 name = str(facts.get("director_name") or ag.title)
                 dir_preds[(cik, year, name)] = facts
+
+    for lb in labels.comp_labels:
+        key = (lb.cik, lb.year)
+        if key in sop_facts_by_key:
+            comp_preds[key] = _peo_total(
+                sop_facts_by_key[key], by_cik_year.get(key), peo_name=lb.peo_name
+            )
 
     eng = RuleEngine()
     fn_total, fn_hits = 0, 0

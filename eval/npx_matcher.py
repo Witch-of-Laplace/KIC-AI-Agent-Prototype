@@ -29,8 +29,11 @@ from kic_proxy_agent.schemas import (
 
 _NON_ANNUAL_SOP = re.compile(
     r"\b(?:frequency|golden\s+parachute|merger[- ]related|change[- ]in[- ]control|"
-    r"every\s+(?:one|two|three|1|2|3)\s+years?)\b",
+    r"every\s+(?:(?:one|two|three|1|2|3)\s+)?years?)\b",
     re.IGNORECASE,
+)
+_FREQ_SOP = re.compile(
+    r"\b(?:frequency|every\s+(?:(?:one|two|three|1|2|3)\s+)?years?)\b", re.IGNORECASE
 )
 _TITLE_PREFIX = re.compile(r"^(?:mr|ms|mrs|dr|director|nominee)\.?\s+", re.IGNORECASE)
 _NAME_SUFFIX = re.compile(r",?\s+(?:jr|sr|ii|iii|iv)\.?$", re.IGNORECASE)
@@ -56,6 +59,7 @@ _AUDIT_FIELDS = (
     "matched",
     "agenda_id",
     "proposal_number",
+    "matched_agenda_title",
     "score",
     "reason",
     "source_accession_number",
@@ -299,6 +303,7 @@ class AgendaMatch:
     matched: bool
     agenda_id: str | None = None
     proposal_number: str | None = None
+    matched_agenda_title: str | None = None
     score: float = 0.0
     reason: str = ""
 
@@ -330,6 +335,12 @@ def _score_candidate(rec: NpxVoteRecord, agenda: AgendaItem, pool_size: int) -> 
         return 0.0, "director_mismatch"
     if rec.agenda_type is AgendaType.SAY_ON_PAY and is_annual_say_on_pay(rec) and pool_size == 1:
         return 0.95, "unique_say_on_pay"
+    if (
+        rec.agenda_type is AgendaType.SAY_ON_PAY
+        and _FREQ_SOP.search(rec.proposal_desc)
+        and agenda.extracted_facts.get("proposal_kind") == "say_on_frequency"
+    ):
+        return 0.95, "say_on_frequency"
     if rec.agenda_type is AgendaType.AUDITOR_RATIFICATION and pool_size == 1:
         return 0.95, "unique_auditor"
     return round(_jaccard(rec.proposal_desc, agenda.title), 4), "token_jaccard"
@@ -341,6 +352,7 @@ def _make_match(
     matched: bool,
     agenda_id: str | None = None,
     proposal_number: str | None = None,
+    matched_agenda_title: str | None = None,
     score: float = 0.0,
     reason: str = "",
 ) -> AgendaMatch:
@@ -356,6 +368,7 @@ def _make_match(
         matched=matched,
         agenda_id=agenda_id,
         proposal_number=proposal_number,
+        matched_agenda_title=matched_agenda_title,
         score=score,
         reason=reason,
     )
@@ -407,6 +420,7 @@ def match_npx_to_agendas(
                 matched=True,
                 agenda_id=best_ag.agenda_id,
                 proposal_number=best_ag.proposal_number,
+                matched_agenda_title=best_ag.title,
                 score=best_score,
                 reason=best_reason,
             )
