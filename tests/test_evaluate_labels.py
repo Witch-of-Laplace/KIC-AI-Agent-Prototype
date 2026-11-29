@@ -120,3 +120,65 @@ def test_nil_peo_comp_label_and_evaluate_labels_cli(tmp_path: Path) -> None:
     assert rep["comp"]["meets_target"] and rep["directors"]["meets_target"]
     assert rep["footnote_recall_at_5"]["recall_at_k_pct"] == 100.0
     assert main(["score", "--labels", str(ver_path), "--batch-dir", str(batch_dir)]) == 0
+
+
+def test_multi_peo_total_and_clean_prioritized_footnote_queries(tmp_path: Path) -> None:
+    batch_dir = tmp_path / "batch"
+    batch_dir.mkdir()
+    docs = [
+        _doc("FN-SEC-TABLE-OF-CONTENTS-1-STAR", "Table of Contents — Footnote *", "footnote", "*"),
+        _doc("FN-SEC-SCT-TABLE-1-1", "Summary Compensation Table — Footnote 1", "footnote", "RSU."),
+        _doc("FN-SEC-DIRECTOR-COMP-2", "Director Compensation — Footnote 2", "footnote", "Fee."),
+    ]
+    sct_rows = [
+        {
+            "name": "Frank Slootman Former Chief Executive Officer",
+            "year": 2025,
+            "values": {"total": {"amount": 1_000_000.0}},
+        },
+        {
+            "name": "Andrew R. Jassy President and Chief Executive Officer",
+            "year": 2025,
+            "values": {"total": {"amount": 40_000_000.0}},
+        },
+    ]
+    sop = AgendaItem(
+        agenda_id="2",
+        proposal_number="2",
+        title="Say on Pay",
+        agenda_type=AgendaType.SAY_ON_PAY,
+        extracted_facts={"sct": {"peo_total_usd": None, "extraction": {"rows": sct_rows}}},
+        source_doc_ids=["FN-SEC-SCT-TABLE-1-1"],
+    )
+    amzn = MeetingBundle(
+        meeting_id="MTG-AMZN",
+        cik="0001018724",
+        company_name="Amazon.com, Inc.",
+        ticker="AMZN",
+        meeting_date="2026-05-20",
+        filing_url="https://www.sec.gov/Archives/edgar/data/1018724/def14a.htm",
+        filing_hash="sha256:amzn",
+        collected_at="2026-01-10T00:00:00Z",
+        kic_holding_weight_bps=300.0,
+        documents=docs,
+        agendas=[sop],
+    )
+    (batch_dir / "1018724_2026.meeting.json").write_text(amzn.model_dump_json(), encoding="utf-8")
+    (batch_dir / "1018724_2026.json").write_text(
+        json.dumps({"cik": "0001018724", "year": 2026}), encoding="utf-8"
+    )
+
+    draft = export_label_template(batch_dir, tmp_path / "draft.json")
+    assert draft.comp_labels[0].peo_total_usd == 40_000_000.0
+    assert [q.expected_doc_ids[0] for q in draft.footnote_queries] == [
+        "FN-SEC-SCT-TABLE-1-1",
+        "FN-SEC-DIRECTOR-COMP-2",
+    ]
+    assert all(q.query.count("Footnote") == 1 for q in draft.footnote_queries)
+    assert draft.footnote_queries[0].query == "Summary Compensation Table Footnote 1"
+
+    verified = draft.model_copy(update={"verified_by_human": True})
+    ver_path = tmp_path / "verified.json"
+    save_label_set(verified, ver_path)
+    rep = score_batch_against_labels(ver_path, batch_dir)
+    assert rep["comp"]["accuracy_pct"] == 100.0 and rep["footnote_recall_at_5"]["hits"] == 2
