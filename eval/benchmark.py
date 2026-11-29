@@ -10,14 +10,18 @@
 
 from __future__ import annotations
 
+import argparse
+import copy
+import csv
+import json
 import math
 import re
 import tempfile
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-from kic_proxy_agent.schemas import MeetingBundle, Tier, VoteChoice
+from kic_proxy_agent.schemas import AgendaType, MeetingBundle, Tier, VoteChoice
 
 
 @dataclass(frozen=True)
@@ -528,39 +532,148 @@ def audit_anonymization_leaks(
     return leaks
 
 
+def _find_sct_peo_pair(facts: dict[str, Any]) -> tuple[str, int, float, float] | None:
+    """다중 PEO 공시에서 ceo_pay_yoy_pct가 비었을 때 SCT 행의 현직 PEO 연속 2개년을 찾는다."""
+    sct = facts.get("sct")
+    rows = ((sct.get("extraction") or {}).get("rows") or []) if isinstance(sct, dict) else []
+    by_name: dict[str, dict[int, float]] = {}
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        name, yr, tot = (
+            str(row.get("name") or ""),
+            row.get("year"),
+            (row.get("values") or {}).get("total"),
+        )
+        if name and isinstance(yr, int) and isinstance(tot, dict) and tot.get("amount") is not None:
+            by_name.setdefault(name, {})[yr] = float(tot["amount"])
+    cands = [
+        (max(yrs), name, yrs[max(yrs)], yrs[max(yrs) - 1])
+        for name, yrs in by_name.items()
+        if "former" not in name.lower()
+        and ("chief executive" in name.lower() or re.search(r"\bceo\b", name.lower()))
+        and (max(yrs) - 1) in yrs
+        and yrs[max(yrs) - 1] > 0
+    ]
+    if not cands:
+        return None
+    yr, name, curr, prev = max(cands)
+    return name, yr, curr, prev
+
+
 def perturb_compensation_yoy(
-    meeting: MeetingBundle, *, delta_yoy_pct: float = 35.0
+    meeting: MeetingBundle, *, delta_yoy_pct: float = 35.0, target_yoy_pct: float | None = None
 ) -> MeetingBundle:
-    """누수 방지 수치 교란 대조(50건, 기획서 p.9): 보수 YoY·당해 보수액·원문 표 수치를 함께 교란한다."""
-    new_agendas = []
-    doc_replacements: dict[str, tuple[re.Pattern[str], float]] = {}
+    """누수 방지 수치 교란 대조(50건, 기획서 p.9): 보수 YoY·SCT·XBRL·원문 표 금액/비율을 일관 교란한다."""
+    new_agendas, pct_reps, dollar_reps, xbrl_ups = [], {}, [], []
     for agenda in meeting.agendas:
-        facts = dict(agenda.extracted_facts)
-        if "ceo_pay_yoy_pct" in facts and facts["ceo_pay_yoy_pct"] is not None:
+        facts = copy.deepcopy(agenda.extracted_facts)
+        old_yoy = old_curr = prev_usd = row_name = row_year = None
+        if facts.get("ceo_pay_yoy_pct") is not None:
             old_yoy = float(facts["ceo_pay_yoy_pct"])
-            new_yoy = round(old_yoy + delta_yoy_pct, 2)
+            prev_usd = float(facts["ceo_pay_prev_usd"]) if facts.get("ceo_pay_prev_usd") else None
+            old_curr = (
+                float(facts["ceo_pay_curr_usd"])
+                if facts.get("ceo_pay_curr_usd") is not None
+                else None
+            )
+        elif agenda.agenda_type == AgendaType.SAY_ON_PAY and (pair := _find_sct_peo_pair(facts)):
+            row_name, row_year, old_curr, prev_usd = pair
+            old_yoy = round((old_curr - prev_usd) / prev_usd * 100.0, 2)
+            facts["ceo_pay_prev_usd"] = prev_usd
+
+        if old_yoy is not None:
+            new_yoy = round(
+                float(target_yoy_pct) if target_yoy_pct is not None else old_yoy + delta_yoy_pct, 2
+            )
             facts["ceo_pay_yoy_pct"] = new_yoy
-            if facts.get("ceo_pay_prev_usd"):
-                facts["ceo_pay_curr_usd"] = round(
-                    float(facts["ceo_pay_prev_usd"]) * (1.0 + new_yoy / 100.0), 2
-                )
+            new_curr = (
+                max(0.0, round(prev_usd * (1.0 + new_yoy / 100.0), 2))
+                if (prev_usd and prev_usd > 0)
+                else None
+            )
+            if new_curr is not None:
+                facts["ceo_pay_curr_usd"] = new_curr
+            if old_curr is not None and new_curr is not None:
+                xbrl_ups.append((old_curr, new_curr))
+                if old_curr >= 100_000:
+                    dollar_reps.append((old_curr, new_curr))
+                if isinstance(sct := facts.get("sct"), dict):
+                    if (
+                        sct.get("peo_total_usd") is not None
+                        and abs(float(sct["peo_total_usd"]) - old_curr) <= 1.0
+                    ):
+                        sct["peo_total_usd"] = new_curr
+                    for row in (sct.get("extraction") or {}).get("rows") or []:
+                        if (
+                            not isinstance(row, dict)
+                            or (row_name and row.get("name") != row_name)
+                            or (row_year is not None and row.get("year") != row_year)
+                        ):
+                            continue
+                        tot = (row.get("values") or {}).get("total")
+                        if (
+                            isinstance(tot, dict)
+                            and tot.get("amount") is not None
+                            and abs(float(tot["amount"]) - old_curr) <= 1.0
+                        ):
+                            tot["amount"] = new_curr
+                            if isinstance(tot.get("raw"), str):
+                                tot["raw"] = f"${round(new_curr):,}"
             pat = re.compile(rf"([+-]?){re.escape(f'{abs(old_yoy):.1f}')}%")
             for doc_id in agenda.source_doc_ids:
-                doc_replacements[doc_id] = (pat, new_yoy)
+                pct_reps[doc_id] = (pat, new_yoy)
         new_agendas.append(agenda.model_copy(update={"extracted_facts": facts}))
 
+    xbrl = meeting.xbrl_reconciliation
+    if xbrl_ups and xbrl.status == "matched":
+        x_upd: dict[str, Any] = {"peo_reconciliations": list(xbrl.peo_reconciliations)}
+        for old_c, new_c in xbrl_ups:
+            if (
+                xbrl.ceo_total_comp_sct_usd is not None
+                and abs(xbrl.ceo_total_comp_sct_usd - old_c) <= 1000.0
+            ):
+                x_upd["ceo_total_comp_sct_usd"] = new_c
+                if xbrl.ceo_total_comp_xbrl_usd is not None:
+                    x_upd["ceo_total_comp_xbrl_usd"] = new_c
+            x_upd["peo_reconciliations"] = [
+                pr.model_copy(
+                    update={
+                        "sct_usd": new_c,
+                        "xbrl_usd": new_c if pr.xbrl_usd is not None else None,
+                    }
+                )
+                if (
+                    pr.status == "matched"
+                    and pr.sct_usd is not None
+                    and abs(pr.sct_usd - old_c) <= 1000.0
+                )
+                else pr
+                for pr in x_upd["peo_reconciliations"]
+            ]
+        xbrl = xbrl.model_copy(update=x_upd)
+
+    dollar_pats = [
+        (
+            s_old := f"{round(old_c):,}",
+            re.compile(rf"(?<!\d){re.escape(s_old)}(?!\d)"),
+            f"{round(new_c):,}",
+        )
+        for old_c, new_c in dollar_reps
+    ]
     new_docs = []
     for doc in meeting.documents:
-        if doc.doc_id in doc_replacements:
-            pat, new_yoy = doc_replacements[doc.doc_id]
-
-            def _fmt(match: re.Match[str], val: float = new_yoy) -> str:
-                return f"{val:+.1f}%" if match.group(1) else f"{val:.1f}%"
-
-            new_docs.append(doc.model_copy(update={"text": pat.sub(_fmt, doc.text)}))
-        else:
-            new_docs.append(doc)
-    return meeting.model_copy(update={"agendas": new_agendas, "documents": new_docs})
+        text = doc.text
+        if doc.doc_id in pct_reps:
+            pat, new_yoy = pct_reps[doc.doc_id]
+            text = pat.sub(lambda m, v=new_yoy: f"{v:+.1f}%" if m.group(1) else f"{v:.1f}%", text)
+        for needle, d_pat, d_rep in dollar_pats:
+            if needle in text:
+                text = d_pat.sub(d_rep, text)
+        new_docs.append(doc if text == doc.text else doc.model_copy(update={"text": text}))
+    return meeting.model_copy(
+        update={"xbrl_reconciliation": xbrl, "agendas": new_agendas, "documents": new_docs}
+    )
 
 
 def mcnemar_exact_p_value(b_only: int, c_only: int) -> float:
@@ -778,15 +891,151 @@ def run_ablation_suite(
     rule_engine: Any | None = None,
 ) -> dict[str, EvalMetrics]:
     """소거 실험 프리셋 전체(Full / -Planner / -Auditor / -Lessons / -PreTierSkip)를 일괄 실행한다."""
-    out: dict[str, EvalMetrics] = {}
-    for cfg in presets or ABLATION_PRESETS:
-        metrics, _ = run_agenda_eval(
-            meetings,
-            labels,
-            llm=llm,
-            ablation=cfg,
-            anonymize=anonymize,
-            rule_engine=rule_engine,
+    return {
+        cfg.name: run_agenda_eval(
+            meetings, labels, llm=llm, ablation=cfg, anonymize=anonymize, rule_engine=rule_engine
+        )[0]
+        for cfg in (presets or ABLATION_PRESETS)
+    }
+
+
+def load_real_eval_dataset(
+    batch_dir: Path, targets_csv: Path | None = None, *, limit: int | None = None
+) -> tuple[list[MeetingBundle], dict[str, VoteChoice]]:
+    """실데이터 batch(.meeting.json)와 KIC N-PX 타깃 CSV(SAY_ON_PAY 정답)를 로드한다 (#29)."""
+    vote_by_cik: dict[str, VoteChoice] = {}
+    if targets_csv is not None:
+        with targets_csv.open(encoding="utf-8-sig", newline="") as f:
+            for row in csv.DictReader(f):
+                raw_cik, raw_v = (
+                    (row.get("cik") or "").strip(),
+                    (row.get("kic_vote") or "").strip().lower(),
+                )
+                if raw_cik.isdigit() and raw_v in ("for", "against", "abstain"):
+                    vote_by_cik[str(int(raw_cik))] = VoteChoice(raw_v)
+    meetings, labels = [], {}
+    for path in sorted(batch_dir.glob("*.meeting.json")):
+        mtg = MeetingBundle.model_validate_json(path.read_text(encoding="utf-8"))
+        cik_key = str(int(mtg.cik)) if mtg.cik.strip().isdigit() else mtg.cik.strip()
+        if targets_csv is not None and cik_key not in vote_by_cik:
+            continue
+        meetings.append(mtg)
+        if targets_csv is not None:
+            for ag in mtg.agendas:
+                if ag.agenda_type == AgendaType.SAY_ON_PAY:
+                    labels[f"{mtg.meeting_id}:{ag.agenda_id}"] = vote_by_cik[cik_key]
+        else:
+            for ag_id, vote in mtg.ground_truth_npx_votes.items():
+                labels[f"{mtg.meeting_id}:{ag_id}"] = vote
+        if limit is not None and len(meetings) >= limit:
+            break
+    return meetings, labels
+
+
+def verify_real_eval_switches(
+    meetings: list[MeetingBundle],
+    labels: dict[str, VoteChoice],
+    *,
+    llm: Any,
+    delta_yoy_pct: float = 35.0,
+) -> dict[str, Any]:
+    """실데이터에서 #29(누수 방지·수치 교란·평가 스위치 4종·B2' 짝 비교)를 일괄 검증한다."""
+    from kic_proxy_agent.engine.quality_gate import run_quality_gate
+
+    leaks_by_m: dict[str, list[str]] = {}
+    qg_anon = qg_pert = facts_pert = docs_pert = 0
+    pert_mtgs: list[MeetingBundle] = []
+    for m in meetings:
+        qg_raw = run_quality_gate(m).passed
+        anon = anonymize_meeting_for_eval(m)
+        if leaks := audit_anonymization_leaks(m, anon):
+            leaks_by_m[m.ticker or m.meeting_id] = leaks
+        qg_anon += int(run_quality_gate(anon).passed == qg_raw)
+        pert = perturb_compensation_yoy(m, delta_yoy_pct=delta_yoy_pct)
+        pert_mtgs.append(pert)
+        qg_pert += int(run_quality_gate(pert).passed == qg_raw)
+        facts_pert += int(
+            any(a.extracted_facts != b.extracted_facts for a, b in zip(m.agendas, pert.agendas))
         )
-        out[cfg.name] = metrics
-    return out
+        docs_pert += int(any(a.text != b.text for a, b in zip(m.documents, pert.documents)))
+    paired = compare_b3_vs_b2_prime(meetings, labels, llm=llm, anonymize=True)
+    ablation = {
+        "B3_full": paired.b3,
+        **run_ablation_suite(
+            meetings, labels, llm=llm, presets=ABLATION_PRESETS[1:], anonymize=True
+        ),
+    }
+    pert_m, _ = run_agenda_eval(pert_mtgs, labels, llm=llm, anonymize=True)
+    return {
+        "meetings": len(meetings),
+        "labeled_cases": len(labels),
+        "anonymization": {
+            "clean_meetings": len(meetings) - len(leaks_by_m),
+            "leaks": leaks_by_m,
+            "quality_gate_preserved": qg_anon,
+        },
+        "perturbation": {
+            "delta_yoy_pct": delta_yoy_pct,
+            "facts_perturbed": facts_pert,
+            "doc_text_perturbed": docs_pert,
+            "quality_gate_preserved": qg_pert,
+            "perturbed_eval": asdict(pert_m),
+        },
+        "paired_b3_vs_b2_prime": asdict(paired),
+        "ablation_suite": {k: asdict(v) for k, v in ablation.items()},
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    """#29 실데이터 평가 스위치·누수 방지·수치 교란·B2' 검증 CLI."""
+    from kic_proxy_agent.llm import RealAgentLLMClient
+
+    ap = argparse.ArgumentParser(description="KIC #29 실데이터 평가 스위치·누수 방지·B2' 검증 CLI")
+    ap.add_argument("--batch-dir", type=Path, required=True)
+    ap.add_argument("--targets", type=Path, default=None)
+    ap.add_argument("--mode", choices=("verify", "compare", "ablation", "full"), default="verify")
+    ap.add_argument("--delta-yoy", type=float, default=35.0)
+    ap.add_argument("--limit", type=int, default=None)
+    ap.add_argument("--live", action="store_true")
+    ap.add_argument("--out", type=Path, default=None)
+    args = ap.parse_args(argv)
+    meetings, labels = load_real_eval_dataset(args.batch_dir, args.targets, limit=args.limit)
+    llm = RealAgentLLMClient(force_mock=not args.live, use_cache=args.live)
+    runners = {
+        "compare": lambda: asdict(
+            compare_b3_vs_b2_prime(meetings, labels, llm=llm, anonymize=True)
+        ),
+        "ablation": lambda: {
+            k: asdict(v)
+            for k, v in run_ablation_suite(meetings, labels, llm=llm, anonymize=True).items()
+        },
+        "full": lambda: {
+            k: asdict(v)
+            for k, v in run_full_benchmark(meetings, labels, llm=llm, anonymize=True).items()
+        },
+        "verify": lambda: verify_real_eval_switches(
+            meetings, labels, llm=llm, delta_yoy_pct=args.delta_yoy
+        ),
+    }
+    payload: Any = runners[args.mode]()
+    text = json.dumps(payload, ensure_ascii=False, indent=2)
+    if args.out is not None:
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        args.out.write_text(text, encoding="utf-8")
+    print(text)
+    if args.mode != "verify":
+        return 0
+    an, pt = payload["anonymization"], payload["perturbation"]
+    return (
+        0
+        if (
+            not an["leaks"]
+            and an["quality_gate_preserved"] == payload["meetings"]
+            and pt["quality_gate_preserved"] == payload["meetings"]
+        )
+        else 1
+    )
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

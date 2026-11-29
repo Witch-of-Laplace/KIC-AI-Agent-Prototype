@@ -12,6 +12,11 @@ if str(ROOT) not in sys.path:
 from eval.benchmark import (
     anonymize_meeting_for_eval,
     audit_anonymization_leaks,
+    load_real_eval_dataset,
+    perturb_compensation_yoy,
+)
+from eval.benchmark import (
+    main as benchmark_main,
 )
 from kic_proxy_agent.engine.quality_gate import run_quality_gate
 from kic_proxy_agent.schemas import (
@@ -130,7 +135,7 @@ def _real_style_bundle(*, multi_peo: bool = False) -> MeetingBundle:
     )
 
 
-def test_real_def14a_anonymize_eliminates_leaks() -> None:
+def test_real_def14a_anonymize_perturb_and_cli(tmp_path: Path) -> None:
     raw = _real_style_bundle()
     anon = anonymize_meeting_for_eval(raw)
     assert audit_anonymization_leaks(raw, anon) == []
@@ -144,3 +149,25 @@ def test_real_def14a_anonymize_eliminates_leaks() -> None:
     )
     assert anon.agendas[0].extracted_facts["sct"]["doc_ids"] == ["SEC-SCT-TABLE-1"]
     assert anon.ground_truth_npx_votes == {}
+
+    for multi in (False, True):
+        pert = perturb_compensation_yoy(_real_style_bundle(multi_peo=multi), target_yoy_pct=10.0)
+        assert run_quality_gate(pert).passed is True
+        new_curr = pert.agendas[0].extracted_facts["ceo_pay_curr_usd"]
+        assert new_curr == round(30_313_559.0 * 1.10, 2)
+        assert (
+            f"{round(new_curr):,}" in pert.documents[0].text
+            and "94,522,642" not in pert.documents[0].text
+        )
+        assert pert.xbrl_reconciliation.peo_reconciliations[0].sct_usd == new_curr
+
+    bdir = tmp_path / "batch"
+    bdir.mkdir()
+    (bdir / "72971_2026.meeting.json").write_text(raw.model_dump_json(), encoding="utf-8")
+    csv_p = tmp_path / "targets.csv"
+    csv_p.write_text("cik,kic_vote\n0000072971,against\n", encoding="utf-8")
+    mtgs, lbls = load_real_eval_dataset(bdir, csv_p)
+    assert len(mtgs) == 1 and lbls == {"MTG-0000072971-2026:AG-SOP": VoteChoice.AGAINST}
+    assert (
+        benchmark_main(["--batch-dir", str(bdir), "--targets", str(csv_p), "--mode", "verify"]) == 0
+    )
