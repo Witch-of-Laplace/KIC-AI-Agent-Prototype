@@ -1,0 +1,1838 @@
+{
+  "version": "1.0.0",
+  "verified_by_human": true,
+  "comp_labels": [
+    {
+      "cik": "0000320193",
+      "year": 2026,
+      "peo_name": "Tim Cook",
+      "peo_total_usd": 74294811.0,
+      "peo_prev_total_usd": 74609802.0,
+      "table_doc_id": "SEC-SCT-TABLE-1",
+      "footnote_doc_ids": [
+        "FN-SEC-SCT-TABLE-1-1",
+        "FN-SEC-SCT-TABLE-1-2"
+      ]
+    },
+    {
+      "cik": "0000002488",
+      "year": 2026,
+      "peo_name": "Lisa T. Su",
+      "peo_total_usd": 55161779.0,
+      "peo_prev_total_usd": 30996392.0,
+      "table_doc_id": "SEC-SCT-TABLE-1",
+      "footnote_doc_ids": [
+        "FN-SEC-SCT-TABLE-1-1",
+        "FN-SEC-SCT-TABLE-4-2"
+      ]
+    },
+    {
+      "cik": "0001018724",
+      "year": 2026,
+      "peo_name": "Andrew R. Jassy",
+      "peo_total_usd": 2069861.0,
+      "peo_prev_total_usd": 1596889.0,
+      "table_doc_id": "SEC-SCT-TABLE-1",
+      "footnote_doc_ids": []
+    },
+    {
+      "cik": "0000059478",
+      "year": 2026,
+      "peo_name": "David A. Ricks",
+      "peo_total_usd": 36698337.0,
+      "peo_prev_total_usd": 29242926.0,
+      "table_doc_id": "SEC-SCT-TABLE-1",
+      "footnote_doc_ids": []
+    },
+    {
+      "cik": "0001835632",
+      "year": 2026,
+      "peo_name": "Matthew J. Murphy",
+      "peo_total_usd": 25064348.0,
+      "peo_prev_total_usd": 32160102.0,
+      "table_doc_id": "SEC-SCT-TABLE-1",
+      "footnote_doc_ids": []
+    },
+    {
+      "cik": "0000789019",
+      "year": 2026,
+      "peo_name": "Satya Nadella",
+      "peo_total_usd": 96496790.0,
+      "peo_prev_total_usd": 79106183.0,
+      "table_doc_id": "SEC-SCT-TABLE-1",
+      "footnote_doc_ids": [
+        "FN-SEC-SCT-TABLE-1-1"
+      ]
+    },
+    {
+      "cik": "0000723125",
+      "year": 2026,
+      "peo_name": "Sanjay Mehrotra",
+      "peo_total_usd": 30940146.0,
+      "peo_prev_total_usd": 30060126.0,
+      "table_doc_id": "SEC-SCT-TABLE-1",
+      "footnote_doc_ids": [
+        "FN-SEC-SCT-TABLE-1-1",
+        "FN-SEC-SCT-TABLE-1-2"
+      ]
+    },
+    {
+      "cik": "0001045810",
+      "year": 2026,
+      "peo_name": "Jen-Hsun Huang",
+      "peo_total_usd": 36343830.0,
+      "peo_prev_total_usd": 49866251.0,
+      "table_doc_id": "SEC-SCT-TABLE-1",
+      "footnote_doc_ids": [
+        "FN-SEC-SCT-TABLE-1-1",
+        "FN-SEC-SCT-TABLE-2-2",
+        "FN-SEC-SCT-TABLE-2-3",
+        "FN-SEC-SCT-TABLE-2-4",
+        "FN-SEC-SCT-TABLE-2-5"
+      ]
+    },
+    {
+      "cik": "0001341439",
+      "year": 2026,
+      "peo_name": "Safra A. Catz",
+      "peo_total_usd": 1113417.0,
+      "peo_prev_total_usd": 6464234.0,
+      "table_doc_id": "SEC-SCT-TABLE-1",
+      "footnote_doc_ids": [
+        "FN-SEC-SCT-TABLE-1-1",
+        "FN-SEC-SCT-TABLE-1-2",
+        "FN-SEC-SCT-TABLE-1-3",
+        "FN-SEC-SCT-TABLE-1-4",
+        "FN-SEC-SCT-TABLE-1-5"
+      ]
+    },
+    {
+      "cik": "0001327567",
+      "year": 2026,
+      "peo_name": "Nikesh Arora",
+      "peo_total_usd": 99736336.0,
+      "peo_prev_total_usd": 58036875.0,
+      "table_doc_id": "SEC-SCT-TABLE-1",
+      "footnote_doc_ids": [
+        "FN-SEC-SCT-2",
+        "FN-SEC-SCT-3",
+        "FN-SEC-SCT-4",
+        "FN-SEC-SCT-5",
+        "FN-SEC-SCT-6"
+      ]
+    },
+    {
+      "cik": "0001640147",
+      "year": 2026,
+      "peo_name": "Sridhar Ramaswamy",
+      "peo_total_usd": 101325374.0,
+      "peo_prev_total_usd": null,
+      "table_doc_id": "SEC-SCT-TABLE-1",
+      "footnote_doc_ids": [
+        "FN-SEC-SCT-3",
+        "FN-SEC-SCT-4",
+        "FN-SEC-SCT-5",
+        "FN-SEC-SCT-6",
+        "FN-SEC-SCT-7"
+      ]
+    },
+    {
+      "cik": "0000097745",
+      "year": 2026,
+      "peo_name": "Marc N. Casper",
+      "peo_total_usd": 79923350.0,
+      "peo_prev_total_usd": 30449599.0,
+      "table_doc_id": "SEC-SCT-TABLE-1",
+      "footnote_doc_ids": [
+        "FN-SEC-SCT-TABLE-1-1",
+        "FN-SEC-SCT-TABLE-1-2",
+        "FN-SEC-SCT-TABLE-1-3",
+        "FN-SEC-SCT-TABLE-1-4"
+      ]
+    },
+    {
+      "cik": "0001318605",
+      "year": 2026,
+      "peo_name": "Elon Musk",
+      "peo_total_usd": null,
+      "peo_prev_total_usd": null,
+      "table_doc_id": "SEC-SCT-2-TABLE-1",
+      "footnote_doc_ids": [
+        "FN-SEC-SCT-6-7",
+        "FN-SEC-SCT-6-TABLE-1-3",
+        "FN-SEC-SCT-6-TABLE-4-4",
+        "FN-SEC-SCT-6-TABLE-4-1",
+        "FN-SEC-SCT-6-TABLE-4-5"
+      ]
+    },
+    {
+      "cik": "0000766704",
+      "year": 2026,
+      "peo_name": "Shankh Mitra",
+      "peo_total_usd": 821090355.0,
+      "peo_prev_total_usd": 20200824.0,
+      "table_doc_id": "SEC-SCT-TABLE-1",
+      "footnote_doc_ids": [
+        "FN-SEC-SCT-TABLE-1-1",
+        "FN-SEC-SCT-TABLE-1-2",
+        "FN-SEC-SCT-2-3",
+        "FN-SEC-SCT-2-4",
+        "FN-SEC-SCT-2-5"
+      ]
+    },
+    {
+      "cik": "0000072971",
+      "year": 2026,
+      "peo_name": "Charles W. Scharf",
+      "peo_total_usd": 94522642.0,
+      "peo_prev_total_usd": 30313559.0,
+      "table_doc_id": "SEC-SCT-TABLE-1",
+      "footnote_doc_ids": []
+    }
+  ],
+  "director_labels": [
+    {
+      "cik": "0000320193",
+      "year": 2026,
+      "director_name": "Art Levinson",
+      "outside_boards": 0,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0000320193",
+      "year": 2026,
+      "director_name": "Tim Cook",
+      "outside_boards": 1,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": false,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0000320193",
+      "year": 2026,
+      "director_name": "Wanda Austin",
+      "outside_boards": 2,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0000320193",
+      "year": 2026,
+      "director_name": "Alex Gorsky",
+      "outside_boards": 2,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0000320193",
+      "year": 2026,
+      "director_name": "Andrea Jung",
+      "outside_boards": 1,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": true,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0000320193",
+      "year": 2026,
+      "director_name": "Monica Lozano",
+      "outside_boards": 2,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0000320193",
+      "year": 2026,
+      "director_name": "Ron Sugar",
+      "outside_boards": 1,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0000320193",
+      "year": 2026,
+      "director_name": "Sue Wagner",
+      "outside_boards": 2,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0000002488",
+      "year": 2026,
+      "director_name": "Nora M. Denzel",
+      "outside_boards": null,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0000002488",
+      "year": 2026,
+      "director_name": "Michael P. Gregoire",
+      "outside_boards": null,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": true,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0000002488",
+      "year": 2026,
+      "director_name": "Joseph A. Householder",
+      "outside_boards": null,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0000002488",
+      "year": 2026,
+      "director_name": "John W. Marren",
+      "outside_boards": null,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0000002488",
+      "year": 2026,
+      "director_name": "KC McClure",
+      "outside_boards": null,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0000002488",
+      "year": 2026,
+      "director_name": "Lisa T. Su",
+      "outside_boards": null,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": false,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0000002488",
+      "year": 2026,
+      "director_name": "Abhi Y. Talwalkar",
+      "outside_boards": null,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0000002488",
+      "year": 2026,
+      "director_name": "Elizabeth W. Vanderslice",
+      "outside_boards": null,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0001018724",
+      "year": 2026,
+      "director_name": "Jeffrey P. Bezos",
+      "outside_boards": 0,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": false,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0001018724",
+      "year": 2026,
+      "director_name": "Andrew R. Jassy",
+      "outside_boards": 0,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": false,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0001018724",
+      "year": 2026,
+      "director_name": "Edith W. Cooper",
+      "outside_boards": 1,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": true,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0001018724",
+      "year": 2026,
+      "director_name": "Jamie S. Gorelick",
+      "outside_boards": 1,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0001018724",
+      "year": 2026,
+      "director_name": "Daniel P. Huttenlocher",
+      "outside_boards": 1,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0001018724",
+      "year": 2026,
+      "director_name": "Andrew Y. Ng",
+      "outside_boards": 1,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0001018724",
+      "year": 2026,
+      "director_name": "Indra K. Nooyi",
+      "outside_boards": 2,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0001018724",
+      "year": 2026,
+      "director_name": "Jonathan J. Rubinstein",
+      "outside_boards": 1,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0001018724",
+      "year": 2026,
+      "director_name": "Brad D. Smith",
+      "outside_boards": 1,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0001018724",
+      "year": 2026,
+      "director_name": "Patricia Q. Stonesifer",
+      "outside_boards": 0,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0001018724",
+      "year": 2026,
+      "director_name": "Wendell P. Weeks",
+      "outside_boards": 1,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0000059478",
+      "year": 2026,
+      "director_name": "Carolyn Bertozzi",
+      "outside_boards": 1,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0000059478",
+      "year": 2026,
+      "director_name": "William Kaelin, Jr.",
+      "outside_boards": 1,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0000059478",
+      "year": 2026,
+      "director_name": "Jon Moeller",
+      "outside_boards": 1,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0000059478",
+      "year": 2026,
+      "director_name": "David Ricks",
+      "outside_boards": 1,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": false,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0001835632",
+      "year": 2026,
+      "director_name": "Matthew J. Murphy",
+      "outside_boards": null,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": false,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0001835632",
+      "year": 2026,
+      "director_name": "Sara Andrews",
+      "outside_boards": null,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0001835632",
+      "year": 2026,
+      "director_name": "Brad W. Buss",
+      "outside_boards": null,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": true,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0001835632",
+      "year": 2026,
+      "director_name": "Daniel Durn",
+      "outside_boards": null,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0001835632",
+      "year": 2026,
+      "director_name": "Rebecca House",
+      "outside_boards": null,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0001835632",
+      "year": 2026,
+      "director_name": "Marachel L. Knight",
+      "outside_boards": null,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0001835632",
+      "year": 2026,
+      "director_name": "Rajiv Ramaswami",
+      "outside_boards": null,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0001835632",
+      "year": 2026,
+      "director_name": "Richard P. Wallace",
+      "outside_boards": null,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0000789019",
+      "year": 2026,
+      "director_name": "Reid G. Hoffman",
+      "outside_boards": 1,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0000789019",
+      "year": 2026,
+      "director_name": "Hugh F. Johnston",
+      "outside_boards": 1,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0000789019",
+      "year": 2026,
+      "director_name": "Teri L. List",
+      "outside_boards": 3,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0000789019",
+      "year": 2026,
+      "director_name": "Catherine MacGregor",
+      "outside_boards": 1,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0000789019",
+      "year": 2026,
+      "director_name": "Mark A. L. Mason",
+      "outside_boards": 0,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0000789019",
+      "year": 2026,
+      "director_name": "Satya Nadella",
+      "outside_boards": 0,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": false,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0000789019",
+      "year": 2026,
+      "director_name": "Sandra E. Peterson",
+      "outside_boards": 0,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0000789019",
+      "year": 2026,
+      "director_name": "Penny S. Pritzker",
+      "outside_boards": 0,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0000789019",
+      "year": 2026,
+      "director_name": "John David Rainey",
+      "outside_boards": 0,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0000789019",
+      "year": 2026,
+      "director_name": "Charles W. Scharf",
+      "outside_boards": 1,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0000789019",
+      "year": 2026,
+      "director_name": "John W. Stanton",
+      "outside_boards": 1,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0000789019",
+      "year": 2026,
+      "director_name": "Emma N. Walmsley",
+      "outside_boards": 1,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0000723125",
+      "year": 2026,
+      "director_name": "Lynn A. Dugle",
+      "outside_boards": 3,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0000723125",
+      "year": 2026,
+      "director_name": "Steven J. Gomo",
+      "outside_boards": 2,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0000723125",
+      "year": 2026,
+      "director_name": "Linnie M. Haynesworth",
+      "outside_boards": 3,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0000723125",
+      "year": 2026,
+      "director_name": "T. Mark Liu",
+      "outside_boards": 0,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0000723125",
+      "year": 2026,
+      "director_name": "Sanjay Mehrotra",
+      "outside_boards": 1,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": false,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0000723125",
+      "year": 2026,
+      "director_name": "A. Christine Simons",
+      "outside_boards": 1,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0000723125",
+      "year": 2026,
+      "director_name": "Robert Swan",
+      "outside_boards": 2,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0000723125",
+      "year": 2026,
+      "director_name": "MaryAnn Wright",
+      "outside_boards": 3,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0001045810",
+      "year": 2026,
+      "director_name": "Tench Coxe",
+      "outside_boards": 0,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0001045810",
+      "year": 2026,
+      "director_name": "John O. Dabiri",
+      "outside_boards": 0,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0001045810",
+      "year": 2026,
+      "director_name": "Jen-Hsun Huang",
+      "outside_boards": 0,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": false,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0001045810",
+      "year": 2026,
+      "director_name": "Dawn Hudson",
+      "outside_boards": 0,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": true,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0001045810",
+      "year": 2026,
+      "director_name": "Harvey C. Jones",
+      "outside_boards": 0,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0001045810",
+      "year": 2026,
+      "director_name": "Melissa B. Lora",
+      "outside_boards": 1,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0001045810",
+      "year": 2026,
+      "director_name": "Stephen C. Neal",
+      "outside_boards": 0,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0001045810",
+      "year": 2026,
+      "director_name": "A. Brooke Seawell",
+      "outside_boards": 1,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0001045810",
+      "year": 2026,
+      "director_name": "Aarti Shah",
+      "outside_boards": 1,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0001045810",
+      "year": 2026,
+      "director_name": "Mark A. Stevens",
+      "outside_boards": 0,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0001341439",
+      "year": 2026,
+      "director_name": "Awo Ablo",
+      "outside_boards": null,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0001341439",
+      "year": 2026,
+      "director_name": "Jeffrey S. Berg",
+      "outside_boards": null,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0001341439",
+      "year": 2026,
+      "director_name": "Michael J. Boskin",
+      "outside_boards": null,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0001341439",
+      "year": 2026,
+      "director_name": "Safra A. Catz",
+      "outside_boards": null,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": false,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0001341439",
+      "year": 2026,
+      "director_name": "Bruce R. Chizen",
+      "outside_boards": null,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0001341439",
+      "year": 2026,
+      "director_name": "George H. Conrades",
+      "outside_boards": null,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": true,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0001341439",
+      "year": 2026,
+      "director_name": "Lawrence J. Ellison",
+      "outside_boards": null,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": false,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0001341439",
+      "year": 2026,
+      "director_name": "Rona A. Fairhead",
+      "outside_boards": null,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0001341439",
+      "year": 2026,
+      "director_name": "Jeffrey O. Henley",
+      "outside_boards": null,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": false,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0001341439",
+      "year": 2026,
+      "director_name": "Clayton M. Magouyrk",
+      "outside_boards": null,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": false,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0001341439",
+      "year": 2026,
+      "director_name": "Charles W. Moorman",
+      "outside_boards": null,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0001341439",
+      "year": 2026,
+      "director_name": "Naomi O. Seligman",
+      "outside_boards": null,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0001341439",
+      "year": 2026,
+      "director_name": "Michael D. Sicilia",
+      "outside_boards": null,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": false,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0001327567",
+      "year": 2026,
+      "director_name": "John M. Donovan",
+      "outside_boards": 1,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1-2"
+    },
+    {
+      "cik": "0001327567",
+      "year": 2026,
+      "director_name": "James J. Goetz",
+      "outside_boards": 1,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1-2"
+    },
+    {
+      "cik": "0001327567",
+      "year": 2026,
+      "director_name": "Helle Thorning-Schmidt",
+      "outside_boards": 0,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1-2"
+    },
+    {
+      "cik": "0001640147",
+      "year": 2026,
+      "director_name": "Kelly A. Kramer",
+      "outside_boards": null,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0001640147",
+      "year": 2026,
+      "director_name": "Frank Slootman",
+      "outside_boards": null,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": false,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0001640147",
+      "year": 2026,
+      "director_name": "Michael L. Speiser",
+      "outside_boards": null,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0000097745",
+      "year": 2026,
+      "director_name": "Marc N. Casper",
+      "outside_boards": 0,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": false,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0000097745",
+      "year": 2026,
+      "director_name": "Nelson J. Chai",
+      "outside_boards": 1,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0000097745",
+      "year": 2026,
+      "director_name": "Ruby R. Chandy",
+      "outside_boards": 2,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0000097745",
+      "year": 2026,
+      "director_name": "C. Martin Harris",
+      "outside_boards": 2,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0000097745",
+      "year": 2026,
+      "director_name": "Tyler Jacks",
+      "outside_boards": 1,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": false,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0000097745",
+      "year": 2026,
+      "director_name": "Jennifer M. Johnson",
+      "outside_boards": 1,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0000097745",
+      "year": 2026,
+      "director_name": "R. Alexandra Keith",
+      "outside_boards": 0,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0000097745",
+      "year": 2026,
+      "director_name": "Karen S. Lynch",
+      "outside_boards": 1,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0000097745",
+      "year": 2026,
+      "director_name": "Debora L. Spar",
+      "outside_boards": 0,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0000097745",
+      "year": 2026,
+      "director_name": "Scott M. Sperling",
+      "outside_boards": 0,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0000097745",
+      "year": 2026,
+      "director_name": "Dion J. Weisler",
+      "outside_boards": 3,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": true,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0001318605",
+      "year": 2026,
+      "director_name": "Ira Ehrenpreis",
+      "outside_boards": null,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": true,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0001318605",
+      "year": 2026,
+      "director_name": "Joe Gebbia",
+      "outside_boards": null,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0001318605",
+      "year": 2026,
+      "director_name": "Kathleen Wilson-Thompson",
+      "outside_boards": null,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0000766704",
+      "year": 2026,
+      "director_name": "Kenneth J. Bacon",
+      "outside_boards": 2,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0000766704",
+      "year": 2026,
+      "director_name": "Karen B. DeSalvo",
+      "outside_boards": 0,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0000766704",
+      "year": 2026,
+      "director_name": "Andrew Gundlach",
+      "outside_boards": 1,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0000766704",
+      "year": 2026,
+      "director_name": "Dennis G. Lopez",
+      "outside_boards": 0,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0000766704",
+      "year": 2026,
+      "director_name": "Shankh Mitra",
+      "outside_boards": 1,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": false,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0000766704",
+      "year": 2026,
+      "director_name": "Ade J. Patton",
+      "outside_boards": 0,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0000766704",
+      "year": 2026,
+      "director_name": "Sergio D. Rivera",
+      "outside_boards": 0,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0000766704",
+      "year": 2026,
+      "director_name": "Johnese M. Spisso",
+      "outside_boards": 0,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": true,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0000766704",
+      "year": 2026,
+      "director_name": "Kathryn M. Sullivan",
+      "outside_boards": 0,
+      "attendance_pct": null,
+      "attendance_below_75": false,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1"
+    },
+    {
+      "cik": "0000072971",
+      "year": 2026,
+      "director_name": "Steven D. Black",
+      "outside_boards": 0,
+      "attendance_pct": null,
+      "attendance_below_75": null,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1-2"
+    },
+    {
+      "cik": "0000072971",
+      "year": 2026,
+      "director_name": "Mark A. Chancy",
+      "outside_boards": 0,
+      "attendance_pct": null,
+      "attendance_below_75": null,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1-2"
+    },
+    {
+      "cik": "0000072971",
+      "year": 2026,
+      "director_name": "Theodore F. Craver, Jr.",
+      "outside_boards": 1,
+      "attendance_pct": null,
+      "attendance_below_75": null,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1-2"
+    },
+    {
+      "cik": "0000072971",
+      "year": 2026,
+      "director_name": "Richard K. Davis",
+      "outside_boards": 2,
+      "attendance_pct": null,
+      "attendance_below_75": null,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1-2"
+    },
+    {
+      "cik": "0000072971",
+      "year": 2026,
+      "director_name": "Fabian T. Garcia",
+      "outside_boards": 0,
+      "attendance_pct": null,
+      "attendance_below_75": null,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1-2"
+    },
+    {
+      "cik": "0000072971",
+      "year": 2026,
+      "director_name": "Wayne M. Hewett",
+      "outside_boards": 3,
+      "attendance_pct": null,
+      "attendance_below_75": null,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1-2"
+    },
+    {
+      "cik": "0000072971",
+      "year": 2026,
+      "director_name": "CeCelia G. Morken",
+      "outside_boards": 1,
+      "attendance_pct": null,
+      "attendance_below_75": null,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1-2"
+    },
+    {
+      "cik": "0000072971",
+      "year": 2026,
+      "director_name": "Maria R. Morris",
+      "outside_boards": 2,
+      "attendance_pct": null,
+      "attendance_below_75": null,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1-2"
+    },
+    {
+      "cik": "0000072971",
+      "year": 2026,
+      "director_name": "Felicia F. Norwood",
+      "outside_boards": 0,
+      "attendance_pct": null,
+      "attendance_below_75": null,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1-2"
+    },
+    {
+      "cik": "0000072971",
+      "year": 2026,
+      "director_name": "Ronald L. Sargent",
+      "outside_boards": 2,
+      "attendance_pct": null,
+      "attendance_below_75": null,
+      "is_independent": true,
+      "is_comp_committee_chair": true,
+      "source_doc_id": "SEC-PROP-1-2"
+    },
+    {
+      "cik": "0000072971",
+      "year": 2026,
+      "director_name": "Charles W. Scharf",
+      "outside_boards": 1,
+      "attendance_pct": null,
+      "attendance_below_75": null,
+      "is_independent": false,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1-2"
+    },
+    {
+      "cik": "0000072971",
+      "year": 2026,
+      "director_name": "Suzanne M. Vautrinot",
+      "outside_boards": 3,
+      "attendance_pct": null,
+      "attendance_below_75": null,
+      "is_independent": true,
+      "is_comp_committee_chair": false,
+      "source_doc_id": "SEC-PROP-1-2"
+    }
+  ],
+  "footnote_queries": [
+    {
+      "query_id": "AAPL-2026-FN-1",
+      "cik": "0000320193",
+      "year": 2026,
+      "query": "Summary Compensation Table Tim Cook long-term equity award target grant value Footnote 1",
+      "expected_doc_ids": [
+        "FN-SEC-SCT-TABLE-1-1"
+      ]
+    },
+    {
+      "query_id": "AAPL-2026-FN-2",
+      "cik": "0000320193",
+      "year": 2026,
+      "query": "named executive officers Cash Incentive Plan performance",
+      "expected_doc_ids": [
+        "FN-SEC-SCT-TABLE-1-2"
+      ]
+    },
+    {
+      "query_id": "AMD-2026-FN-1",
+      "cik": "0000002488",
+      "year": 2026,
+      "query": "Summary Compensation Table Stock Awards grant date fair value Footnote 1",
+      "expected_doc_ids": [
+        "FN-SEC-SCT-TABLE-1-1"
+      ]
+    },
+    {
+      "query_id": "AMD-2026-FN-2",
+      "cik": "0000002488",
+      "year": 2026,
+      "query": "director annual retainers Board committee chair",
+      "expected_doc_ids": [
+        "FN-SEC-DIRECTORS-COMPENSATION-AND-BENEFITS-TABLE-1-1"
+      ]
+    },
+    {
+      "query_id": "LLY-2026-FN-1",
+      "cik": "0000059478",
+      "year": 2026,
+      "query": "Pay versus Net Income GAAP non-GAAP discrete outcomes Footnote *",
+      "expected_doc_ids": [
+        "FN-SEC-PAY-VERSUS-NET-INCOME-STAR"
+      ]
+    },
+    {
+      "query_id": "LLY-2026-FN-2",
+      "cik": "0000059478",
+      "year": 2026,
+      "query": "Adjusted non-GAAP EPS discrete outcomes",
+      "expected_doc_ids": [
+        "FN-SEC-PAY-VERSUS-ADJUSTED-NON-GAAP-EPS-STAR"
+      ]
+    },
+    {
+      "query_id": "MRVL-2026-FN-1",
+      "cik": "0001835632",
+      "year": 2026,
+      "query": "involuntary termination lump sum 24 months annual base salary 200% target cash incentive",
+      "expected_doc_ids": [
+        "FN-SEC-EMPLOYMENT-CONTRACTS-SEVERANCE-AGREEMENT-I"
+      ]
+    },
+    {
+      "query_id": "MSFT-2026-FN-1",
+      "cik": "0000789019",
+      "year": 2026,
+      "query": "Summary Compensation Table grant date fair values SAs PSAs FASB ASC Footnote 1",
+      "expected_doc_ids": [
+        "FN-SEC-SCT-TABLE-1-1"
+      ]
+    },
+    {
+      "query_id": "MSFT-2026-FN-2",
+      "cik": "0000789019",
+      "year": 2026,
+      "query": "matching charitable contributions corporate giving program director gifts",
+      "expected_doc_ids": [
+        "FN-SEC-DIRECTOR-COMPENSATION-2-TABLE-1-3"
+      ]
+    },
+    {
+      "query_id": "MU-2026-FN-1",
+      "cik": "0000723125",
+      "year": 2026,
+      "query": "Summary Compensation Table 52-week fiscal year period August 31 Footnote 1",
+      "expected_doc_ids": [
+        "FN-SEC-SCT-TABLE-1-1"
+      ]
+    },
+    {
+      "query_id": "MU-2026-FN-2",
+      "cik": "0000723125",
+      "year": 2026,
+      "query": "stock awards closing price last market trading day grant date",
+      "expected_doc_ids": [
+        "FN-SEC-SCT-TABLE-1-2"
+      ]
+    },
+    {
+      "query_id": "NVDA-2026-FN-1",
+      "cik": "0001045810",
+      "year": 2026,
+      "query": "Summary Compensation Table Stock Awards actual amounts received Footnote 1",
+      "expected_doc_ids": [
+        "FN-SEC-SCT-TABLE-1-1"
+      ]
+    },
+    {
+      "query_id": "NVDA-2026-FN-2",
+      "cik": "0001045810",
+      "year": 2026,
+      "query": "Summary Compensation Table Non-Equity Incentive Plan paid March April Footnote 2",
+      "expected_doc_ids": [
+        "FN-SEC-SCT-TABLE-2-2"
+      ]
+    },
+    {
+      "query_id": "NVDA-2026-FN-3",
+      "cik": "0001045810",
+      "year": 2026,
+      "query": "residential security personal travel driver services incremental costs",
+      "expected_doc_ids": [
+        "FN-SEC-SCT-TABLE-2-4"
+      ]
+    },
+    {
+      "query_id": "ORCL-2026-FN-1",
+      "cik": "0001341439",
+      "year": 2026,
+      "query": "Summary Compensation Table Ellison not an NEO SEC rules Footnote 1",
+      "expected_doc_ids": [
+        "FN-SEC-SCT-TABLE-1-1"
+      ]
+    },
+    {
+      "query_id": "ORCL-2026-FN-2",
+      "cik": "0001341439",
+      "year": 2026,
+      "query": "Safra Catz retired CEO PFO September 22 2025",
+      "expected_doc_ids": [
+        "FN-SEC-SCT-TABLE-1-2"
+      ]
+    },
+    {
+      "query_id": "ORCL-2026-FN-3",
+      "cik": "0001341439",
+      "year": 2026,
+      "query": "discretionary corporate bonus plan no cash bonus paid",
+      "expected_doc_ids": [
+        "FN-SEC-SCT-TABLE-1-4"
+      ]
+    },
+    {
+      "query_id": "PANW-2026-FN-1",
+      "cik": "0001327567",
+      "year": 2026,
+      "query": "personal security costs 1,402,404 third-party security life insurance",
+      "expected_doc_ids": [
+        "FN-SEC-SCT-2"
+      ]
+    },
+    {
+      "query_id": "PANW-2026-FN-2",
+      "cik": "0001327567",
+      "year": 2026,
+      "query": "Summary Compensation Table Arora elected forego salary Footnote 3",
+      "expected_doc_ids": [
+        "FN-SEC-SCT-3"
+      ]
+    },
+    {
+      "query_id": "PANW-2026-FN-3",
+      "cik": "0001327567",
+      "year": 2026,
+      "query": "taxes associated reimbursement 15,935 401k matching",
+      "expected_doc_ids": [
+        "FN-SEC-SCT-5"
+      ]
+    },
+    {
+      "query_id": "SNOW-2026-FN-1",
+      "cik": "0001640147",
+      "year": 2026,
+      "query": "Summary Compensation Table Cash Incentive Bonus Plan company performance goals Footnote 3",
+      "expected_doc_ids": [
+        "FN-SEC-SCT-3"
+      ]
+    },
+    {
+      "query_id": "SNOW-2026-FN-2",
+      "cik": "0001640147",
+      "year": 2026,
+      "query": "life disability accidental death dismemberment insurance premiums",
+      "expected_doc_ids": [
+        "FN-SEC-SCT-4"
+      ]
+    },
+    {
+      "query_id": "SNOW-2026-FN-3",
+      "cik": "0001640147",
+      "year": 2026,
+      "query": "Slootman retired Chief Executive Officer succeeded Ramaswamy February 2024",
+      "expected_doc_ids": [
+        "FN-SEC-SCT-6"
+      ]
+    },
+    {
+      "query_id": "TMO-2026-FN-1",
+      "cik": "0000097745",
+      "year": 2026,
+      "query": "Summary Compensation Table annual base salaries Casper $1,800,000 Footnote 1",
+      "expected_doc_ids": [
+        "FN-SEC-SCT-TABLE-1-1"
+      ]
+    },
+    {
+      "query_id": "TMO-2026-FN-2",
+      "cik": "0000097745",
+      "year": 2026,
+      "query": "restricted stock unit awards aggregate grant date fair value",
+      "expected_doc_ids": [
+        "FN-SEC-SCT-TABLE-1-2"
+      ]
+    },
+    {
+      "query_id": "TMO-2026-FN-3",
+      "cik": "0000097745",
+      "year": 2026,
+      "query": "Summary Compensation Table stock option awards grant date fair value Footnote 3",
+      "expected_doc_ids": [
+        "FN-SEC-SCT-TABLE-1-3"
+      ]
+    },
+    {
+      "query_id": "TSLA-2026-FN-1",
+      "cik": "0001318605",
+      "year": 2026,
+      "query": "Summary Compensation Table Percentile Rank Comparison Group Total Shareholder Return Footnote 7",
+      "expected_doc_ids": [
+        "FN-SEC-SCT-6-7"
+      ]
+    },
+    {
+      "query_id": "TSLA-2026-FN-2",
+      "cik": "0001318605",
+      "year": 2026,
+      "query": "Calculate Compensation Actually Paid",
+      "expected_doc_ids": [
+        "FN-SEC-SCT-6-TABLE-4-4"
+      ]
+    },
+    {
+      "query_id": "WELL-2026-FN-1",
+      "cik": "0000766704",
+      "year": 2026,
+      "query": "Summary Compensation Table Stock Awards 2025 actual value received Footnote 2",
+      "expected_doc_ids": [
+        "FN-SEC-SCT-TABLE-1-2"
+      ]
+    },
+    {
+      "query_id": "WELL-2026-FN-2",
+      "cik": "0000766704",
+      "year": 2026,
+      "query": "valuation assumptions Note 15 consolidated financial statements Form 10-K",
+      "expected_doc_ids": [
+        "FN-SEC-SCT-2-3"
+      ]
+    },
+    {
+      "query_id": "WELL-2026-FN-3",
+      "cik": "0000766704",
+      "year": 2026,
+      "query": "All Other Compensation restated car allowance Mitra 50,472",
+      "expected_doc_ids": [
+        "FN-SEC-SCT-2-4"
+      ]
+    },
+    {
+      "query_id": "WFC-2026-FN-1",
+      "cik": "0000072971",
+      "year": 2026,
+      "query": "Executive Compensation G-SIBs Footnote *",
+      "expected_doc_ids": [
+        "FN-SEC-EXECUTIVE-COMPENSATION-10-TABLE-1-STAR"
+      ]
+    }
+  ]
+}
