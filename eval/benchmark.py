@@ -251,57 +251,173 @@ def estimate_cost_reduction_pct(baseline_calls: float, agent_calls: float) -> fl
     return round(((baseline_calls - agent_calls) / baseline_calls) * 100.0, 2)
 
 
+_EDGAR_STATE_RE = re.compile(r"/[A-Z]{2,4}/?$")
 _CORP_SUFFIX_RE = re.compile(
-    r"(?:\s*\([^)]*\)|\s*,?\s*\b(?:inc|corp|corporation|co|ltd|limited|plc|llc|lp|holdings|group)\b\.?)+$",
+    r"(?:\s*\([^)]*\)|\s*,?\s*(?:&\s*)?\b(?:inc|corp|corporation|company|co|ltd|limited|plc|llc|lp|holdings|group|com)\b\.?)+$",
     re.IGNORECASE,
+)
+_BRAND_TAIL_RE = re.compile(
+    r"(?:\s*,?\s*\b(?:technologies|technology|scientific|networks|systems|semiconductor|pharmaceuticals|international|financial|services|partners|bancorp|trust)\b\.?)+$",
+    re.IGNORECASE,
+)
+_GENERIC_BRAND_STEMS = frozenset(
+    [
+        "advanced",
+        "american",
+        "atlantic",
+        "capital",
+        "central",
+        "commercial",
+        "consolidated",
+        "digital",
+        "eastern",
+        "energy",
+        "first",
+        "general",
+        "global",
+        "health",
+        "industrial",
+        "national",
+        "northern",
+        "pacific",
+        "public",
+        "southern",
+        "standard",
+        "united",
+        "universal",
+        "western",
+    ]
+)
+_TITLE_CUT_RE = re.compile(
+    r"\b(?:chairman|chair|president|chief|executive|officer|ceo|cfo|coo|cto|former|vice|senior|"
+    r"evp|svp|board|director|founder|principal|interim|acting|managing)\b",
+    re.IGNORECASE,
+)
+_HONORIFIC_RE = re.compile(r"^(?:mr|ms|mrs|dr|prof)\.?\s+", re.IGNORECASE)
+_URL_RE = re.compile(r"https?://[^\s<>\"')]+", re.IGNORECASE)
+_EMAIL_RE = re.compile(r"\b[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}\b")
+_YEAR_202X_RE = re.compile(r"(?<!\d)20(2[0-9])(?!\d)")
+_PROTECTED_FACT_KEYS = frozenset(
+    [
+        "proposal_kind",
+        "doc_id",
+        "doc_ids",
+        "table_doc_id",
+        "owner_doc_id",
+        "source_doc_ids",
+        "confidence",
+        "status",
+        "source",
+        "kind",
+        "key",
+        "rule_id",
+    ]
 )
 
 
 def _company_aliases(company_name: str) -> list[str]:
-    """기업명 원문과 법인 접미사·괄호 제거 약칭(예: 'AlphaTech Corp (A사)' -> 'AlphaTech')을 긴 순 반환."""
+    """기업명 원문과 EDGAR 법인·주코드·업종 접미사 제거 약칭을 긴 순 반환."""
     raw = company_name.strip()
     if not raw:
         return []
-    aliases = [raw]
-    no_paren = re.sub(r"\s*\([^)]*\)\s*", " ", raw).strip()
-    if no_paren and no_paren not in aliases:
-        aliases.append(no_paren)
-    core = _CORP_SUFFIX_RE.sub("", no_paren or raw).strip(" ,.-")
-    if len(core) >= 3 and core not in aliases:
-        aliases.append(core)
+    aliases: list[str] = [raw]
+    cleaned = _EDGAR_STATE_RE.sub("", raw).strip(" ,.-&")
+    no_paren = re.sub(r"\s*\([^)]*\)\s*", " ", cleaned or raw).strip(" ,.-&")
+    core = _CORP_SUFFIX_RE.sub("", no_paren or raw).strip(" ,.-&")
+    brand = _BRAND_TAIL_RE.sub("", core).strip(" ,.-&")
+    for cand, min_len in ((cleaned, 1), (no_paren, 1), (core, 3), (brand, 4)):
+        if len(cand) >= min_len and cand not in aliases:
+            if cand == brand and cand.lower() in _GENERIC_BRAND_STEMS:
+                continue
+            aliases.append(cand)
     return sorted(aliases, key=len, reverse=True)
 
 
-def anonymize_meeting_for_eval(meeting: MeetingBundle) -> MeetingBundle:
-    """누수 방지(기획서 p.9): 기업명(약칭 포함)·티커·연도·과거 선례 메타를 마스킹한다."""
-    masked_name = "[COMPANY_MASKED]"
-    masked_ticker = "[TICKER]"
-    # "FY2025"처럼 글자에 붙은 연도도 가린다 (\b는 FY와 2 사이를 경계로 보지 않음)
-    year_pat = re.compile(r"(?<!\d)20(2[0-9])(?!\d)")
-    company_pats = [
-        re.compile(rf"(?<!\w){re.escape(alias)}(?!\w)", re.IGNORECASE)
-        for alias in _company_aliases(meeting.company_name)
-    ]
+def _clean_person_name(raw: str) -> str:
+    """직함·경칭을 걷어낸 순수 인명(2단어 이상)."""
+    text = re.sub(r"\s+", " ", raw).strip()
+    if m := _TITLE_CUT_RE.search(text):
+        text = text[: m.start()]
+    text = _HONORIFIC_RE.sub("", text).strip(" ,;:-()")
+    parts = [p for p in text.split() if len(p.strip(".")) >= 1]
+    return " ".join(parts) if len(parts) >= 2 else ""
+
+
+def _extract_executive_names(meeting: MeetingBundle) -> list[str]:
+    """XBRL PEO 대조 및 SCT 표 행에서 중복 없는 임원 실명 목록을 추출한다."""
+    raw_names = [p.name for p in meeting.xbrl_reconciliation.peo_reconciliations]
+    for ag in meeting.agendas:
+        sct = ag.extracted_facts.get("sct")
+        rows = ((sct.get("extraction") or {}).get("rows") or []) if isinstance(sct, dict) else []
+        raw_names.extend(
+            r["name"] for r in rows if isinstance(r, dict) and isinstance(r.get("name"), str)
+        )
+    return list(dict.fromkeys(c for r in raw_names if (c := _clean_person_name(r))))
+
+
+def _compile_people_regex(names: list[str]) -> re.Pattern[str] | None:
+    """임원 실명 변형(전체명·First Last·Mr./Ms./Dr. Last)을 단일 정규식으로 컴파일한다."""
+    terms: list[str] = []
+    honorific_lasts: list[str] = []
+    for name in names:
+        toks = [t.strip(",") for t in name.split() if t.strip(",")]
+        if len(toks) < 2:
+            continue
+        terms.append(re.escape(name))
+        if len(toks) >= 3:
+            terms.append(re.escape(f"{toks[0]} {toks[-1]}"))
+        if len(toks[-1]) >= 3:
+            honorific_lasts.append(re.escape(toks[-1]))
+    parts = sorted(set(terms), key=len, reverse=True)
+    if honorific_lasts:
+        parts.append(
+            rf"(?:Mr|Ms|Mrs|Dr)\.?\s+(?:{'|'.join(sorted(set(honorific_lasts), key=len, reverse=True))})"
+        )
+    return re.compile(rf"(?<!\w)(?:{'|'.join(parts)})(?!\w)", re.IGNORECASE) if parts else None
+
+
+def anonymize_meeting_for_eval(
+    meeting: MeetingBundle, *, mask_people: bool = True
+) -> MeetingBundle:
+    """누수 방지(기획서 p.9): 기업명(EDGAR 약칭)·티커·URL/이메일·임원명·연도·선례·정답을 마스킹한다."""
+    masked_name, masked_ticker = "[COMPANY_MASKED]", "[TICKER]"
+    aliases = _company_aliases(meeting.company_name)
+    company_re = (
+        re.compile(rf"(?<!\w)(?:{'|'.join(re.escape(a) for a in aliases)})(?!\w)", re.IGNORECASE)
+        if aliases
+        else None
+    )
     ticker = meeting.ticker.strip()
-    # 빈 문자열 치환으로 본문이 파괴되거나 1~2글자 티커("T" 등)가 일반 단어를 훼손하지 않게 경계 매칭
-    ticker_flags = re.IGNORECASE if len(ticker) >= 3 else 0
-    ticker_pat = re.compile(rf"(?<!\w){re.escape(ticker)}(?!\w)", ticker_flags) if ticker else None
+    ticker_re = (
+        re.compile(rf"(?<!\w){re.escape(ticker)}(?!\w)", re.IGNORECASE if len(ticker) >= 3 else 0)
+        if ticker
+        else None
+    )
+    people_re = _compile_people_regex(_extract_executive_names(meeting)) if mask_people else None
 
     def _mask(text: str) -> str:
         out = text
-        for pat in company_pats:
-            out = pat.sub(masked_name, out)
-        if ticker_pat is not None:
-            out = ticker_pat.sub(masked_ticker, out)
-        return year_pat.sub("20XX", out)
+        if "http" in out or "HTTP" in out:
+            out = _URL_RE.sub("[URL_MASKED]", out)
+        if "@" in out:
+            out = _EMAIL_RE.sub("[EMAIL_MASKED]", out)
+        if company_re is not None:
+            out = company_re.sub(masked_name, out)
+        if ticker_re is not None:
+            out = ticker_re.sub(masked_ticker, out)
+        if people_re is not None:
+            out = people_re.sub("[EXEC_MASKED]", out)
+        return _YEAR_202X_RE.sub("20XX", out) if "202" in out else out
 
-    def _mask_val(v: Any) -> Any:
+    def _mask_val(v: Any, key: str = "") -> Any:
+        if key in _PROTECTED_FACT_KEYS:
+            return v
         if isinstance(v, str):
             return _mask(v)
         if isinstance(v, list):
             return [_mask_val(x) for x in v]
         if isinstance(v, dict):
-            return {k: _mask_val(val) for k, val in v.items()}
+            return {k: _mask_val(val, k) for k, val in v.items()}
         return v
 
     new_docs = [
@@ -312,10 +428,7 @@ def anonymize_meeting_for_eval(meeting: MeetingBundle) -> MeetingBundle:
         a.model_copy(
             update={
                 "title": _mask(a.title),
-                "extracted_facts": {
-                    k: (v if k == "proposal_kind" else _mask_val(v))
-                    for k, v in a.extracted_facts.items()
-                },
+                "extracted_facts": {k: _mask_val(v, k) for k, v in a.extracted_facts.items()},
             }
         )
         for a in meeting.agendas
@@ -330,6 +443,22 @@ def anonymize_meeting_for_eval(meeting: MeetingBundle) -> MeetingBundle:
         )
         for p in meeting.prior_kic_votes
     ]
+    xbrl = meeting.xbrl_reconciliation
+    new_xbrl = xbrl.model_copy(
+        update={
+            "peo_reconciliations": [
+                pr.model_copy(
+                    update={
+                        "name": _mask(pr.name),
+                        "member": f"[MEMBER_{i}]" if pr.member else None,
+                        "missing_reason": _mask(pr.missing_reason) if pr.missing_reason else None,
+                    }
+                )
+                for i, pr in enumerate(xbrl.peo_reconciliations, start=1)
+            ],
+            "missing_reason": _mask(xbrl.missing_reason) if xbrl.missing_reason else None,
+        }
+    )
     return meeting.model_copy(
         update={
             "meeting_id": "MTG-MASKED",
@@ -337,11 +466,66 @@ def anonymize_meeting_for_eval(meeting: MeetingBundle) -> MeetingBundle:
             "ticker": masked_ticker,
             "meeting_date": "20XX-MM-DD",
             "filing_url": "https://www.sec.gov/Archives/edgar/data/[MASKED]/def14a.htm",
+            "filing_hash": "sha256:masked",
+            "collected_at": "20XX-01-01T00:00:00Z",
+            "xbrl_reconciliation": new_xbrl,
             "documents": new_docs,
             "agendas": new_agendas,
             "prior_kic_votes": new_priors,
+            "ground_truth_npx_votes": {},
         }
     )
+
+
+def audit_anonymization_leaks(
+    raw: MeetingBundle, anon: MeetingBundle, *, check_people: bool = True
+) -> list[str]:
+    """익명화된 MeetingBundle에 기업 약칭·티커·연도·URL·이메일·PEO 실명·정답 누수가 남았는지 점검한다."""
+    leaks: list[str] = ["ground_truth_npx_votes_present"] if anon.ground_truth_npx_votes else []
+    doc_text = "\n".join(d.text for d in anon.documents)
+    parts = [
+        anon.meeting_id,
+        anon.company_name,
+        anon.ticker,
+        anon.meeting_date,
+        anon.filing_url,
+        doc_text,
+    ]
+    parts += [d.section for d in anon.documents] + [a.title for a in anon.agendas]
+    parts += [p.name for p in anon.xbrl_reconciliation.peo_reconciliations]
+    corpus = "\n".join(parts)
+    if "202" in corpus and _YEAR_202X_RE.search(corpus):
+        leaks.append("year_202x_leak")
+    if alias := next(
+        (
+            a
+            for a in _company_aliases(raw.company_name)
+            if re.search(rf"(?<!\w){re.escape(a)}(?!\w)", corpus, re.IGNORECASE)
+        ),
+        None,
+    ):
+        leaks.append(f"company_alias:{alias}")
+    ticker = raw.ticker.strip()
+    if ticker and re.search(
+        rf"(?<!\w){re.escape(ticker)}(?!\w)", corpus, re.IGNORECASE if len(ticker) >= 3 else 0
+    ):
+        leaks.append(f"ticker:{ticker}")
+    if ("http" in doc_text or "HTTP" in doc_text) and _URL_RE.search(doc_text):
+        leaks.append("url_in_docs")
+    if "@" in doc_text and _EMAIL_RE.search(doc_text):
+        leaks.append("email_in_docs")
+    if check_people and (
+        pname := next(
+            (
+                n
+                for n in _extract_executive_names(raw)
+                if re.search(rf"(?<!\w){re.escape(n)}(?!\w)", corpus, re.IGNORECASE)
+            ),
+            None,
+        )
+    ):
+        leaks.append(f"exec_name:{pname}")
+    return leaks
 
 
 def perturb_compensation_yoy(
