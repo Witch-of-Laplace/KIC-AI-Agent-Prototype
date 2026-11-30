@@ -147,6 +147,16 @@ def validate_citations_deterministic(
     return len(invalid) == 0, invalid
 
 
+def _to_float(val: Any) -> float | None:
+    """숫자형 값을 float로 안전 변환한다(bool·비수치 문자열은 None)."""
+    if val is None or isinstance(val, bool):
+        return None
+    try:
+        return float(val)
+    except (TypeError, ValueError):
+        return None
+
+
 def check_numeric_consistency(
     agenda: AgendaItem, recalculated_metrics: dict[str, float] | None
 ) -> AuditResult | None:
@@ -154,44 +164,40 @@ def check_numeric_consistency(
     recalc = recalculated_metrics or {}
     facts = agenda.extracted_facts
     if agenda.agenda_type == AgendaType.SAY_ON_PAY and "ceo_pay_yoy_pct" not in recalc:
-        prev_v, curr_v, claimed = (
-            facts.get("ceo_pay_prev_usd"),
-            facts.get("ceo_pay_curr_usd"),
-            facts.get("ceo_pay_yoy_pct"),
-        )
-        if prev_v and curr_v and claimed is not None:
-            expected = round(((float(curr_v) - float(prev_v)) / float(prev_v)) * 100.0, 2)
-            if abs(expected - float(claimed)) > 1.0:
+        prev_v = _to_float(facts.get("ceo_pay_prev_usd"))
+        curr_v = _to_float(facts.get("ceo_pay_curr_usd"))
+        claimed = _to_float(facts.get("ceo_pay_yoy_pct"))
+        if prev_v and curr_v is not None and claimed is not None:
+            expected = round(((curr_v - prev_v) / prev_v) * 100.0, 2)
+            if abs(expected - claimed) > 1.0:
                 return AuditResult(
                     passed=False,
                     failure_type=AuditFailureType.NUMERIC_ERROR,
                     repair_action=RepairAction.RECALCULATE,
                     confidence=0.45,
-                    notes=f"보수 YoY 수치 불일치(추출 {float(claimed):.2f}% vs 계산 {expected:.2f}%)",
+                    notes=f"보수 YoY 수치 불일치(추출 {claimed:.2f}% vs 계산 {expected:.2f}%)",
                 )
     if (
         agenda.agenda_type == AgendaType.AUDITOR_RATIFICATION
         and "non_audit_fee_ratio" not in recalc
     ):
-        audit_f, non_f, claimed_r = (
-            facts.get("audit_fees_usd"),
-            facts.get("non_audit_fees_usd"),
-            facts.get("non_audit_fee_ratio"),
-        )
+        audit_f = _to_float(facts.get("audit_fees_usd"))
+        non_f = _to_float(facts.get("non_audit_fees_usd"))
+        claimed_r = _to_float(facts.get("non_audit_fee_ratio"))
         if (
             audit_f is not None
             and non_f is not None
             and claimed_r is not None
-            and (float(audit_f) + float(non_f)) > 0
+            and (audit_f + non_f) > 0
         ):
-            expected_r = round(float(non_f) / (float(audit_f) + float(non_f)), 4)
-            if abs(expected_r - float(claimed_r)) > 0.02:
+            expected_r = round(non_f / (audit_f + non_f), 4)
+            if abs(expected_r - claimed_r) > 0.02:
                 return AuditResult(
                     passed=False,
                     failure_type=AuditFailureType.NUMERIC_ERROR,
                     repair_action=RepairAction.RECALCULATE,
                     confidence=0.45,
-                    notes=f"비감사 보수 비율 불일치(추출 {float(claimed_r):.3f} vs 계산 {expected_r:.3f})",
+                    notes=f"비감사 보수 비율 불일치(추출 {claimed_r:.3f} vs 계산 {expected_r:.3f})",
                 )
     return None
 
@@ -248,14 +254,11 @@ def enforce_synthesis_consistency(
                         suggested_action="보수위원장 안건 Block 9 재검증 및 최소 Tier 2 노출",
                     )
                 )
-    dedup_recheck = sorted(set(recheck))
     return SynthesisReport(
         meeting_id=meeting.meeting_id,
-        has_contradiction=bool(
-            issues or dedup_recheck or (report.has_contradiction if report else False)
-        ),
+        has_contradiction=bool(issues or recheck),
         issues=issues,
-        recheck_agenda_ids=dedup_recheck,
+        recheck_agenda_ids=list(dict.fromkeys(recheck)),
     )
 
 
@@ -363,10 +366,8 @@ class MockAgentLLMClient:
             for lesson in lessons:
                 if lesson.recommended_query and lesson.recommended_query not in queries:
                     queries.append(lesson.recommended_query)
-            raw_yoy = agenda.extracted_facts.get("ceo_pay_yoy_pct")
-            yoy_txt = (
-                f"CEO 보수 변동({float(raw_yoy):+.1f}% YoY)" if raw_yoy is not None else "보수 구성"
-            )
+            raw_yoy = _to_float(agenda.extracted_facts.get("ceo_pay_yoy_pct"))
+            yoy_txt = f"CEO 보수 변동({raw_yoy:+.1f}% YoY)" if raw_yoy is not None else "보수 구성"
             return InvestigationPlan(
                 agenda_id=agenda.agenda_id,
                 hypothesis=(
@@ -432,8 +433,10 @@ class MockAgentLLMClient:
         num_samples = max(1, plan.budget.draft_samples)
 
         recalc = recalculated_metrics or {}
-        raw_yoy = recalc.get("ceo_pay_yoy_pct", agenda.extracted_facts.get("ceo_pay_yoy_pct"))
-        effective_yoy = float(raw_yoy) if raw_yoy is not None else 0.0
+        raw_yoy = _to_float(
+            recalc.get("ceo_pay_yoy_pct", agenda.extracted_facts.get("ceo_pay_yoy_pct"))
+        )
+        effective_yoy = raw_yoy if raw_yoy is not None else 0.0
 
         # 1. 보수 안건 (A사/B사 및 DEFA14A 추가 공시 시나리오)
         if agenda.agenda_type == AgendaType.SAY_ON_PAY:
@@ -705,11 +708,13 @@ class MockAgentLLMClient:
                 )
 
             if agenda.agenda_type == AgendaType.AUDITOR_RATIFICATION:
-                raw_ratio = recalc.get(
-                    "non_audit_fee_ratio", agenda.extracted_facts.get("non_audit_fee_ratio")
+                raw_ratio = _to_float(
+                    recalc.get(
+                        "non_audit_fee_ratio", agenda.extracted_facts.get("non_audit_fee_ratio")
+                    )
                 )
-                if raw_ratio is not None and float(raw_ratio) > 0.50:
-                    pct = float(raw_ratio) * 100
+                if raw_ratio is not None and raw_ratio > 0.50:
+                    pct = raw_ratio * 100
                     base = _mk(
                         VoteChoice.AGAINST,
                         0.92,
@@ -719,7 +724,7 @@ class MockAgentLLMClient:
                         "찬성 논거: 일회성 세무·실사 자문 비용일 경우 예외 참작 여지가 있음.",
                     )
                 elif raw_ratio is not None:
-                    pct = float(raw_ratio) * 100
+                    pct = raw_ratio * 100
                     base = _mk(
                         VoteChoice.FOR,
                         0.95,

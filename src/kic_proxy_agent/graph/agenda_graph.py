@@ -201,12 +201,13 @@ def build_agenda_graph(
             )
         else:
             # Planner 비활성 스위치(#29, B2' / B3_no_planner): LLM 계획 없이 고정 쿼리 사용
+            base_rules = [str(r["rule_id"]) for r in mapped_rules if r.get("rule_id")]
             plan = InvestigationPlan(
                 agenda_id=agenda.agenda_id,
                 hypothesis="고정 파이프라인(Planner 비활성): 안건 제목 기반 1회 탐색",
                 required_evidence=["기본 추출 표"],
                 planned_queries=[] if budget.skip_investigation else [agenda.title],
-                mapped_rule_ids=[str(r["rule_id"]) for r in mapped_rules if r.get("rule_id")],
+                mapped_rule_ids=list(dict.fromkeys([*base_rules, *pre_tier.triggered_rule_ids])),
                 budget=budget,
             )
         # Tier 예산 하드 가드: LLM 출력이 예산을 초과하지 못하도록 그래프 레벨에서도 강제 (#20)
@@ -290,10 +291,15 @@ def build_agenda_graph(
         budget = _effective_budget(state["pre_tier"].pre_tier)
         evidences = state.get("evidences", [])
         mapped_rules = rule_engine.map_rules_for_agenda(agenda.agenda_type)
-        precedents = memory.query_precedents(meeting.cik, agenda.agenda_type)
+        m_cik = _safe_cik(meeting.cik)
+        prec_by_id: dict[str, Precedent] = {}
+        for cik_q in dict.fromkeys((meeting.cik, m_cik)):
+            for p in memory.query_precedents(cik_q, agenda.agenda_type):
+                prec_by_id[p.precedent_id] = p
+        precedents = list(prec_by_id.values())
         # 동종 안건 유형의 다른 기업 확정 선례도 조회 (데모 시나리오 5: 다음 기업에서 인용)
         all_type_precedents = memory.query_precedents(None, agenda.agenda_type)
-        peer_precedents = [p for p in all_type_precedents if p.company_cik != meeting.cik]
+        peer_precedents = [p for p in all_type_precedents if _safe_cik(p.company_cik) != m_cik]
 
         # Auditor의 REDRAFT(모순·무효 인용) 피드백을 전달해 재작성 시 캐시 고착 및 맹목 재시도 방지
         audit = state.get("audit")
@@ -345,20 +351,24 @@ def build_agenda_graph(
         agenda = state["agenda"]
         metrics = dict(state.get("recalculated_metrics", {}))
 
+        def _num(val: Any) -> float | None:
+            if val is None or isinstance(val, bool):
+                return None
+            try:
+                return float(val)
+            except (TypeError, ValueError):
+                return None
+
         if agenda.agenda_type == AgendaType.SAY_ON_PAY:
-            prev_v = agenda.extracted_facts.get("ceo_pay_prev_usd")
-            curr_v = agenda.extracted_facts.get("ceo_pay_curr_usd")
-            if prev_v and curr_v:
-                metrics["ceo_pay_yoy_pct"] = ReadOnlyToolkit.calculate_yoy_pct(
-                    float(prev_v), float(curr_v)
-                )
+            prev_v = _num(agenda.extracted_facts.get("ceo_pay_prev_usd"))
+            curr_v = _num(agenda.extracted_facts.get("ceo_pay_curr_usd"))
+            if prev_v and curr_v is not None:
+                metrics["ceo_pay_yoy_pct"] = ReadOnlyToolkit.calculate_yoy_pct(prev_v, curr_v)
         elif agenda.agenda_type == AgendaType.AUDITOR_RATIFICATION:
-            audit_f = agenda.extracted_facts.get("audit_fees_usd")
-            non_audit_f = agenda.extracted_facts.get("non_audit_fees_usd")
+            audit_f = _num(agenda.extracted_facts.get("audit_fees_usd"))
+            non_audit_f = _num(agenda.extracted_facts.get("non_audit_fees_usd"))
             if audit_f is not None and non_audit_f is not None and (audit_f + non_audit_f) > 0:
-                metrics["non_audit_fee_ratio"] = round(
-                    float(non_audit_f) / float(audit_f + non_audit_f), 4
-                )
+                metrics["non_audit_fee_ratio"] = round(non_audit_f / (audit_f + non_audit_f), 4)
 
         memory.append_audit_log(
             AuditLogEntry(

@@ -175,3 +175,58 @@ def test_labels_peo_name_year_accent_empty_evidence_and_cik_padding(tmp_path: Pa
         rule_engine=eng, llm=mock, memory=LocalJsonMemoryStore(base_dir=tmp_path / "m2")
     ).invoke({"meeting": mtg, "agenda": sop, "quality_gate": run_quality_gate(mtg)})
     assert int(out["result"].final_tier) == 1
+
+
+def test_non_numeric_fee_ratio_no_planner_rules_and_drafter_cik_norm(tmp_path: Path) -> None:
+    """비수치 비감사 비율 방어·Planner 비활성 triggered 규칙 유지·Drafter 정규화 CIK 조회 검증."""
+    from eval.benchmark import B2_PRIME_CONFIG
+    from kic_proxy_agent.llm.client import check_numeric_consistency
+
+    aud_ag = AgendaItem(
+        agenda_id="AG-AUD",
+        proposal_number="2",
+        title="Ratify Auditor",
+        agenda_type=AgendaType.AUDITOR_RATIFICATION,
+        extracted_facts={
+            "audit_fees_usd": 100.0,
+            "non_audit_fees_usd": 20.0,
+            "non_audit_fee_ratio": "45%",
+        },
+        source_doc_ids=["D1"],
+    )
+    assert check_numeric_consistency(aud_ag, None) is None
+
+    doc = DocumentChunk(doc_id="D1", section="Audit", page=1, kind="table", text="Audit fees.")
+    mtg = MeetingBundle(
+        meeting_id="MTG-AUD",
+        cik="320193",
+        company_name="Apple Inc.",
+        ticker="AAPL",
+        meeting_date="2026-02-25",
+        filing_url="https://www.sec.gov/Archives/edgar/data/320193/def14a.htm",
+        filing_hash="sha256:aud",
+        collected_at="2026-01-10T00:00:00Z",
+        is_proxy_contest=True,
+        documents=[doc],
+        agendas=[aud_ag],
+    )
+    mem = LocalJsonMemoryStore(base_dir=tmp_path / "m3")
+    mem.save_precedent(
+        Precedent(
+            precedent_id="PREC-2025-AAPL-AUD",
+            company_cik="0000320193",
+            company_name="Apple Inc.",
+            year=2025,
+            agenda_type=AgendaType.AUDITOR_RATIFICATION,
+            vote=VoteChoice.FOR,
+            status=PrecedentStatus.CONFIRMED,
+            rationale="비감사 비율 기준 충족",
+        )
+    )
+    eng, mock = RuleEngine(), MockAgentLLMClient()
+    out = build_agenda_graph(
+        rule_engine=eng, llm=mock, memory=mem, ablation=B2_PRIME_CONFIG
+    ).invoke({"meeting": mtg, "agenda": aud_ag, "quality_gate": run_quality_gate(mtg)})
+    res = out["result"]
+    assert "RISK-001" in res.plan.mapped_rule_ids
+    assert "PREC-2025-AAPL-AUD" in res.selected_draft.cited_precedent_ids

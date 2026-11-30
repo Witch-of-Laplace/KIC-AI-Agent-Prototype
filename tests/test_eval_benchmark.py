@@ -171,3 +171,92 @@ def test_real_def14a_anonymize_perturb_and_cli(tmp_path: Path) -> None:
     assert (
         benchmark_main(["--batch-dir", str(bdir), "--targets", str(csv_p), "--mode", "verify"]) == 0
     )
+
+
+def test_anonymize_none_peo_name_english_tickers_and_year_scoped_load(tmp_path: Path) -> None:
+    """PeoReconciliation.name=None·일반 영단어/1~2글자 티커·다년도 배치 연도 필터 회귀 검증."""
+    from kic_proxy_agent.engine.baselines import MockWholeProxyLLM, predict_b2
+
+    # 1. PeoReconciliation(name=None) → anonymize·audit·baselines.predict_b2 크래시 없음
+    raw_none = _real_style_bundle().model_copy(
+        update={
+            "xbrl_reconciliation": XBRLReconciliation(
+                status="missing",
+                peo_reconciliations=[
+                    PeoReconciliation(name=None, member="wfc:Peo1Member", status="missing")
+                ],
+            )
+        }
+    )
+    anon_none = anonymize_meeting_for_eval(raw_none)
+    assert anon_none.xbrl_reconciliation.peo_reconciliations[0].name is None
+    assert audit_anonymization_leaks(raw_none, anon_none) == []
+    assert len(predict_b2([raw_none], MockWholeProxyLLM())) == 1
+
+    # 2. WELL/NET/V/MATCH: 일반 영단어·로마자·S&P 500 보존 + 실제 티커·bare URL 마스킹 + footnote_doc_ids 보호
+    well_doc = DocumentChunk(
+        doc_id="FN-WELL-1",
+        section="Summary",
+        page=1,
+        kind="footnote",
+        text=(
+            "Welltower Inc. (NYSE: WELL) performs well, as well as peers. "
+            "Visit www.welltower.com or ir.welltower.com. WELL 2025 TSR rose."
+        ),
+    )
+    well_ag = AgendaItem(
+        agenda_id="AG-1",
+        proposal_number="2",
+        title="Say on Pay",
+        agenda_type=AgendaType.SAY_ON_PAY,
+        extracted_facts={"footnote_doc_ids": ["FN-WELL-1"]},
+        source_doc_ids=["FN-WELL-1"],
+    )
+    well_mtg = _real_style_bundle().model_copy(
+        update={
+            "company_name": "WELLTOWER INC.",
+            "ticker": "WELL",
+            "documents": [well_doc],
+            "agendas": [well_ag],
+        }
+    )
+    well_anon = anonymize_meeting_for_eval(well_mtg)
+    w_txt = well_anon.documents[0].text
+    assert "performs well, as well as peers." in w_txt
+    assert "NYSE: [TICKER]" in w_txt and "[TICKER] 20XX TSR" in w_txt
+    assert "welltower.com" not in w_txt and "[URL_MASKED]" in w_txt
+    assert well_anon.agendas[0].extracted_facts["footnote_doc_ids"] == ["FN-WELL-1"]
+    assert audit_anonymization_leaks(well_mtg, well_anon) == []
+
+    # 1글자 티커 V·P 및 일반 단어 약칭 MATCH GROUP 보존 검증
+    vp_doc = DocumentChunk(
+        doc_id="D-1",
+        section="S",
+        page=1,
+        kind="section",
+        text="Article V of S&P 500 and NYSE: V (V) for Match Group company match.",
+    )
+    v_mtg = well_mtg.model_copy(
+        update={"company_name": "MATCH GROUP, INC.", "ticker": "V", "documents": [vp_doc]}
+    )
+    v_anon = anonymize_meeting_for_eval(v_mtg)
+    v_txt = v_anon.documents[0].text
+    assert "Article V of S&P 500" in v_txt
+    assert "NYSE: [TICKER] ([TICKER])" in v_txt
+    assert "[COMPANY_MASKED] company match." in v_txt
+    assert audit_anonymization_leaks(v_mtg, v_anon) == []
+
+    # 3. 다년도 배치 캐시에서 targets_csv의 year 컬럼이 다르면 교차 연도 오라벨링 차단
+    bdir = tmp_path / "multi_year"
+    bdir.mkdir()
+    m25 = _real_style_bundle().model_copy(
+        update={"meeting_id": "MTG-0000072971-2025", "meeting_date": "2025-04-29"}
+    )
+    m26 = _real_style_bundle()
+    (bdir / "72971_2025.meeting.json").write_text(m25.model_dump_json(), encoding="utf-8")
+    (bdir / "72971_2026.meeting.json").write_text(m26.model_dump_json(), encoding="utf-8")
+    csv_y = tmp_path / "targets_2026.csv"
+    csv_y.write_text("cik,year,kic_vote\n0000072971,2026,against\n", encoding="utf-8")
+    mtgs, lbls = load_real_eval_dataset(bdir, csv_y)
+    assert [m.meeting_id for m in mtgs] == ["MTG-0000072971-2026"]
+    assert lbls == {"MTG-0000072971-2026:AG-SOP": VoteChoice.AGAINST}

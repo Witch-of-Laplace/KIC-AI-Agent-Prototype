@@ -256,6 +256,10 @@ def estimate_cost_reduction_pct(baseline_calls: float, agent_calls: float) -> fl
 
 
 _EDGAR_STATE_RE = re.compile(r"/[A-Z]{2,4}/?$")
+_LEGAL_ONLY_RE = re.compile(
+    r"(?:\s*\([^)]*\)|\s*,?\s*(?:&\s*)?\b(?:inc|corp|corporation|company|co|ltd|limited|plc|llc|lp|com)\b\.?)+$",
+    re.IGNORECASE,
+)
 _CORP_SUFFIX_RE = re.compile(
     r"(?:\s*\([^)]*\)|\s*,?\s*(?:&\s*)?\b(?:inc|corp|corporation|company|co|ltd|limited|plc|llc|lp|holdings|group|com)\b\.?)+$",
     re.IGNORECASE,
@@ -269,6 +273,7 @@ _GENERIC_BRAND_STEMS = frozenset(
         "advanced",
         "american",
         "atlantic",
+        "axis",
         "capital",
         "central",
         "commercial",
@@ -276,20 +281,52 @@ _GENERIC_BRAND_STEMS = frozenset(
         "digital",
         "eastern",
         "energy",
+        "ever",
         "first",
         "general",
         "global",
         "health",
         "industrial",
+        "match",
         "national",
         "northern",
         "pacific",
         "public",
+        "pure",
         "southern",
         "standard",
         "united",
         "universal",
         "western",
+    ]
+)
+_AMBIGUOUS_2CHAR_TICKERS = frozenset(
+    [
+        "AM",
+        "AN",
+        "AS",
+        "AT",
+        "BE",
+        "BY",
+        "DO",
+        "EL",
+        "GO",
+        "HE",
+        "IF",
+        "IN",
+        "IS",
+        "IT",
+        "ME",
+        "MY",
+        "NO",
+        "OF",
+        "ON",
+        "OR",
+        "SO",
+        "TO",
+        "UP",
+        "US",
+        "WE",
     ]
 )
 _TITLE_CUT_RE = re.compile(
@@ -298,7 +335,10 @@ _TITLE_CUT_RE = re.compile(
     re.IGNORECASE,
 )
 _HONORIFIC_RE = re.compile(r"^(?:mr|ms|mrs|dr|prof)\.?\s+", re.IGNORECASE)
-_URL_RE = re.compile(r"https?://[^\s<>\"')]+", re.IGNORECASE)
+_URL_RE = re.compile(
+    r"(?:https?://[^\s<>\"')]+|(?<!\w)(?:www|ir|investors?)\.[A-Za-z0-9-]+\.[A-Za-z]{2,}(?:\.[A-Za-z]{2,})?(?:/[^\s<>\"')]*)?)",
+    re.IGNORECASE,
+)
 _EMAIL_RE = re.compile(r"\b[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}\b")
 _YEAR_202X_RE = re.compile(r"(?<!\d)20(2[0-9])(?!\d)")
 _PROTECTED_FACT_KEYS = frozenset(
@@ -306,6 +346,7 @@ _PROTECTED_FACT_KEYS = frozenset(
         "proposal_kind",
         "doc_id",
         "doc_ids",
+        "footnote_doc_ids",
         "table_doc_id",
         "owner_doc_id",
         "source_doc_ids",
@@ -319,6 +360,33 @@ _PROTECTED_FACT_KEYS = frozenset(
 )
 
 
+def _has_url_hint(text: str) -> bool:
+    return (
+        "http" in text
+        or "HTTP" in text
+        or "www." in text
+        or "WWW." in text
+        or " ir." in text
+        or "\nir." in text
+        or "(ir." in text
+        or "investor." in text
+        or "investors." in text
+    )
+
+
+def _compile_ticker_regex(ticker: str) -> tuple[re.Pattern[str], bool] | None:
+    """티커 정규식을 컴파일한다. 1글자·일반 영단어 2글자 티커는 거래소/괄호 문맥만 매칭."""
+    t = ticker.strip()
+    if not t:
+        return None
+    if len(t) == 1 or t.upper() in _AMBIGUOUS_2CHAR_TICKERS:
+        pat = re.compile(
+            rf"((?:\(|(?:NYSE|NASDAQ|Nasdaq|AMEX|ticker|symbol|trading\s+symbol)[:\s\"'“”(\[]+)){re.escape(t)}(?=\)|\s|$|[,.;:\"”'\]])"
+        )
+        return pat, True
+    return re.compile(rf"(?<!\w){re.escape(t)}(?!\w)"), False
+
+
 def _company_aliases(company_name: str) -> list[str]:
     """기업명 원문과 EDGAR 법인·주코드·업종 접미사 제거 약칭을 긴 순 반환."""
     raw = company_name.strip()
@@ -327,11 +395,18 @@ def _company_aliases(company_name: str) -> list[str]:
     aliases: list[str] = [raw]
     cleaned = _EDGAR_STATE_RE.sub("", raw).strip(" ,.-&")
     no_paren = re.sub(r"\s*\([^)]*\)\s*", " ", cleaned or raw).strip(" ,.-&")
+    legal_only = _LEGAL_ONLY_RE.sub("", no_paren or raw).strip(" ,.-&")
     core = _CORP_SUFFIX_RE.sub("", no_paren or raw).strip(" ,.-&")
     brand = _BRAND_TAIL_RE.sub("", core).strip(" ,.-&")
-    for cand, min_len in ((cleaned, 1), (no_paren, 1), (core, 3), (brand, 4)):
+    for cand, min_len, check_generic in (
+        (cleaned, 1, False),
+        (no_paren, 1, False),
+        (legal_only, 3, True),
+        (core, 3, True),
+        (brand, 4, True),
+    ):
         if len(cand) >= min_len and cand not in aliases:
-            if cand == brand and cand.lower() in _GENERIC_BRAND_STEMS:
+            if check_generic and cand.lower() in _GENERIC_BRAND_STEMS:
                 continue
             aliases.append(cand)
     return sorted(aliases, key=len, reverse=True)
@@ -349,7 +424,7 @@ def _clean_person_name(raw: str) -> str:
 
 def _extract_executive_names(meeting: MeetingBundle) -> list[str]:
     """XBRL PEO 대조 및 SCT 표 행에서 중복 없는 임원 실명 목록을 추출한다."""
-    raw_names = [p.name for p in meeting.xbrl_reconciliation.peo_reconciliations]
+    raw_names = [p.name for p in meeting.xbrl_reconciliation.peo_reconciliations if p.name]
     for ag in meeting.agendas:
         sct = ag.extracted_facts.get("sct")
         rows = ((sct.get("extraction") or {}).get("rows") or []) if isinstance(sct, dict) else []
@@ -391,24 +466,20 @@ def anonymize_meeting_for_eval(
         if aliases
         else None
     )
-    ticker = meeting.ticker.strip()
-    ticker_re = (
-        re.compile(rf"(?<!\w){re.escape(ticker)}(?!\w)", re.IGNORECASE if len(ticker) >= 3 else 0)
-        if ticker
-        else None
-    )
+    ticker_spec = _compile_ticker_regex(meeting.ticker)
     people_re = _compile_people_regex(_extract_executive_names(meeting)) if mask_people else None
 
     def _mask(text: str) -> str:
         out = text
-        if "http" in out or "HTTP" in out:
+        if _has_url_hint(out):
             out = _URL_RE.sub("[URL_MASKED]", out)
         if "@" in out:
             out = _EMAIL_RE.sub("[EMAIL_MASKED]", out)
         if company_re is not None:
             out = company_re.sub(masked_name, out)
-        if ticker_re is not None:
-            out = ticker_re.sub(masked_ticker, out)
+        if ticker_spec is not None:
+            t_re, contextual = ticker_spec
+            out = t_re.sub(r"\1" + masked_ticker if contextual else masked_ticker, out)
         if people_re is not None:
             out = people_re.sub("[EXEC_MASKED]", out)
         return _YEAR_202X_RE.sub("20XX", out) if "202" in out else out
@@ -453,7 +524,7 @@ def anonymize_meeting_for_eval(
             "peo_reconciliations": [
                 pr.model_copy(
                     update={
-                        "name": _mask(pr.name),
+                        "name": _mask(pr.name) if pr.name else None,
                         "member": f"[MEMBER_{i}]" if pr.member else None,
                         "missing_reason": _mask(pr.missing_reason) if pr.missing_reason else None,
                     }
@@ -496,7 +567,7 @@ def audit_anonymization_leaks(
         doc_text,
     ]
     parts += [d.section for d in anon.documents] + [a.title for a in anon.agendas]
-    parts += [p.name for p in anon.xbrl_reconciliation.peo_reconciliations]
+    parts += [p.name for p in anon.xbrl_reconciliation.peo_reconciliations if p.name]
     corpus = "\n".join(parts)
     if "202" in corpus and _YEAR_202X_RE.search(corpus):
         leaks.append("year_202x_leak")
@@ -509,12 +580,10 @@ def audit_anonymization_leaks(
         None,
     ):
         leaks.append(f"company_alias:{alias}")
-    ticker = raw.ticker.strip()
-    if ticker and re.search(
-        rf"(?<!\w){re.escape(ticker)}(?!\w)", corpus, re.IGNORECASE if len(ticker) >= 3 else 0
-    ):
-        leaks.append(f"ticker:{ticker}")
-    if ("http" in doc_text or "HTTP" in doc_text) and _URL_RE.search(doc_text):
+    ticker_spec = _compile_ticker_regex(raw.ticker)
+    if ticker_spec is not None and ticker_spec[0].search(corpus):
+        leaks.append(f"ticker:{raw.ticker.strip()}")
+    if _has_url_hint(doc_text) and _URL_RE.search(doc_text):
         leaks.append("url_in_docs")
     if "@" in doc_text and _EMAIL_RE.search(doc_text):
         leaks.append("email_in_docs")
@@ -899,31 +968,65 @@ def run_ablation_suite(
     }
 
 
+def _meeting_batch_year(path: Path, mtg: MeetingBundle) -> int | None:
+    stem = path.name.removesuffix(".meeting.json")
+    meta = path.with_name(stem + ".json")
+    if meta.is_file():
+        try:
+            yr = json.loads(meta.read_text(encoding="utf-8")).get("year")
+            if yr and str(yr).isdigit():
+                return int(yr)
+        except (OSError, ValueError):
+            pass
+    tail = stem.rsplit("_", 1)[-1]
+    if tail.isdigit() and len(tail) == 4:
+        return int(tail)
+    m_yr = (mtg.meeting_date or "")[:4]
+    return int(m_yr) if m_yr.isdigit() and len(m_yr) == 4 else None
+
+
 def load_real_eval_dataset(
     batch_dir: Path, targets_csv: Path | None = None, *, limit: int | None = None
 ) -> tuple[list[MeetingBundle], dict[str, VoteChoice]]:
     """실데이터 batch(.meeting.json)와 KIC N-PX 타깃 CSV(SAY_ON_PAY 정답)를 로드한다 (#29)."""
     vote_by_cik: dict[str, VoteChoice] = {}
+    vote_by_cik_year: dict[tuple[str, int], VoteChoice] = {}
+    has_year_col = False
     if targets_csv is not None:
         with targets_csv.open(encoding="utf-8-sig", newline="") as f:
-            for row in csv.DictReader(f):
-                raw_cik, raw_v = (
-                    (row.get("cik") or "").strip(),
-                    (row.get("kic_vote") or "").strip().lower(),
-                )
+            reader = csv.DictReader(f)
+            has_year_col = "year" in (reader.fieldnames or [])
+            for row in reader:
+                raw_cik = (row.get("cik") or "").strip()
+                raw_v = (row.get("kic_vote") or "").strip().lower()
+                raw_y = (row.get("year") or "").strip()
                 if raw_cik.isdigit() and raw_v in ("for", "against", "abstain"):
-                    vote_by_cik[str(int(raw_cik))] = VoteChoice(raw_v)
+                    ck = str(int(raw_cik))
+                    vote = VoteChoice(raw_v)
+                    if has_year_col and raw_y.isdigit():
+                        vote_by_cik_year[(ck, int(raw_y))] = vote
+                    else:
+                        vote_by_cik[ck] = vote
     meetings, labels = [], {}
     for path in sorted(batch_dir.glob("*.meeting.json")):
         mtg = MeetingBundle.model_validate_json(path.read_text(encoding="utf-8"))
         cik_key = str(int(mtg.cik)) if mtg.cik.strip().isdigit() else mtg.cik.strip()
-        if targets_csv is not None and cik_key not in vote_by_cik:
-            continue
-        meetings.append(mtg)
+        target_vote: VoteChoice | None = None
         if targets_csv is not None:
+            if has_year_col:
+                mtg_yr = _meeting_batch_year(path, mtg)
+                target_vote = (
+                    vote_by_cik_year.get((cik_key, mtg_yr)) if mtg_yr is not None else None
+                )
+            else:
+                target_vote = vote_by_cik.get(cik_key)
+            if target_vote is None:
+                continue
+        meetings.append(mtg)
+        if target_vote is not None:
             for ag in mtg.agendas:
                 if ag.agenda_type == AgendaType.SAY_ON_PAY:
-                    labels[f"{mtg.meeting_id}:{ag.agenda_id}"] = vote_by_cik[cik_key]
+                    labels[f"{mtg.meeting_id}:{ag.agenda_id}"] = target_vote
         else:
             for ag_id, vote in mtg.ground_truth_npx_votes.items():
                 labels[f"{mtg.meeting_id}:{ag_id}"] = vote
