@@ -364,3 +364,250 @@ def test_prompt_escape_whole_proxy_resilience_csv_and_bool_int_guards(tmp_path: 
     (bdir / "1000001_2026.meeting.json").write_text(mtg.model_dump_json(), encoding="utf-8")
     (bdir / "1000001_2026.json").write_text("{corrupt", encoding="utf-8")
     assert _iter_batch_meetings(bdir)[0][0] == 2026
+
+
+def test_model_reliability_evidence_guard_claim_numeric_and_mock_truthfulness(
+    tmp_path: Path,
+) -> None:
+    """빈/미조회 문서 인용 차단·주장 YoY 수치 대조·Mock 음수 YoY/빈 청크 보정 검증."""
+    import json
+
+    from kic_proxy_agent.llm.client import check_numeric_consistency
+    from kic_proxy_agent.llm.prompts import AUDITOR_SYSTEM_PROMPT, DRAFTER_SYSTEM_PROMPT
+    from kic_proxy_agent.schemas import (
+        AuditFailureType,
+        AuditResult,
+        Claim,
+        EvidenceItem,
+        InvestigationPlan,
+        RepairAction,
+        SearchBudget,
+        VoteDraft,
+    )
+
+    assert "0.90-1.00" in DRAFTER_SYSTEM_PROMPT and "boilerplate" in DRAFTER_SYSTEM_PROMPT
+    assert (
+        "0.90-1.00" in AUDITOR_SYSTEM_PROMPT and "not merely ID existence" in AUDITOR_SYSTEM_PROMPT
+    )
+
+    ag = AgendaItem(
+        agenda_id="AG-SOP",
+        proposal_number="2",
+        title="Say on Pay",
+        agenda_type=AgendaType.SAY_ON_PAY,
+        detected_red_flags=["RF-COMP-06"],
+        extracted_facts={
+            "ceo_pay_prev_usd": 50_000_000.0,
+            "ceo_pay_curr_usd": 36_440_000.0,
+            "ceo_pay_yoy_pct": -27.12,
+        },
+        source_doc_ids=["SEC-PROP-2", "SEC-SCT-TABLE-1"],
+    )
+    empty_ev = EvidenceItem(
+        doc_id="SEC-PROP-2", section="Proposal 2", page=1, kind="section", snippet="   "
+    )
+    sct_ev = EvidenceItem(
+        doc_id="SEC-SCT-TABLE-1", section="SCT", page=2, kind="table", snippet="PEO Total $36.4M"
+    )
+    plan = InvestigationPlan(
+        agenda_id="AG-SOP",
+        hypothesis="check",
+        required_evidence=["SCT"],
+        planned_queries=[],
+        mapped_rule_ids=["L1-COMP-01"],
+        budget=SearchBudget(max_search_turns=1, draft_samples=1, skip_investigation=False),
+    )
+
+    # 1) Mock: 본문이 빈 SEC-PROP-2를 건너뛰고 SEC-SCT-TABLE-1을 인용하며 음수 YoY에 '급증'/'TSR' 미생성
+    mock_draft = MockAgentLLMClient().draft_votes(
+        ag, plan, [empty_ev, sct_ev], [], [], [{"rule_id": "L1-COMP-01"}]
+    )[0]
+    assert mock_draft.claims[0].evidence_ids == ["SEC-SCT-TABLE-1"]
+    assert (
+        "급증" not in mock_draft.claims[0].statement and "TSR" not in mock_draft.claims[0].statement
+    )
+
+    # 2) RealAgentLLMClient: 빈 청크·미조회 문서 ID를 valid_doc_ids에서 제외하고 인용 시 즉시 차단
+    seen_payloads: list[dict] = []
+
+    def claude_caller(m: str, sp: str, up: str, t: float, k: int) -> RawLLMResponse:
+        seen_payloads.append(json.loads(up))
+        d = VoteDraft(
+            agenda_id="AG-SOP",
+            recommended_vote=VoteChoice.AGAINST,
+            confidence=0.82,
+            summary="ok",
+            claims=[
+                Claim(
+                    statement="CEO 보수 -27.1% YoY 변동 확인.",
+                    evidence_ids=["SEC-SCT-TABLE-1"],
+                    rule_ids=["L1-COMP-01"],
+                )
+            ],
+            counter_argument="counter",
+        )
+        return RawLLMResponse(d.model_dump_json(), m, 20, 10)
+
+    gpt_calls = 0
+
+    def gpt_caller(m: str, sp: str, up: str, t: float, k: int) -> RawLLMResponse:
+        nonlocal gpt_calls
+        gpt_calls += 1
+        res = AuditResult(
+            passed=True,
+            failure_type=AuditFailureType.NONE,
+            repair_action=RepairAction.ACCEPT,
+            confidence=0.9,
+            notes="ok",
+        )
+        return RawLLMResponse(res.model_dump_json(), m, 15, 8)
+
+    cli = RealAgentLLMClient(
+        callers={ModelRole.CLAUDE: claude_caller, ModelRole.GPT: gpt_caller},
+        use_cache=False,
+    )
+    drafts = cli.draft_votes(ag, plan, [empty_ev, sct_ev], [], [], [{"rule_id": "L1-COMP-01"}])
+    assert seen_payloads[0]["valid_doc_ids"] == ["SEC-SCT-TABLE-1"]
+    assert len(seen_payloads[0]["evidences"]) == 1
+
+    # 빈 문서(SEC-PROP-2)나 미조회 문서(UNREAD-DOC) 인용 시 GPT 호출 전 즉시 차단
+    for bad_id in ("SEC-PROP-2", "UNREAD-DOC"):
+        bad_draft = drafts[0].model_copy(
+            update={
+                "claims": [Claim(statement="test", evidence_ids=[bad_id], rule_ids=["L1-COMP-01"])]
+            }
+        )
+        res = cli.audit_draft(
+            ag,
+            bad_draft,
+            [empty_ev, sct_ev],
+            {"SEC-PROP-2", "SEC-SCT-TABLE-1", "UNREAD-DOC"},
+            {"L1-COMP-01"},
+            0,
+        )
+        assert not res.passed and res.failure_type == AuditFailureType.INVALID_CITATION
+    assert gpt_calls == 0
+
+    # 3) 주장 본문 YoY 수치 환각(+45.0% YoY vs 실제 -27.12%) → RECALCULATE / 재계산 후 REDRAFT
+    hallucinated = drafts[0].model_copy(
+        update={
+            "claims": [
+                Claim(
+                    statement="CEO 총보수가 +45.0% YoY 급증함.",
+                    evidence_ids=["SEC-SCT-TABLE-1"],
+                    rule_ids=["L1-COMP-01"],
+                )
+            ]
+        }
+    )
+    err1 = check_numeric_consistency(ag, None, draft=hallucinated)
+    assert err1 is not None and err1.repair_action == RepairAction.RECALCULATE
+    err2 = check_numeric_consistency(ag, {"ceo_pay_yoy_pct": -27.12}, draft=hallucinated)
+    assert err2 is not None and err2.repair_action == RepairAction.REDRAFT
+    # 비-YoY 퍼센트(예: 65%, +4.8%)는 오탐하지 않음
+    benign = drafts[0].model_copy(
+        update={
+            "claims": [
+                Claim(
+                    statement="성과주 비중 65% 상향 및 경상 보수 +4.8% 증가.",
+                    evidence_ids=["SEC-SCT-TABLE-1"],
+                    rule_ids=["L1-COMP-01"],
+                )
+            ]
+        }
+    )
+    assert check_numeric_consistency(ag, None, draft=benign) is None
+
+
+def test_self_consistency_caps_overconfident_split_draft_and_audit(tmp_path: Path) -> None:
+    """Tier 1 다중 샘플(2:1 분열) 시 selected_draft와 audit 확신도가 합의율(0.6667)로 보정된다."""
+    import json
+
+    from kic_proxy_agent.graph.agenda_graph import _sample_agreement, _select_majority_draft
+    from kic_proxy_agent.schemas import (
+        AuditFailureType,
+        AuditResult,
+        Claim,
+        InvestigationPlan,
+        RepairAction,
+        SearchBudget,
+        VoteDraft,
+    )
+
+    def _mk(vote: VoteChoice, conf: float, idx: int) -> VoteDraft:
+        return VoteDraft(
+            agenda_id="AG-3",
+            recommended_vote=vote,
+            confidence=conf,
+            summary="s",
+            claims=[Claim(statement="c", evidence_ids=["D1"], rule_ids=["L1-COMP-01"])],
+            counter_argument="k",
+            sample_index=idx,
+        )
+
+    split = [
+        _mk(VoteChoice.FOR, 0.95, 1),
+        _mk(VoteChoice.AGAINST, 0.92, 2),
+        _mk(VoteChoice.AGAINST, 0.94, 3),
+    ]
+    assert _sample_agreement(split) == 0.6667
+    chosen = _select_majority_draft(split)
+    assert chosen.sample_index == 3 and chosen.confidence == 0.6667
+    unanimous = [_mk(VoteChoice.AGAINST, 0.94, i) for i in (1, 2, 3)]
+    assert _select_majority_draft(unanimous).confidence == 0.94
+
+    # 그래프 실행에서도 2:1 분열 시 과신 GPT Auditor(0.95)가 0.6667로 보정되어 judgment_deferred=True
+    mtg, eng = SampleSecProvider().fetch_meeting("acorp"), RuleEngine()
+    ag, qg = mtg.agendas[2], run_quality_gate(mtg)
+    votes = {1: VoteChoice.FOR, 2: VoteChoice.AGAINST, 3: VoteChoice.AGAINST}
+
+    def split_claude(m: str, sp: str, up: str, _t: float, _k: int) -> RawLLMResponse:
+        p = json.loads(up)
+        if "Block 6 Investigation Planner" in sp:
+            plan = InvestigationPlan(
+                agenda_id=ag.agenda_id,
+                hypothesis="check",
+                required_evidence=["t"],
+                planned_queries=[],
+                mapped_rule_ids=[r["rule_id"] for r in p["mapped_rules"]],
+                budget=SearchBudget(**p["budget"]),
+            )
+            return RawLLMResponse(plan.model_dump_json(), m, 50, 20)
+        i = p["sample"]
+        d = VoteDraft(
+            agenda_id=ag.agenda_id,
+            recommended_vote=votes[i],
+            confidence=0.95,
+            summary="s",
+            claims=[
+                Claim(
+                    statement="c",
+                    evidence_ids=[p["valid_doc_ids"][0]],
+                    rule_ids=[p["valid_rule_ids"][0]],
+                )
+            ],
+            counter_argument="k",
+            sample_index=i,
+        )
+        return RawLLMResponse(d.model_dump_json(), m, 50, 20)
+
+    def high_conf_gpt(m: str, *_a: object) -> RawLLMResponse:
+        res = AuditResult(
+            passed=True,
+            failure_type=AuditFailureType.NONE,
+            repair_action=RepairAction.ACCEPT,
+            confidence=0.95,
+            notes="ok",
+        )
+        return RawLLMResponse(res.model_dump_json(), m, 40, 15)
+
+    out = build_agenda_graph(
+        rule_engine=eng,
+        llm=RealAgentLLMClient(
+            use_cache=False, callers={ModelRole.CLAUDE: split_claude, ModelRole.GPT: high_conf_gpt}
+        ),
+        memory=LocalJsonMemoryStore(base_dir=tmp_path / "m_sc"),
+    ).invoke({"meeting": mtg, "agenda": ag, "quality_gate": qg})
+    assert out["result"].selected_draft.confidence == 0.6667
+    assert out["result"].audit.confidence == 0.6667
+    assert out["result"].judgment_deferred is True

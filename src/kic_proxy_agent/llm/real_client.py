@@ -44,6 +44,12 @@ def _truncate_snippet(text: str, max_chars: int) -> str:
     return text[:keep] + _TRUNC_SUFFIX if keep > 0 else text[:max_chars]
 
 
+def _non_empty_evidences(evidences: list[s.EvidenceItem]) -> list[s.EvidenceItem]:
+    """본문이 비어 있는 청크를 제외하되, 전체가 비어 있으면 원본 목록을 그대로 유지한다."""
+    non_empty = [e for e in evidences if e.snippet.strip()]
+    return non_empty or list(evidences)
+
+
 def _wrap_evidences(
     evidences: list[s.EvidenceItem], *, max_snippet_chars: int = DEFAULT_MAX_SNIPPET_CHARS
 ) -> list[dict[str, Any]]:
@@ -58,7 +64,7 @@ def _wrap_evidences(
                 e.doc_id, e.section, _truncate_snippet(e.snippet, max_snippet_chars)
             ),
         }
-        for e in evidences
+        for e in _non_empty_evidences(evidences)
     ]
 
 
@@ -437,7 +443,10 @@ class RealAgentLLMClient:
         peers: list[s.Precedent] = args[4] if len(args) > 4 else kwargs["peer_precedents"]
         rules: list[dict[str, Any]] = args[5] if len(args) > 5 else kwargs["mapped_rules"]
         n = max(1, plan.budget.draft_samples)
-        valid_docs = sorted({e.doc_id for e in evs} | set(ag.source_doc_ids))
+        non_empty_ids = {e.doc_id for e in evs if e.snippet.strip()}
+        valid_docs = sorted(non_empty_ids) or sorted(
+            {e.doc_id for e in evs} | set(ag.source_doc_ids)
+        )
         valid_rules = sorted(
             {str(r["rule_id"]) for r in rules if r.get("rule_id")}
             | set(ag.detected_red_flags)
@@ -523,29 +532,31 @@ class RealAgentLLMClient:
         evs: list[s.EvidenceItem] = args[2] if len(args) > 2 else kwargs["evidences"]
         docs: set[str] = args[3] if len(args) > 3 else kwargs["valid_doc_ids"]
         rules: set[str] = args[4] if len(args) > 4 else kwargs["valid_rule_ids"]
-        # 기획서 p.6 환각 방지 하드 가드 1: 없는 원문/조항 ID 인용 시 GPT 호출 전 즉시 차단
-        ok, invalid = validate_citations_deterministic(draft, docs, rules)
+        # 기획서 p.6 환각 방지 하드 가드 1: 읽히지 않았거나 본문이 빈 문서·없는 조항 ID 인용 차단
+        non_empty_ev_ids = {e.doc_id for e in evs if e.snippet.strip()}
+        effective_docs = (docs & non_empty_ev_ids) or docs
+        ok, invalid = validate_citations_deterministic(draft, effective_docs, rules)
         if not ok:
             return s.AuditResult(
                 passed=False,
                 failure_type=s.AuditFailureType.INVALID_CITATION,
                 repair_action=s.RepairAction.REDRAFT,
                 confidence=0.0,
-                notes=f"결정론적 인용 검증 실패 (없는 ID 또는 인용 누락): {', '.join(invalid)}",
+                notes=f"결정론적 인용 검증 실패 (미조회/빈 문서 또는 없는 ID): {', '.join(invalid)}",
                 invalid_ids=invalid,
             )
         replan_count: int = args[5] if len(args) > 5 else kwargs["replan_count"]
         recalc: dict[str, float] | None = (
             args[6] if len(args) > 6 else kwargs.get("recalculated_metrics")
         )
-        # 하드 가드 2: 수치 불일치 감지 시 결정론적 재계산(RECALCULATE) 경로로 즉시 라우팅 (#22)
-        if (num_err := check_numeric_consistency(ag, recalc)) is not None:
+        # 하드 가드 2: 추출·주장 수치 불일치 감지 시 결정론적 재계산/재작성 경로로 즉시 라우팅 (#22)
+        if (num_err := check_numeric_consistency(ag, recalc, draft=draft)) is not None:
             return num_err
         data = {
             "agenda": ag.model_dump(mode="json"),
             "draft": draft.model_dump(mode="json"),
             "evidences": _wrap_evidences(evs, max_snippet_chars=self.max_snippet_chars),
-            "valid_doc_ids": sorted(docs),
+            "valid_doc_ids": sorted(effective_docs),
             "valid_rule_ids": sorted(rules),
             "replan_count": replan_count,
             "recalculated_metrics": recalc,
