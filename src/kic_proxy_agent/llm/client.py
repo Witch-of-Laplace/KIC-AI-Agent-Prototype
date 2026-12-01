@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import re
 import time
 from collections.abc import Callable
 from typing import Any, Protocol, TypeVar
@@ -38,12 +39,18 @@ from kic_proxy_agent.schemas import (
 
 T = TypeVar("T")
 
+_CLOSE_UNTRUSTED_RE = re.compile(r"</\s*untrusted_filing_data\s*>", re.IGNORECASE)
+
 
 def wrap_untrusted_document(doc_id: str, section: str, text: str) -> str:
     """외부 위임장 설명서 원문을 프롬프트 지시와 격리된 데이터 칸으로 감싼다 (기획서 p.6)."""
-    safe_text = text.replace("</untrusted_filing_data>", "[/untrusted_filing_data]")
+    safe_id = doc_id.replace('"', "'").replace("\n", " ").replace("\r", " ")
+    safe_sec = _CLOSE_UNTRUSTED_RE.sub(
+        "[/untrusted_filing_data]", section.replace('"', "'").replace("\n", " ").replace("\r", " ")
+    )
+    safe_text = _CLOSE_UNTRUSTED_RE.sub("[/untrusted_filing_data]", text)
     return (
-        f'<untrusted_filing_data doc_id="{doc_id}" section="{section}">\n'
+        f'<untrusted_filing_data doc_id="{safe_id}" section="{safe_sec}">\n'
         f"{safe_text}\n"
         "</untrusted_filing_data>"
     )
@@ -308,7 +315,14 @@ class MockAgentLLMClient:
 
         # 재계획(담당자 지시) 분기
         if human_instruction:
-            queries = ["Shareholder Engagement 2025 Say-on-Pay Response excise tax gross-up"]
+            queries = (
+                [
+                    "Shareholder Engagement 2025 Say-on-Pay Response excise tax gross-up",
+                    human_instruction,
+                ]
+                if agenda.agenda_type == AgendaType.SAY_ON_PAY
+                else [human_instruction]
+            )
             if missing_queries:
                 queries.extend(missing_queries)
             return InvestigationPlan(

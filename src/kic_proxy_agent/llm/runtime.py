@@ -419,7 +419,7 @@ def openai_caller(
                     client = openai.OpenAI(api_key=api_key, timeout=timeout)
         msgs = [{"role": "system", "content": system}, {"role": "user", "content": user}]
         kwargs: dict[str, Any] = {"model": model, "messages": msgs}
-        if model.startswith(("o1", "o3", "o4")):
+        if model.startswith(("o1", "o3", "o4", "gpt-5")):
             kwargs["max_completion_tokens"] = max_tok
         else:
             kwargs["max_tokens"] = max_tok

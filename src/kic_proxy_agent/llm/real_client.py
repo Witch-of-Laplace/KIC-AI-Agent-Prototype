@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import time
 from collections.abc import Callable
@@ -301,9 +302,18 @@ class RealAgentLLMClient:
 
             return self._mock_call(role, "whole_proxy", lambda: MockWholeProxyLLM()(prompt))
         clipped = _truncate_snippet(prompt, max_prompt_chars)
-        raw = self.extract_json(
-            "Return JSON mapping agenda_id to vote.", clipped, role=role, operation="whole_proxy"
-        )
+        try:
+            raw = self.extract_json(
+                "Return JSON mapping agenda_id to vote.",
+                clipped,
+                role=role,
+                operation="whole_proxy",
+            )
+        except (ValueError, TypeError) as exc:
+            logging.getLogger(__name__).warning(
+                "B2 whole_proxy JSON 파싱 실패(미응답 처리): %s", exc
+            )
+            return {}
         return {str(k): str(v) for k, v in raw.items()}
 
     def _mock_call(

@@ -25,6 +25,7 @@ from kic_proxy_agent.schemas import (
     AgendaAnalysisResult,
     AgendaType,
     AuditLogEntry,
+    EvidenceItem,
     InvestigationPlan,
     LessonMemory,
     MeetingBundle,
@@ -98,9 +99,9 @@ def build_agenda_graph(
             return fn()
         return retry_with_backoff(fn)
 
-    def _effective_budget(tier) -> SearchBudget:
+    def _effective_budget(tier, *, force_investigate: bool = False) -> SearchBudget:
         bgt = rule_engine.get_search_budget(tier)
-        if not enable_pre_tier_skip and bgt.skip_investigation:
+        if (not enable_pre_tier_skip or force_investigate) and bgt.skip_investigation:
             return SearchBudget(
                 max_search_turns=max(1, bgt.max_search_turns),
                 draft_samples=bgt.draft_samples,
@@ -169,11 +170,6 @@ def build_agenda_graph(
         human_question_answer = state.get("human_question_answer")
         additional_filing_note = state.get("additional_filing_note")
 
-        mapped_rules = rule_engine.map_rules_for_agenda(agenda.agenda_type)
-        budget = _effective_budget(pre_tier.pre_tier)
-        precedents = _prior_company_votes(meeting, agenda.agenda_type, memory)
-        lessons = memory.query_lessons(agenda.agenda_type) if enable_lesson_memory else []
-
         replan_reason = None
         missing_queries = None
         replan_count = state.get("replan_count", 0)
@@ -182,6 +178,18 @@ def build_agenda_graph(
             missing_queries = audit.missing_queries
             # 실제 재계획(Block 6 재진입) 시에만 replan_count 증가 (최대 2회 정확히 보장)
             replan_count += 1
+
+        force_inv = bool(
+            replan_count
+            or replan_reason
+            or human_instruction
+            or additional_filing_note
+            or state.get("is_replan")
+        )
+        mapped_rules = rule_engine.map_rules_for_agenda(agenda.agenda_type)
+        budget = _effective_budget(pre_tier.pre_tier, force_investigate=force_inv)
+        precedents = _prior_company_votes(meeting, agenda.agenda_type, memory)
+        lessons = memory.query_lessons(agenda.agenda_type) if enable_lesson_memory else []
 
         if enable_planner:
             plan = _call_llm(
@@ -250,18 +258,35 @@ def build_agenda_graph(
         meeting = state["meeting"]
         agenda = state["agenda"]
         plan = state["plan"]
-        budget = _effective_budget(state["pre_tier"].pre_tier)
+        force_inv = bool(
+            state.get("replan_count")
+            or state.get("is_replan")
+            or state.get("human_instruction")
+            or state.get("additional_filing_note")
+        )
+        budget = _effective_budget(state["pre_tier"].pre_tier, force_investigate=force_inv)
 
-        toolkit = ReadOnlyToolkit(meeting, rule_engine)
         existing_map = {e.doc_id: e for e in state.get("evidences", [])}
+        docs_by_id = {d.doc_id: d for d in meeting.documents}
 
-        # 1. 기본 연결 표/섹션 우선 로드
-        for item in toolkit.get_documents_by_ids(agenda.source_doc_ids):
-            existing_map.setdefault(item.doc_id, item)
+        # 1. 기본 연결 표/섹션 우선 로드 (불필요한 전체 BM25·3-gram 재인덱싱 생략)
+        for doc_id in agenda.source_doc_ids:
+            if (doc := docs_by_id.get(doc_id)) is not None:
+                existing_map.setdefault(
+                    doc.doc_id,
+                    EvidenceItem(
+                        doc_id=doc.doc_id,
+                        section=doc.section,
+                        page=doc.page,
+                        kind=doc.kind,
+                        snippet=doc.text,
+                    ),
+                )
 
-        # 2. Tier 3가 아니고 탐색 예산이 있을 때만 추가 쿼리 실행 (예산 초과 0건 보장, #20)
+        # 2. 탐색 예산과 쿼리가 있을 때만 하이브리드 인덱스 구축 및 검색 실행 (예산 초과 0건 보장, #20)
         search_turns_used = 0
-        if not budget.skip_investigation:
+        if not budget.skip_investigation and plan.planned_queries:
+            toolkit = ReadOnlyToolkit(meeting, rule_engine)
             for query in plan.planned_queries[: max(0, budget.max_search_turns)]:
                 search_turns_used += 1
                 hits = toolkit.search_sections_and_footnotes(query, prefer_footnotes=True, top_k=2)
@@ -392,13 +417,13 @@ def build_agenda_graph(
         replan_count = state.get("replan_count", 0)
         redraft_count = state.get("redraft_count", 0)
 
-        toolkit = ReadOnlyToolkit(meeting, rule_engine)
+        valid_doc_ids = {d.doc_id for d in meeting.documents}
         audit = _call_llm(
             lambda: llm.audit_draft(
                 agenda=agenda,
                 draft=selected,
                 evidences=evidences,
-                valid_doc_ids=toolkit.get_valid_doc_ids(),
+                valid_doc_ids=valid_doc_ids,
                 valid_rule_ids=rule_engine.get_valid_rule_ids(),
                 replan_count=replan_count,
                 recalculated_metrics=state.get("recalculated_metrics"),
