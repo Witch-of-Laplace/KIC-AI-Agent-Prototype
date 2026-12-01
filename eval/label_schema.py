@@ -144,7 +144,12 @@ def score_director_extraction(
             if expected is None:
                 continue
             f_tot[fname] += 1
-            if pred is not None and pred.get(fname) == expected:
+            actual = pred.get(fname) if pred is not None else None
+            if (
+                pred is not None
+                and actual == expected
+                and isinstance(actual, bool) is isinstance(expected, bool)
+            ):
                 f_hit[fname] += 1
             elif fname in core:
                 ok = False

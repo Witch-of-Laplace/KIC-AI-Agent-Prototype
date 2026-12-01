@@ -27,8 +27,11 @@ _COLS = (
 )
 
 
+_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+
+
 def _safe_csv(val: str) -> str:
-    return f"'{val}" if val and val[0] in ("=", "+", "-", "@") else val
+    return f"'{val}" if val and val[0] in _FORMULA_PREFIXES else val
 
 
 def export_citation_support_sample(

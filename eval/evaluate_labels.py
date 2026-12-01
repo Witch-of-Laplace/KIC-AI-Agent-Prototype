@@ -81,7 +81,12 @@ def _iter_batch_meetings(batch_dir: Path) -> list[tuple[int, MeetingBundle]]:
     for mpath in sorted(batch_dir.glob("*.meeting.json")):
         mtg = MeetingBundle.model_validate_json(mpath.read_text(encoding="utf-8"))
         meta = mpath.with_name(mpath.name.removesuffix(".meeting.json") + ".json")
-        yr = json.loads(meta.read_text(encoding="utf-8")).get("year") if meta.is_file() else None
+        yr = None
+        if meta.is_file():
+            try:
+                yr = json.loads(meta.read_text(encoding="utf-8")).get("year")
+            except (OSError, ValueError):
+                yr = None
         tail = meta.stem.rsplit("_", 1)[-1]
         m_yr = mtg.meeting_date[:4] if mtg.meeting_date else ""
         if yr:
@@ -298,6 +303,8 @@ def score_batch_against_labels(
 
 
 def main(argv: list[str] | None = None) -> int:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="replace")
     ap = argparse.ArgumentParser(description="#9·#13·#14·#18 추출 라벨 템플릿 & 일괄 채점 CLI")
     sub = ap.add_subparsers(dest="cmd", required=True)
     p_exp = sub.add_parser("export-template")

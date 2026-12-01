@@ -428,6 +428,15 @@ def match_npx_to_agendas(
     return results
 
 
+_CSV_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+
+
+def _safe_csv_cell(val: Any) -> Any:
+    if isinstance(val, str) and val and val[0] in _CSV_FORMULA_PREFIXES:
+        return f"'{val}"
+    return "" if val is None else val
+
+
 def export_audit_sample_csv(
     matches: list[AgendaMatch],
     path: Path,
@@ -449,7 +458,7 @@ def export_audit_sample_csv(
             row["kic_vote"] = m.kic_vote.value
             row["score"] = f"{m.score:.4f}"
             row["human_verified_correct"] = ""
-            w.writerow({k: ("" if v is None else v) for k, v in row.items()})
+            w.writerow({k: _safe_csv_cell(v) for k, v in row.items()})
     return picked
 
 

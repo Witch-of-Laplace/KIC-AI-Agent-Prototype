@@ -351,6 +351,8 @@ def render_rules_yaml_patch(report: L2CalibrationReport) -> dict[str, Any]:
 
 def main(argv: list[str] | None = None) -> int:
     """#17 2024~25 N-PX × XBRL L2 보수 임계값 역추정 CLI (`inspect-xbrl` / `calibrate`)."""
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="replace")
     ap = argparse.ArgumentParser(description="KIC #17 2024~25 N-PX × XBRL L2 임계값 보정 CLI")
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name in ("inspect-xbrl", "calibrate"):
