@@ -164,10 +164,18 @@ def _to_float(val: Any) -> float | None:
         return None
 
 
+_CLAIM_YOY_RE = re.compile(
+    r"(?:([+-]?\d+(?:\.\d+)?)\s*%\s*YoY|YoY\s*([+-]?\d+(?:\.\d+)?)\s*%)",
+    re.IGNORECASE,
+)
+
+
 def check_numeric_consistency(
-    agenda: AgendaItem, recalculated_metrics: dict[str, float] | None
+    agenda: AgendaItem,
+    recalculated_metrics: dict[str, float] | None,
+    draft: VoteDraft | None = None,
 ) -> AuditResult | None:
-    """결정론적 수치 검증 하드 가드: 추출 수치와 재계산 수치가 어긋나면 RECALCULATE 반환."""
+    """결정론적 수치 검증 하드 가드: 추출·주장 수치와 재계산 수치가 어긋나면 수리 경로 반환."""
     recalc = recalculated_metrics or {}
     facts = agenda.extracted_facts
     if agenda.agenda_type == AgendaType.SAY_ON_PAY and "ceo_pay_yoy_pct" not in recalc:
@@ -206,6 +214,35 @@ def check_numeric_consistency(
                     confidence=0.45,
                     notes=f"비감사 보수 비율 불일치(추출 {claimed_r:.3f} vs 계산 {expected_r:.3f})",
                 )
+    if draft is not None and agenda.agenda_type == AgendaType.SAY_ON_PAY:
+        expected_yoy = _to_float(recalc.get("ceo_pay_yoy_pct"))
+        if expected_yoy is None:
+            prev_v = _to_float(facts.get("ceo_pay_prev_usd"))
+            curr_v = _to_float(facts.get("ceo_pay_curr_usd"))
+            if prev_v and prev_v > 0 and curr_v is not None:
+                expected_yoy = round(((curr_v - prev_v) / prev_v) * 100.0, 2)
+            else:
+                expected_yoy = _to_float(facts.get("ceo_pay_yoy_pct"))
+        if expected_yoy is not None:
+            for cl in draft.claims:
+                for m in _CLAIM_YOY_RE.finditer(cl.statement):
+                    stated = _to_float(m.group(1) or m.group(2))
+                    if stated is not None and abs(stated - expected_yoy) > 1.5:
+                        action = (
+                            RepairAction.RECALCULATE
+                            if "ceo_pay_yoy_pct" not in recalc
+                            else RepairAction.REDRAFT
+                        )
+                        return AuditResult(
+                            passed=False,
+                            failure_type=AuditFailureType.NUMERIC_ERROR,
+                            repair_action=action,
+                            confidence=0.45,
+                            notes=(
+                                f"초안 주장 YoY 수치 불일치"
+                                f"(초안 {stated:+.1f}% vs 기준 {expected_yoy:+.2f}%)"
+                            ),
+                        )
     return None
 
 
@@ -464,10 +501,12 @@ class MockAgentLLMClient:
                 "discretionary" in e.snippet.lower() and "no performance" in e.snippet.lower()
                 for e in footnote_docs
             )
+            non_empty_ev_ids = {e.doc_id for e in evidences if e.snippet.strip()}
             table_id = (
-                agenda.source_doc_ids[0]
-                if agenda.source_doc_ids
-                else next(iter(doc_ids), "UNKNOWN-DOC")
+                next((d for d in agenda.source_doc_ids if d in non_empty_ev_ids), None)
+                or next((e.doc_id for e in evidences if e.snippet.strip()), None)
+                or (agenda.source_doc_ids[0] if agenda.source_doc_ids else None)
+                or next(iter(doc_ids), "UNKNOWN-DOC")
             )
 
             if has_discretionary_no_perf:
@@ -564,27 +603,28 @@ class MockAgentLLMClient:
                 )
             else:
                 support_pct = agenda.prior_year_support_pct
+                tsr = _to_float(agenda.extracted_facts.get("company_tsr_pct"))
+                peer_tsr = _to_float(agenda.extracted_facts.get("peer_median_tsr_pct"))
+                yoy_ge_30 = raw_yoy is not None and effective_yoy >= 30.0
+                tsr_below = tsr is not None and peer_tsr is not None and tsr < peer_tsr
                 has_comp_risk = bool(
                     agenda.detected_red_flags
-                    or (raw_yoy is not None and effective_yoy >= 30.0)
+                    or yoy_ge_30
                     or (support_pct is not None and support_pct < 80.0)
                 )
                 if has_comp_risk:
-                    stmt = (
-                        f"CEO 총보수가 {effective_yoy:+.1f}% YoY 급증했으나 TSR이 피어 중앙값 미만임."
-                        if raw_yoy is not None
-                        else "보수 레드 플래그 또는 전년 저조한 지지율이 확인됨."
-                    )
-                    summary_txt = (
-                        f"CEO 보수 {effective_yoy:+.1f}% 급증 대비 TSR 부진으로 반대 초안(단, Stock Awards 각주 미확인)."
-                        if raw_yoy is not None
-                        else "보수 레드 플래그·지지율 위험 신호로 반대 초안을 제시합니다."
-                    )
-                    r_ids = (
-                        ["L2-COMP-01", "RF-COMP-03"]
-                        if raw_yoy is not None
-                        else ["L1-COMP-01", *(agenda.detected_red_flags or ["L2-COMP-01"])]
-                    )
+                    if yoy_ge_30 and tsr_below:
+                        stmt = f"CEO 총보수가 {effective_yoy:+.1f}% YoY 급증했으나 TSR이 피어 중앙값 미만임."
+                        summary_txt = f"CEO 보수 {effective_yoy:+.1f}% 급증 대비 TSR 부진으로 반대 초안(단, Stock Awards 각주 미확인)."
+                        r_ids = ["L2-COMP-01", "RF-COMP-03"]
+                    elif yoy_ge_30:
+                        stmt = f"CEO 총보수가 {effective_yoy:+.1f}% YoY 급증하여 성과 연계성 확인이 필요함."
+                        summary_txt = f"CEO 보수 {effective_yoy:+.1f}% 급증 신호로 반대 초안(단, 각주·성과 연계 확인 필요)."
+                        r_ids = ["L1-COMP-01", *(agenda.detected_red_flags or ["L2-COMP-01"])]
+                    else:
+                        stmt = "보수 레드 플래그 또는 전년 저조한 지지율이 확인됨."
+                        summary_txt = "보수 레드 플래그·지지율 위험 신호로 반대 초안을 제시합니다."
+                        r_ids = ["L1-COMP-01", *(agenda.detected_red_flags or [])]
                     base = VoteDraft(
                         agenda_id=agenda.agenda_id,
                         recommended_vote=VoteChoice.AGAINST,
@@ -695,7 +735,7 @@ class MockAgentLLMClient:
                     confidence=0.90,
                     summary=sum_txt,
                     claims=[Claim(statement=stmt, evidence_ids=src_ids, rule_ids=["L1-DIR-01"])],
-                    counter_argument="반대 논거: 보수위원회 위원장으로서 보수 안건에 대한 책임 연계 검토가 필요함.",
+                    counter_argument="반대 논거: 보수위원회 위원장으로서 보수 안건에 대한 책임 연계 검토가 필요할 수 있음.",
                     cited_precedent_ids=all_prec_ids,
                 )
 
