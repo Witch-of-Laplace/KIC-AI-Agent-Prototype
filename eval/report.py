@@ -1,0 +1,305 @@
+"""이슈 #31(포착률·B3−B2′·검토량) & #32(소거·확신도 보정·검토량-포착 곡선) 통합 평가 리포트 CLI."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from dataclasses import asdict
+from pathlib import Path
+from typing import Any
+
+from eval import benchmark as bm
+from kic_proxy_agent.llm.runtime import ModelRole, estimate_cost
+from kic_proxy_agent.schemas import MeetingBundle, Tier, VoteChoice
+
+
+def _caught(c: bm.EvalCase) -> bool:
+    return c.predicted_tier in (Tier.TIER_1, Tier.TIER_2) or c.predicted_vote == VoteChoice.AGAINST
+
+
+def _llm_mode(llm: Any) -> str:
+    fn = getattr(llm, "has_live_backend", None)
+    if not callable(fn):
+        return "custom"
+    cl, gp = bool(fn(ModelRole.CLAUDE)), bool(fn(ModelRole.GPT))
+    return "live" if (cl and gp) else ("partial_live" if (cl or gp) else "mock")
+
+
+def _slice_cost(tracker: Any, start: int, end: int, n_meetings: int) -> dict[str, Any]:
+    if tracker is None:
+        return {"calls": 0, "billed_krw": 0.0, "uncached_krw": 0.0, "avg_per_meeting_krw": 0.0}
+    recs = tracker.records()[start:end]
+    est = lambda r: estimate_cost(
+        r.model,
+        r.input_tokens,
+        r.output_tokens,
+        pricing=tracker.pricing,
+        usd_to_krw=tracker.usd_to_krw,
+    )[1]
+    uncached = sum(est(r) for r in recs if r.provider != "mock")
+    return {
+        "calls": len(recs),
+        "live_calls": sum(1 for r in recs if not r.cached and r.provider != "mock"),
+        "cache_hits": sum(1 for r in recs if r.cached),
+        "billed_krw": round(sum(r.cost_krw for r in recs), 4),
+        "uncached_krw": round(uncached, 4),
+        "avg_per_meeting_krw": round(uncached / n_meetings, 2) if n_meetings else 0.0,
+    }
+
+
+def _changed(base: list[bm.EvalCase], other: list[bm.EvalCase]) -> list[str]:
+    m = {c.case_id: c for c in base}
+    return [
+        c.case_id
+        for c in other
+        if c.case_id in m
+        and (c.predicted_vote, c.predicted_tier)
+        != (m[c.case_id].predicted_vote, m[c.case_id].predicted_tier)
+    ]
+
+
+def compute_paired_from_cases(
+    m_b2p: bm.EvalMetrics,
+    cases_b2p: list[bm.EvalCase],
+    m_b3: bm.EvalMetrics,
+    cases_b3: list[bm.EvalCase],
+) -> bm.PairedComparisonReport:
+    """이미 실행된 B2'·B3 사례 목록으로 McNemar 짝 비교를 중복 호출 없이 계산한다."""
+    m = {c.case_id: c for c in cases_b2p}
+    pairs = [
+        (c, m[c.case_id])
+        for c in cases_b3
+        if c.case_id in m and c.ground_truth_kic_vote == VoteChoice.AGAINST
+    ]
+    b3_only = [c.case_id for c, p in pairs if _caught(c) and not _caught(p)]
+    b2p_only = [c.case_id for c, p in pairs if not _caught(c) and _caught(p)]
+    return bm.PairedComparisonReport(
+        b2_prime=m_b2p,
+        b3=m_b3,
+        recall_gain_pp=round(m_b3.against_recall_pct - m_b2p.against_recall_pct, 2),
+        cost_reduction_pct=bm.estimate_cost_reduction_pct(m_b2p.avg_llm_calls, m_b3.avg_llm_calls),
+        paired_flips=_changed(cases_b2p, cases_b3),
+        mcnemar_p_value=bm.mcnemar_exact_p_value(len(b3_only), len(b2p_only)),
+        b3_only_caught=b3_only,
+        b2_prime_only_caught=b2p_only,
+    )
+
+
+def run_eval_report(
+    meetings: list[MeetingBundle],
+    labels: dict[str, VoteChoice],
+    *,
+    llm: Any,
+    whole_proxy_llm: Any | None = None,
+    anonymize: bool = True,
+    rule_engine: Any | None = None,
+    include_ablations: bool = True,
+    perturb_limit: int = 0,
+    delta_yoy_pct: float = 35.0,
+) -> dict[str, Any]:
+    """#31·#32 전 항목을 단일 패스로 실행·집계한다 (B3 1회 실행 결과를 전 지표에 재사용)."""
+    from kic_proxy_agent.engine.baselines import MockWholeProxyLLM, run_baselines
+
+    tracker = getattr(llm, "cost_tracker", None)
+    r0 = len(tracker.records()) if tracker is not None else 0
+    mtgs = [
+        m for m in meetings if any(f"{m.meeting_id}:{a.agenda_id}" in labels for a in m.agendas)
+    ]
+    kw = {"llm": llm, "anonymize": anonymize, "rule_engine": rule_engine}
+    b2_caller = whole_proxy_llm or getattr(llm, "call_whole_proxy", None) or MockWholeProxyLLM()
+    baselines = run_baselines(mtgs, labels, llm=b2_caller, engine=rule_engine)
+    m_b2p, cases_b2p = bm.run_b2_prime(mtgs, labels, **kw)
+    b0 = len(tracker.records()) if tracker is not None else 0
+    b3_details: list[dict[str, Any]] = []
+    m_b3, cases_b3 = bm.run_agenda_eval(
+        mtgs, labels, ablation=bm.ABLATION_PRESETS[0], details_out=b3_details, **kw
+    )
+    b1 = len(tracker.records()) if tracker is not None else 0
+    baselines["B2'"], baselines["B3"] = m_b2p, m_b3
+    paired = compute_paired_from_cases(m_b2p, cases_b2p, m_b3, cases_b3)
+
+    ablations: dict[str, dict[str, Any]] = {
+        "B3_full": {**asdict(m_b3), "delta_recall_pp": 0.0, "delta_review_pp": 0.0}
+    }
+    for cfg in bm.ABLATION_PRESETS[1:] if include_ablations else ():
+        am, _ = bm.run_agenda_eval(mtgs, labels, ablation=cfg, **kw)
+        ablations[cfg.name] = {
+            **asdict(am),
+            "delta_recall_pp": round(am.against_recall_pct - m_b3.against_recall_pct, 2),
+            "delta_review_pp": round(am.human_review_rate_pct - m_b3.human_review_rate_pct, 2),
+        }
+
+    pert_summary: dict[str, Any] | None = None
+    if perturb_limit > 0 and mtgs:
+        p_mtgs = [
+            bm.perturb_compensation_yoy(m, delta_yoy_pct=delta_yoy_pct)
+            for m in mtgs[:perturb_limit]
+        ]
+        pert_m, pert_cases = bm.run_agenda_eval(p_mtgs, labels, **kw)
+        chg = _changed(cases_b3, pert_cases)
+        n_pt = len(pert_cases)
+        pert_summary = {
+            "delta_yoy_pct": delta_yoy_pct,
+            "tested_cases": n_pt,
+            "changed_cases": len(chg),
+            "change_rate_pct": round(len(chg) / n_pt * 100.0, 2) if n_pt else 0.0,
+            "changed_ids": chg,
+            "metrics": asdict(pert_m),
+        }
+
+    r1 = len(tracker.records()) if tracker is not None else 0
+    missed = [
+        d["case_id"]
+        for d, c in zip(b3_details, cases_b3)
+        if c.ground_truth_kic_vote == VoteChoice.AGAINST and not _caught(c)
+    ]
+    over_rev = [
+        d["case_id"]
+        for d, c in zip(b3_details, cases_b3)
+        if c.ground_truth_kic_vote == VoteChoice.FOR
+        and c.predicted_tier in (Tier.TIER_1, Tier.TIER_2)
+    ]
+    return {
+        "meta": {
+            "llm_mode": _llm_mode(llm),
+            "anonymize": anonymize,
+            "meetings": len(mtgs),
+            "labeled_cases": len(cases_b3),
+        },
+        "targets": {
+            "against_recall_ge_90": m_b3.against_recall_pct >= 90.0,
+            "b3_minus_b2_prime_ge_10pp": paired.recall_gain_pp >= 10.0,
+            "human_review_le_60": m_b3.human_review_rate_pct <= 60.0,
+            "tier1_le_20": m_b3.tier1_rate_pct <= 20.0,
+        },
+        "baselines": {k: asdict(v) for k, v in baselines.items()},
+        "paired_b3_vs_b2_prime": asdict(paired),
+        "ablations": ablations,
+        "calibration": asdict(bm.compute_confidence_calibration(cases_b3)),
+        "review_recall_curve": [asdict(p) for p in bm.compute_review_recall_curve(cases_b3)],
+        "error_analysis": {
+            "missed_against_count": len(missed),
+            "missed_against_ids": missed,
+            "over_reviewed_for_count": len(over_rev),
+            "over_reviewed_for_ids": over_rev,
+            "replan_triggered_count": sum(1 for d in b3_details if d["replan_count"] > 0),
+            "deferred_count": sum(1 for d in b3_details if d["judgment_deferred"]),
+            "quality_gate_failed_count": sum(1 for d in b3_details if not d["quality_gate_passed"]),
+        },
+        "perturbation_sensitivity": pert_summary,
+        "cost_summary": {
+            "b3_only": _slice_cost(tracker, b0, b1, len(mtgs)),
+            "entire_run": _slice_cost(tracker, r0, r1, len(mtgs)),
+        },
+        "b3_details": b3_details,
+    }
+
+
+def render_markdown_report(payload: dict[str, Any]) -> str:
+    """#31·#32 평가 결과 JSON을 한글 마크다운 리포트로 렌더링한다."""
+    meta, tgt, paired = payload["meta"], payload["targets"], payload["paired_b3_vs_b2_prime"]
+    cal, err = payload["calibration"], payload["error_analysis"]
+    b3_cost, pf = payload["cost_summary"]["b3_only"], {True: "PASS", False: "FAIL"}
+    lines = [
+        "# KIC 의결권 Agent 평가 리포트 (#31 · #32)",
+        f"- 실행 모드: `{meta['llm_mode']}` · 익명화: `{meta['anonymize']}` · 주총 `{meta['meetings']}`건 · 보수 안건 `{meta['labeled_cases']}`건",
+        f"- 목표 점검: 포착 ≥90% **{pf[tgt['against_recall_ge_90']]}** · B3−B2′ ≥+10%p **{pf[tgt['b3_minus_b2_prime_ge_10pp']]}** · 검토 ≤60% **{pf[tgt['human_review_le_60']]}** · Tier 1 ≤20% **{pf[tgt['tier1_le_20']]}**",
+        "",
+        "## 1. 5대 기준선 비교 (#31)",
+        "| 기준선 | 사례 | 실제 반대 | 포착률(%) | 사람 검토(%) | Tier 1(%) | 평균 호출 | 평균 비용(원) |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|",
+        *(
+            f"| {n} | {m['total_cases']} | {m['actual_against_count']} | {m['against_recall_pct']} | {m['human_review_rate_pct']} | {m['tier1_rate_pct']} | {m['avg_llm_calls']} | {m['avg_cost_krw']} |"
+            for n in ("B0", "B1", "B2", "B2'", "B3")
+            if (m := payload["baselines"].get(n))
+        ),
+        "",
+        "## 2. B3 vs B2′ 짝 비교 · 오류 · 비용 (#31 · #33)",
+        f"- 포착률 격차: **{paired['recall_gain_pp']:+.2f}%p** (McNemar `p = {paired['mcnemar_p_value']}`) · 호출 절감률: **{paired['cost_reduction_pct']}%** · B3 단독 `{len(paired['b3_only_caught'])}`건 · B2′ 단독 `{len(paired['b2_prime_only_caught'])}`건",
+        f"- 오류 요약: 반대 미포착 `{err['missed_against_count']}`건 · 찬성 과잉 검토 `{err['over_reviewed_for_count']}`건 · 재계획 `{err['replan_triggered_count']}`건 · 판단 보류 `{err['deferred_count']}`건",
+        f"- B3 단독 비용: 호출 `{b3_cost['calls']}`회 · 비캐시 환산 `{b3_cost['uncached_krw']}`원 (주총당 평균 `{b3_cost['avg_per_meeting_krw']}`원)",
+        "",
+        "## 3. 소거 실험 (#32)",
+        "| 구성 | 포착률(%) | Δ포착(%p) | 사람 검토(%) | Δ검토(%p) | 평균 호출 |",
+        "|---|---:|---:|---:|---:|---:|",
+        *(
+            f"| {n} | {a['against_recall_pct']} | {a['delta_recall_pp']:+.2f} | {a['human_review_rate_pct']} | {a['delta_review_pp']:+.2f} | {a['avg_llm_calls']} |"
+            for n, a in payload["ablations"].items()
+        ),
+        "",
+        f"## 4. 확신도 보정 (ECE=`{cal['ece']}`, 평균 확신도=`{cal['mean_confidence']}`, 정확도=`{cal['overall_accuracy']}`) (#32)",
+        "| 구간 | 건수 | 평균 확신도 | 실측 정확도 | Gap |",
+        "|---|---:|---:|---:|---:|",
+        *(
+            f"| [{b['lower']:.1f}, {b['upper']:.1f}) | {b['count']} | {b['mean_confidence']:.4f} | {b['empirical_accuracy']:.4f} | {b['gap']:.4f} |"
+            for b in cal["bins"]
+        ),
+        "",
+        "## 5. 검토량–포착 곡선 (#32)",
+        "| 임계치(τ) | 사람 검토(%) | 반대 포착률(%) | 검토 건수 | 포착 건수 |",
+        "|---:|---:|---:|---:|---:|",
+        *(
+            f"| {p['confidence_threshold']:.2f} | {p['human_review_rate_pct']} | {p['against_recall_pct']} | {p['reviewed_count']} | {p['caught_against_count']} |"
+            for p in payload["review_recall_curve"]
+        ),
+    ]
+    if ps := payload.get("perturbation_sensitivity"):
+        lines += [
+            "",
+            f"## 6. 수치 교란 민감도 (ΔYoY={ps['delta_yoy_pct']:+.1f}%p)",
+            f"- 검증 `{ps['tested_cases']}`건 중 판정·Tier 변화 `{ps['changed_cases']}`건 (`{ps['change_rate_pct']}%`)",
+        ]
+    return "\n".join(lines) + "\n"
+
+
+def _write_text(path: Path | None, text: str) -> None:
+    if path is not None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+
+def main(argv: list[str] | None = None) -> int:
+    """#31·#32 통합 평가 리포트 CLI (`run` / `render`)."""
+    from kic_proxy_agent.llm import RealAgentLLMClient
+
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="replace")
+    ap = argparse.ArgumentParser(description="KIC #31·#32 통합 평가 리포트 CLI")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    pr = sub.add_parser("run")
+    for flag in ("--batch-dir", "--targets", "--out", "--md-out"):
+        pr.add_argument(flag, type=Path, required=(flag == "--batch-dir"), default=None)
+    pr.add_argument("--limit", type=int, default=None)
+    pr.add_argument("--live", action="store_true")
+    pr.add_argument("--no-ablations", action="store_true")
+    pr.add_argument("--perturb-limit", type=int, default=0)
+    pr.add_argument("--delta-yoy", type=float, default=35.0)
+    p_ren = sub.add_parser("render")
+    p_ren.add_argument("--in", dest="in_json", type=Path, required=True)
+    p_ren.add_argument("--md-out", type=Path, default=None)
+    args = ap.parse_args(argv)
+    if args.cmd == "render":
+        payload = json.loads(args.in_json.read_text(encoding="utf-8"))
+    else:
+        mtgs, labels = bm.load_real_eval_dataset(args.batch_dir, args.targets, limit=args.limit)
+        llm = RealAgentLLMClient(
+            force_mock=not args.live, use_cache=args.live, load_dotenv=args.live
+        )
+        payload = run_eval_report(
+            mtgs,
+            labels,
+            llm=llm,
+            include_ablations=not args.no_ablations,
+            perturb_limit=args.perturb_limit,
+            delta_yoy_pct=args.delta_yoy,
+        )
+        _write_text(args.out, json.dumps(payload, ensure_ascii=False, indent=2))
+    md = render_markdown_report(payload)
+    _write_text(args.md_out, md)
+    print(md)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
