@@ -67,12 +67,24 @@ def _prior_company_votes(
     return list(by_id.values())
 
 
+def _sample_agreement(drafts: list[VoteDraft]) -> float:
+    """다중 샘플 간 다수결 합의 비율(0.0~1.0)을 계산한다."""
+    if len(drafts) <= 1:
+        return 1.0
+    top_votes = Counter(d.recommended_vote for d in drafts).most_common(1)[0][1]
+    return round(top_votes / len(drafts), 4)
+
+
 def _select_majority_draft(drafts: list[VoteDraft]) -> VoteDraft:
-    """다수 샘플에서 최빈 추천 투표(다수결) 초안을 선택한다(동률 시 높은 confidence -> 앞선 sample)."""
+    """다수 샘플에서 최빈 추천 투표(다수결) 초안을 선택하고 분열 시 확신도를 보정한다."""
     if len(drafts) == 1:
         return drafts[0]
     counts = Counter(d.recommended_vote for d in drafts)
-    return max(drafts, key=lambda d: (counts[d.recommended_vote], d.confidence, -d.sample_index))
+    winner = max(drafts, key=lambda d: (counts[d.recommended_vote], d.confidence, -d.sample_index))
+    agreement = _sample_agreement(drafts)
+    if agreement < 1.0 and winner.confidence > agreement:
+        return winner.model_copy(update={"confidence": agreement})
+    return winner
 
 
 def build_agenda_graph(
@@ -351,7 +363,8 @@ def build_agenda_graph(
         )
         drafts = drafts[: max(1, budget.draft_samples)]
         selected = _select_majority_draft(drafts)
-        drafts = [selected, *[d for d in drafts if d is not selected]]
+        agreement = _sample_agreement(drafts)
+        drafts = [selected, *[d for d in drafts if d.sample_index != selected.sample_index]]
         memory.append_audit_log(
             AuditLogEntry(
                 meeting_id=meeting.meeting_id,
@@ -361,6 +374,7 @@ def build_agenda_graph(
                 detail={
                     "samples": len(drafts),
                     "budget_draft_samples": budget.draft_samples,
+                    "sample_agreement": agreement,
                     "vote": selected.recommended_vote.value,
                     "engagement_flag": selected.engagement_flag,
                     "confidence": selected.confidence,
@@ -430,6 +444,10 @@ def build_agenda_graph(
                 synthesis_feedback=state.get("synthesis_feedback"),
             )
         )
+        # Self-consistency 확신도 보정: Drafter 다중 샘플 의견 분열 시 Auditor 과신 상한 제한
+        agreement = _sample_agreement(state.get("draft_samples", []))
+        if agreement < 1.0 and audit.confidence > agreement:
+            audit = audit.model_copy(update={"confidence": agreement})
 
         # Auditor 실패 시 교훈 메모리(후보) 기록 (기획서 p.5; enable_lesson_memory=False면 비활성)
         if (
