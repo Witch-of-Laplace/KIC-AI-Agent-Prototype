@@ -778,6 +778,7 @@ def run_agenda_eval(
     anonymize: bool = True,
     rule_engine: Any | None = None,
     memory: Any | None = None,
+    details_out: list[dict[str, Any]] | None = None,
 ) -> tuple[EvalMetrics, list[EvalCase]]:
     """실데이터/샘플 MeetingBundle에 평가 스위치(AblationConfig)와 누수 방지를 적용해 실행한다 (#29)."""
     from kic_proxy_agent.engine.quality_gate import run_quality_gate
@@ -839,6 +840,25 @@ def run_agenda_eval(
                         cost_krw=case_cost,
                     )
                 )
+                if details_out is not None:
+                    details_out.append(
+                        {
+                            "case_id": cid,
+                            "ticker": raw_mtg.ticker,
+                            "agenda_id": agenda.agenda_id,
+                            "ground_truth": labels[cid].value,
+                            "predicted_vote": res.selected_draft.recommended_vote.value,
+                            "predicted_tier": int(res.final_tier),
+                            "confidence": conf,
+                            "replan_count": res.replan_count,
+                            "judgment_deferred": res.judgment_deferred,
+                            "quality_gate_passed": qg.passed,
+                            "claims": [
+                                c.model_dump(mode="json") for c in res.selected_draft.claims
+                            ],
+                            "evidences": {e.doc_id: e.snippet[:200] for e in res.evidences},
+                        }
+                    )
 
     return compute_metrics(cfg.name, cases), cases
 
@@ -1103,7 +1123,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out", type=Path, default=None)
     args = ap.parse_args(argv)
     meetings, labels = load_real_eval_dataset(args.batch_dir, args.targets, limit=args.limit)
-    llm = RealAgentLLMClient(force_mock=not args.live, use_cache=args.live)
+    llm = RealAgentLLMClient(force_mock=not args.live, use_cache=args.live, load_dotenv=args.live)
     runners = {
         "compare": lambda: asdict(
             compare_b3_vs_b2_prime(meetings, labels, llm=llm, anonymize=True)
