@@ -16,6 +16,7 @@ import csv
 import json
 import math
 import re
+import sys
 import tempfile
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -1113,6 +1114,8 @@ def main(argv: list[str] | None = None) -> int:
     """#29 실데이터 평가 스위치·누수 방지·수치 교란·B2' 검증 CLI."""
     from kic_proxy_agent.llm import RealAgentLLMClient
 
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="replace")
     ap = argparse.ArgumentParser(description="KIC #29 실데이터 평가 스위치·누수 방지·B2' 검증 CLI")
     ap.add_argument("--batch-dir", type=Path, required=True)
     ap.add_argument("--targets", type=Path, default=None)
