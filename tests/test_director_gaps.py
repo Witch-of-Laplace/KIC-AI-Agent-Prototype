@@ -276,4 +276,77 @@ def test_label_paragraph_then_one_bullet_tables() -> None:
     assert casper.outside_boards == 0
     assert chandy.outside_board_names == ["DuPont de Nemours Inc.", "Flowserve Corporation"]
     assert chandy.sources["outside_boards"].doc_id.startswith("SEC-")
-    assert johnson.outside_boards is None  # 회사 + 펀드 이사직 설명 — 몇 곳인지 모른다
+    # 회사 + 펀드 이사·수탁자 겸임 — 펀드(등록 투자회사)는 상장사 이사직이 아니다 (#14 확정 라벨 1)
+    assert johnson.outside_board_names == ["Franklin Resources, Inc."]
+    assert johnson.sources["outside_boards"].doc_id.startswith("SEC-")
+
+
+def test_board_blob_split_by_director_of_mentions() -> None:
+    """AMZN: 줄바꿈(<br>)이 사라진 'Honeywell International Royal Philips'는 같은 바이오 상자의
+    'director of …' 언급으로 하나로만 나뉠 때만 2곳. 언급이 없으면 그대로 모름."""
+    bio = (
+        "Indra K. Nooyi Former Chair and CEO of PepsiCo, Inc.¶Other Experience and Qualifications "
+        "• Director of Honeywell International Inc. since January 2026; director of Royal Philips "
+        "since May 2021; director of Schlumberger Limited from April 2015 to April 2020"
+    )
+    row = "Age: 70¶Board committees: Audit (Chair)¶Other current public company boards: "
+    ex = _doc(["Indra K. Nooyi"], _t(bio, row + "Honeywell International Royal Philips"))
+    assert ex.get("Indra K. Nooyi").outside_board_names == [
+        "Honeywell International",
+        "Royal Philips",
+    ]
+    assert ex.get("Indra K. Nooyi").sources["outside_boards"].doc_id.startswith("SEC-")
+    bare = _t(
+        "Indra K. Nooyi Former Chair and CEO of PepsiCo, Inc.", row + "Honeywell Royal Philips"
+    )
+    assert _doc(["Indra K. Nooyi"], bare).get("Indra K. Nooyi").outside_boards is None
+
+
+def _comp_doc(committee_table: str, body: str):
+    names = ["Ann Bee", "Bo Kim"]
+    return names, extract_directors(
+        parse_def14a(
+            "<p><b>Election of Directors</b></p>"
+            + _t("Name¶Independent¶Committees", *committee_table.split("|"))
+            + body
+        )
+    )
+
+
+def test_comp_committee_by_filing_evidence_only() -> None:
+    """NVDA 약어 정의 표 'CC', WFC 'Compensation Committee Interlocks' 단락의 'members of the HRC'.
+    근거가 없으면 'Human Resources'는 보수위원회가 아니다."""
+    table = "Ann Bee¶Yes¶CC Chairperson|Bo Kim¶Yes¶AC, CC"
+    _, ex = _comp_doc(table, _t("CC¶Compensation Committee of the Board"))
+    facts = ex.get("Ann Bee").to_extracted_facts()
+    assert facts["is_comp_committee_chair"] is True
+    assert facts["fact_sources"]["comp_committees"]["doc_id"].startswith("SEC-")
+    assert ex.get("Bo Kim").to_extracted_facts()["is_comp_committee_chair"] is False
+
+    table = "Ann Bee¶Yes¶Human Resources (Chair), Audit|Bo Kim¶Yes¶Audit (Chair)"
+    hrc = _p("Board Structure", "The Human Resources Committee (HRC) approved CEO pay.") + _p(
+        "Compensation Committee Interlocks and Insider Participation",
+        "In 2025, Ann Bee and Bo Kim served as members of the HRC.",
+    )
+    _, ex = _comp_doc(table, hrc)
+    assert ex.get("Ann Bee").to_extracted_facts()["is_comp_committee_chair"] is True
+    _, ex = _comp_doc(table, _p("Board Structure", "The Human Resources Committee (HRC) met."))
+    assert ex.get("Ann Bee").to_extracted_facts()["is_comp_committee_chair"] is False
+
+
+def test_committee_matrix_abbreviation_column() -> None:
+    """MRVL: 위원회 표 'ECC' 열은 원문 정의 '(the “ECC”)'가 있을 때 위원회 열 (Chair → 위원장)."""
+    body = _p(
+        "Corporate Governance Guidelines",
+        "The Audit Committee of the Board (the “Audit Committee”), Executive Compensation "
+        "Committee of the Board (the “ECC”) and N&amp;G Committee must consist solely of "
+        "independent directors.",
+    ) + (
+        "<p><b>Committees of Our Board</b></p>"
+        + _t("NAME¶AUDIT¶ECC", "Ann Bee¶Member¶Chair", "Bo Kim¶Chair¶—")
+    )
+    ex = _doc(["Ann Bee", "Bo Kim"], body)
+    bee = ex.get("Ann Bee")
+    assert bee.committees == ["AUDIT", "ECC"] and bee.committee_chairs == ["ECC"]
+    assert bee.to_extracted_facts()["is_comp_committee_chair"] is True
+    assert ex.get("Bo Kim").to_extracted_facts()["is_comp_committee_member"] is False

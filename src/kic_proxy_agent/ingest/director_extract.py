@@ -155,6 +155,25 @@ _SINCE_COMMITTEES = re.compile(
 )
 # "Mr. Casper is not an independent director", "the Board determined he is not independent"
 _NOT_INDEP = re.compile(r"\b(?:is|was)\s+not\s+(?:an?\s+)?[“\"]?independent\b", re.IGNORECASE)
+# 겸직 항목 뒤 펀드 이사·수탁자 겸임 ("Franklin Resources, Inc., and director or trustee of certain
+# funds registered as investment companies …", TMO) — 상장사 이사직이 아니다
+_FUND_CLAUSE = re.compile(
+    r",?\s+and\s+(?:a\s+)?(?:director|trustee)s?(?:\s+or\s+(?:director|trustee)s?)?\s+of\s+"
+    r"(?:certain\s+)?(?:[\w-]+\s+){0,3}funds\b.*$",
+    re.IGNORECASE | re.DOTALL,
+)
+# 위원회 약칭 정의 "Human Resources Committee (HRC)", "… Committee of the Board (the “ECC”)"
+_ABBR = r"[A-Z][A-Z&]{1,6}"
+_ABBR_DEF = re.compile(
+    rf"((?:[A-Z][\w&’'-]*[ \xa0]+(?:(?:and|&|of)[ \xa0]+)?){{1,6}}?)Committee"
+    rf"(?:[ \xa0]+of[ \xa0]+(?:the|our)[ \xa0]+Board)?[ \xa0]*\((?:the[ \xa0]+)?[“\"]?({_ABBR})[”\"]?\)"
+)  # 한 줄 안에서만 (줄을 넘으면 앞 제목 'CEO Compensation Highlights'까지 이름이 된다)
+# 'Compensation Committee Interlocks' 단락의 위원 문장: "members of the HRC", "the CC initially consisted of"
+_INTERLOCK_X = rf"(?:{_ABBR}\b|(?:[A-Z][\w&-]*\s+){{1,5}}Committee\b)"
+_INTERLOCK_MEMBERS = re.compile(
+    rf"\bmembers?\s+of\s+(?:the|our)\s+({_INTERLOCK_X})|"
+    rf"\b(?:the|our)\s+({_INTERLOCK_X})\s+(?:\w+\s+)?consisted\s+of\b"
+)
 
 
 class SourceRef(BaseModel):
@@ -169,6 +188,9 @@ class DirectorRecord(BaseModel):
     outside_board_names: list[str] = Field(default_factory=list)
     committees: list[str] = Field(default_factory=list)
     committee_chairs: list[str] = Field(default_factory=list)
+    # 이름에 'Compensation'이 없지만 원문(약칭 정의·Compensation Committee Interlocks 단락)이
+    # 보수위원회로 밝힌 위원회 (NVDA 'CC', WFC 'Human Resources', MRVL 'ECC')
+    comp_committees: list[str] = Field(default_factory=list)
     attendance_pct: float | None = None
     attendance_below_75: bool | None = None  # 수치 없이 "at least 75%"/"fewer than 75%"만 있을 때
     sources: dict[str, SourceRef] = Field(default_factory=dict)  # 필드 이름 → 원문 위치
@@ -184,8 +206,9 @@ class DirectorRecord(BaseModel):
         if "committees" in self.sources:
             facts["committees"] = list(self.committees)
             facts["committee_chairs"] = list(self.committee_chairs)
-            facts["is_comp_committee_member"] = any(_COMP.search(c) for c in self.committees)
-            facts["is_comp_committee_chair"] = any(_COMP.search(c) for c in self.committee_chairs)
+            comp = [c for c in self.committees if _COMP.search(c) or c in self.comp_committees]
+            facts["is_comp_committee_member"] = bool(comp)
+            facts["is_comp_committee_chair"] = any(c in comp for c in self.committee_chairs)
         facts["fact_sources"] = {k: v.model_dump() for k, v in self.sources.items()}
         return facts
 
@@ -279,7 +302,30 @@ def _set(
         rec.sources[field] = src
 
 
-def _set_boards(rec: DirectorRecord, text: str, src: SourceRef) -> None:
+def _split_by_mentions(blob: str, context: str) -> list[str] | None:
+    """구분자가 사라진 회사 이름 덩어리("Honeywell International Royal Philips", AMZN)를 같은 바이오
+    상자의 'director of <회사>' 언급으로 빈틈없이 나눌 수 있고 나누는 방법이 하나뿐이면 그 목록."""
+    words = blob.split()
+
+    def named(seg: str) -> bool:
+        return bool(
+            re.search(rf"\bdirector\s+of\s+(?:the\s+)?{re.escape(seg)}\b", context, re.IGNORECASE)
+        )
+
+    def splits(i: int) -> list[list[str]]:
+        if i == len(words):
+            return [[]]
+        out: list[list[str]] = []
+        for j in range(i + 1, len(words) + 1):
+            if named(seg := " ".join(words[i:j])):
+                out += [[seg, *rest] for rest in splits(j)]
+        return out
+
+    found = splits(0) if context else []
+    return found[0] if len(found) == 1 and len(found[0]) >= 2 else None
+
+
+def _set_boards(rec: DirectorRecord, text: str, src: SourceRef, context: str = "") -> None:
     t = _clean_name(text)
     if not t or rec.outside_boards is not None or t.lower() in _MARKS:
         return  # 표시 기호(●)만으로는 다른 상장사 이사직 수를 알 수 없다
@@ -296,11 +342,15 @@ def _set_boards(rec: DirectorRecord, text: str, src: SourceRef) -> None:
                 names[-1] += ", " + part
             elif part:
                 names.append(part)
+        names = [n for n in (_FUND_CLAUSE.sub("", n).strip(" ,") for n in names) if n]
         if len(names) == 1 and not _ONE_CO.search(names[0]) and t[0] not in _BULLET:
             # 구분자 없는 한 덩어리("Honeywell International Royal Philips" = 2곳, 줄바꿈 소실)는
-            # 회사 수를 알 수 없다 — 끝이 회사 접미사(Inc.·Corp.·Co.…) 하나일 때만 1곳.
+            # 회사 수를 알 수 없다 — 끝이 회사 접미사(Inc.·Corp.·Co.…) 하나일 때만 1곳,
+            # 또는 같은 바이오 상자의 'director of …' 언급으로 하나로만 나뉠 때.
             # '•Public Storage'처럼 글머리표로 시작하는 항목 하나는 1곳 (WELL)
-            return
+            if not (split := _split_by_mentions(names[0], context)):
+                return
+            names = split
         if any(len(n) > 80 or re.search(r"\d{4}\s*[–-]\s*\d{4}", n) for n in names):
             # 값 뒤에 바이오 문장이 이어 붙음("None Mr. King has served …"), 또는 끝난 이사직
             # ("Exelon Corporation …, 2018 – 2022")이 섞인 목록 — 현재 이사직 수를 모른다
@@ -380,9 +430,15 @@ def _set_pct(rec: DirectorRecord, pct: float, src: SourceRef) -> None:
 # --- 표·바이오·출석 문장 ------------------------------------------------------
 
 
-def _columns(header: list[str], committee_ctx: bool = False) -> dict[int, str]:
+def _columns(
+    header: list[str], committee_ctx: bool = False, abbrs: frozenset[str] = frozenset()
+) -> dict[int, str]:
+    """머리행 → 열 종류. abbrs: 원문에 정의된 위원회 약칭(소문자) — 위원회 표의 'ECC' 열(MRVL)."""
     cols: dict[int, str] = {}
     for j, h in enumerate(header):
+        if committee_ctx and h.strip().lower() in abbrs:
+            cols[j] = "matrix:" + h.strip()
+            continue
         if re.search(r"independen", h, re.IGNORECASE) and not (
             committee_ctx
             and re.fullmatch(r"independence(?:\s+committee)?", h.strip(), re.IGNORECASE)
@@ -444,6 +500,7 @@ def _read_table(
     build: bool,
     warns: list[str],
     known: frozenset[str] = frozenset(),
+    abbrs: frozenset[str] = frozenset(),
 ) -> None:
     pos = _name_table(t)
     if pos is None:
@@ -451,7 +508,7 @@ def _read_table(
     hi, nj = pos
     rows = [[c.strip(_INVISIBLE) for c in r] for r in t.rows]  # 폭 없는 공백만 든 칸 = 빈 칸
     ctx = bool(re.search(r"committee", t.section + " ".join(rows[hi]), re.IGNORECASE))
-    cols = _columns(rows[hi], ctx)
+    cols = _columns(rows[hi], ctx, abbrs)
     if not cols and not build:
         return
     src = SourceRef(doc_id=t.doc_id, section=t.section)
@@ -571,6 +628,60 @@ def _known_committees(parsed: ParsedDef14A, named: list[ParsedTable]) -> frozens
     return frozenset(n for n in out if n and not junk.search(n))
 
 
+def _committee_aliases(parsed: ParsedDef14A) -> tuple[dict[str, str], dict[str, SourceRef]]:
+    """원문의 위원회 약칭 정의(약칭 → 이름, 소문자)와 보수위원회로 밝혀진 위원회(이름·약칭 → 근거).
+
+    보수위원회 근거는 둘뿐: 이름에 'Compensation'이 든 위원회의 약칭 정의("Compensation Committee
+    of the Board" ↔ 'CC' 정의 표), 'Compensation Committee Interlocks' 단락에서 위원을 밝힌 위원회
+    ("… served as members of the HRC"). 'Human Resources' 같은 이름만으로는 보수위원회로 보지 않는다."""
+    abbrs: dict[str, str] = {}
+    defs: dict[str, SourceRef] = {}
+    texts = [(s.text, SourceRef(doc_id=s.doc_id, section=s.name)) for s in parsed.sections]
+    for text, src in texts:
+        for m in _ABBR_DEF.finditer(text):
+            name = re.sub(r"^(?:the|our)\s+", "", m.group(1).strip(), flags=re.IGNORECASE).lower()
+            abbrs.setdefault(m.group(2).lower(), name)
+            defs.setdefault(m.group(2).lower(), src)
+    def_row = re.compile(r"(?:the\s+)?(.{2,60}?)\s+Committee\b", re.IGNORECASE)
+    for t in parsed.tables:  # 약어 정의 표 ['CC', 'Compensation Committee of the Board']
+        for r in t.rows:
+            cells = [c.strip(_INVISIBLE + " ") for c in r if c.strip(_INVISIBLE + " ")]
+            if len(cells) == 2 and re.fullmatch(_ABBR, cells[0]) and (m := def_row.match(cells[1])):
+                abbrs.setdefault(cells[0].lower(), m.group(1).lower())
+                defs.setdefault(cells[0].lower(), SourceRef(doc_id=t.doc_id, section=t.section))
+    comp: dict[str, SourceRef] = {}
+
+    def add(key: str, src: SourceRef) -> None:
+        key = re.sub(r"\s+committee$", "", key.strip().lower())
+        names = {key, abbrs.get(key, key)} | {a for a, n in abbrs.items() if n == key}
+        for k in names:
+            comp.setdefault(k, src)
+
+    for a, name in abbrs.items():
+        if _COMP.search(name):
+            add(a, defs[a])
+    for text, src in texts:
+        lines = text.split("\n")
+        start = next(
+            (
+                i
+                for i, ln in enumerate(lines)
+                if re.search(r"compensation committee interlocks", ln, re.IGNORECASE)
+            ),
+            0
+            if re.search(r"compensation committee interlocks", src.section, re.IGNORECASE)
+            else None,
+        )
+        if start is None:
+            continue
+        for ln in lines[start : start + 4]:  # 단락 제목 + 위원 문장 (쪽 넘김으로 끊긴 줄 포함)
+            for m in _INTERLOCK_MEMBERS.finditer(ln):
+                x = m.group(1) or m.group(2)
+                if x.lower() in abbrs or x.endswith("Committee"):
+                    add(x, src)
+    return abbrs, comp
+
+
 def _card_nominees(parsed: ParsedDef14A) -> tuple[ParsedTable, list[str]] | None:
     """원문에 실린 위임장의 후보 칸 "1a. Name", "1b. Name"… (a부터 빠짐없이 둘 이상) → (표, 이름들)."""
     for t in parsed.tables:
@@ -593,10 +704,14 @@ def _label_value(v: str) -> str:
 
 
 def _read_bio(
-    rec: DirectorRecord, text: str, src: SourceRef, known: frozenset[str] = frozenset()
+    rec: DirectorRecord,
+    text: str,
+    src: SourceRef,
+    known: frozenset[str] = frozenset(),
+    context: str = "",
 ) -> None:
     if m := _BOARDS_LABEL.search(text):
-        _set_boards(rec, _label_value(m.group(1)), src)
+        _set_boards(rec, _label_value(m.group(1)), src, context)
     if (m := _COMMITTEES_LABEL.search(text)) and "committees" not in rec.sources:
         _set_committees(rec, _label_value(m.group(1)), src, known)
     if m := _INDEP_LABEL.search(text):
@@ -822,10 +937,12 @@ def extract_directors(parsed: ParsedDef14A) -> DirectorExtraction:
     warns: list[str] = []
     named = [t for t in parsed.tables if _name_table(t)]
     known = _known_committees(parsed, named)
+    abbr_map, comp = _committee_aliases(parsed)
+    abbrs = frozenset(abbr_map)
     # 이사 보수 표(Fees·Stock Awards·Total 열)는 사외이사만 실려 로스터로 쓰지 않는다
     first = [t for t in named if is_director_sec(t.section_doc_id) and not _pay_table(t)]
     for t in first:
-        _read_table(t, roster, True, warns, known)
+        _read_table(t, roster, True, warns, known, abbrs)
     if not roster:
         # 이사 선임 섹션 표에서 이사를 못 찾으면 이사 열(독립성·겸직·위원회·출석)이 있는 표를 차례로
         # (SCT 등 임원 표 제외). 이사가 나온 첫 표만 로스터로 쓴다.
@@ -833,12 +950,12 @@ def extract_directors(parsed: ParsedDef14A) -> DirectorExtraction:
         first = []
         for t in named:
             if _columns(t.rows[_name_table(t)[0]]) and not _COMP.search(t.section):
-                _read_table(t, roster, True, warns, known)
+                _read_table(t, roster, True, warns, known, abbrs)
                 if roster:
                     hdr = t.rows[_name_table(t)[0]]
                     first = [u for u in named if u.rows[_name_table(u)[0]] == hdr]
                     for u in first[first.index(t) + 1 :]:
-                        _read_table(u, roster, True, warns, known)
+                        _read_table(u, roster, True, warns, known, abbrs)
                     break
     if not roster:
         first = []
@@ -855,7 +972,7 @@ def extract_directors(parsed: ParsedDef14A) -> DirectorExtraction:
         first = [t]
     for t in named:
         if t not in first:
-            _read_table(t, roster, False, warns, known)
+            _read_table(t, roster, False, warns, known, abbrs)
 
     for s in parsed.sections:
         src = SourceRef(doc_id=s.doc_id, section=s.name)
@@ -880,8 +997,13 @@ def extract_directors(parsed: ParsedDef14A) -> DirectorExtraction:
             if len(who) == 1:
                 rec = next(iter(who.values()))
                 for c in g:
-                    _read_bio(rec, c, src, known)
+                    _read_bio(rec, c, src, known, " ".join(g))
     _read_label_tables(parsed, roster)
+    for rec in roster:  # 이름에 'Compensation'이 없는 보수위원회 (원문 근거가 있을 때만)
+        hits = [c for c in rec.committees if not _COMP.search(c) and c.lower() in comp]
+        if hits:
+            rec.comp_committees = hits
+            rec.sources["comp_committees"] = comp[hits[0].lower()]
 
     texts = [(s.text, SourceRef(doc_id=s.doc_id, section=s.name)) for s in parsed.sections]
     texts += [(f.text, SourceRef(doc_id=f.doc_id, section=f.section)) for f in parsed.footnotes]
