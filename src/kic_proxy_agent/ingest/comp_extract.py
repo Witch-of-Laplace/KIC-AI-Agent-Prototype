@@ -16,7 +16,7 @@ from typing import Any, Literal, Protocol
 from pydantic import BaseModel, Field
 
 from kic_proxy_agent.engine.red_flags import detect_red_flags, detected_flag_ids
-from kic_proxy_agent.ingest.def14a_parser import ParsedDef14A, ParsedTable, parse_number
+from kic_proxy_agent.ingest.def14a_parser import ParsedDef14A, ParsedTable, XbrlFact, parse_number
 from kic_proxy_agent.schemas import AgendaItem
 
 # 열 KEY와 머리말 패턴 (위에서부터 먼저 맞는 것). total 외 7개가 SCT 구성 항목.
@@ -913,6 +913,54 @@ def peo_pay_yoy(ex: CompExtraction, parsed: ParsedDef14A) -> dict[str, Any]:
     }
 
 
+_CO_TSR = "ecd:TotalShareholderRtnAmt"
+_PEER_TSR = "ecd:PeerGroupTotalShareholderRtnAmt"
+
+
+def pvp_tsr(parsed: ParsedDef14A, year: int | None) -> dict[str, Any]:
+    """PvP 표의 차원 없는 누적 TSR($100 투자 기준) → company_tsr_pct·peer_median_tsr_pct (#133).
+
+    year(peo_pay_yoy 기준 연도)에 두 태그가 다 있으면 그해, 없으면 둘 다 있는 최신 회계연도.
+    같은 회계연도에 사실이 여럿이면 end_date가 늦은 것. 둘 중 하나라도 없으면 빈 dict.
+    PvP 피어 TSR은 피어그룹 지수 수익률이다(중앙값 아님) — 키 이름은 tier_engine 입력에 맞춘다.
+    """
+    found: dict[str, dict[int, tuple[str, XbrlFact]]] = {_CO_TSR: {}, _PEER_TSR: {}}
+    for f in parsed.ecd_facts():
+        ctx = parsed.contexts.get(f.context_ref)
+        if f.name not in found or f.value is None or ctx is None or ctx.dims:
+            continue
+        end = (ctx.end_date or ctx.instant or "").strip()
+        fy = fiscal_year_of(end)
+        if fy is None:
+            continue
+        prev = found[f.name].get(fy)
+        if prev is None or end > prev[0]:
+            found[f.name][fy] = (end, f)
+    years = set(found[_CO_TSR]) & set(found[_PEER_TSR])
+    if not years:
+        return {}
+    fy = year if year in years else max(years)
+    co, peer = found[_CO_TSR][fy][1], found[_PEER_TSR][fy][1]
+    return {
+        "company_tsr_pct": round(co.value - 100.0, 2),
+        "peer_median_tsr_pct": round(peer.value - 100.0, 2),
+        "tsr_sources": [
+            {
+                "tag": f.name,
+                "context_ref": f.context_ref,
+                "end_date": end,
+                "fiscal_year": fy,
+                "raw_value": f.value,
+                "doc_id": f.doc_id,
+                "section": f.section,
+                "row": f.row,
+                "col": f.col,
+            }
+            for end, f in (found[_CO_TSR][fy], found[_PEER_TSR][fy])
+        ],
+    }
+
+
 def enrich_say_on_pay(agenda: AgendaItem, parsed: ParsedDef14A, ex: CompExtraction) -> AgendaItem:
     """보수 안건에 SCT 추출 결과·레드 플래그(CDA·SCT 각주 원문)·원문 ID를 붙인 사본."""
     hits = []
@@ -923,7 +971,10 @@ def enrich_say_on_pay(agenda: AgendaItem, parsed: ParsedDef14A, ex: CompExtracti
         hits += detect_red_flags(fn.text, doc_id=fn.doc_id, section=fn.section)
     peo = peo_total(ex, parsed)
     facts = dict(agenda.extracted_facts)
-    facts.update(peo_pay_yoy(ex, parsed))
+    yoy = peo_pay_yoy(ex, parsed)
+    facts.update(yoy)
+    yoy_year = yoy["ceo_pay_sources"][0]["year"] if yoy else None
+    facts.update(pvp_tsr(parsed, yoy_year))
     facts["sct"] = {
         "confidence": ex.confidence,
         "source": ex.source,
