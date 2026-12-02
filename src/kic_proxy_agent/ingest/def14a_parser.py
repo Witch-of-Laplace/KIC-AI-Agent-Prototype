@@ -44,14 +44,27 @@ CANONICAL_SECTIONS: list[tuple[str, str, re.Pattern[str]]] = [
     ),
 ]
 _CANONICAL_KEYS = {key for key, _, _ in CANONICAL_SECTIONS}
-_PROPOSAL = re.compile(
-    r"^(?:proposal|item)\s*(?:no\.?|number|#)?\s*(\d{1,2}|[a-z]+)\b", re.IGNORECASE
+# 안건 번호 앞: 목차 번호 "19. "(CPAY), 괄호 "(Item 1)"(EL·TREX), "Proxy Item No. 3"(ITT) (#123)
+# 괄호는 번호 바로 뒤에서 닫힐 때만 ("(Item 1 on Proxy Card)"(CHTR)는 안건 헤딩이 아니다)
+_PROP_LEAD = (
+    r"(?:\d{1,2}\.\s+)?"
+    r"(?:\((?=\s*(?:proxy\s+)?(?:proposal|item)\s*(?:no\.?|number|#)?\s*\w+\s*\)))?"
+    r"(?:proxy\s+)?(?:proposal|item)\s*(?:no\.?|number|#)?\s*"
 )
+_PROPOSAL = re.compile(rf"^{_PROP_LEAD}(\d{{1,2}}|[a-z]+)\b", re.IGNORECASE)
 _WORDS = (
     "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen "
     "sixteen seventeen eighteen nineteen twenty"
 )
 _WORD_NUM = {w: i for i, w in enumerate(_WORDS.split(), 1)}
+# 로마 숫자 안건 헤딩 "ITEM II"(THG) — 대문자일 때만 (#123)
+_ROMAN = "I II III IV V VI VII VIII IX X XI XII XIII XIV XV"
+_ROMAN_NUM = {r: i for i, r in enumerate(_ROMAN.split(), 1)}
+_PROP_NUM = rf"(?:proxy\s+)?(?:proposal|item)\s*(?:no\.?|number|#)?\s*(\d{{1,2}}|{_WORDS.replace(' ', '|')})"
+# 제목 끝 괄호 번호 "Advisory Vote to Approve Executive Compensation (Item 3)"(EL),
+# "ELECTION OF DIRECTORS (PROXY ITEM NO. 1)"(ITT) / 괄호 번호뿐인 줄 "(Item 3)"
+PROP_TAIL = re.compile(rf"\(\s*{_PROP_NUM}\s*\)[\s\u200b\ufeff]*$", re.IGNORECASE)
+_PAREN_BARE = re.compile(rf"^\(\s*{_PROP_NUM}\s*\)$", re.IGNORECASE)
 _FN_DEF = re.compile(r"^\s*(\(\d{1,2}\)|\([a-z]\)|\*{1,3}|†|‡|§)\s*(\S.*)?$", re.DOTALL)
 _FN_REF = re.compile(r"\((\d{1,2}|[a-z])\)|\*{1,3}|†|‡|§")
 _MEETING = re.compile(
@@ -72,7 +85,7 @@ _MAX_HEADING = 150
 # 굵지 않은 안건 헤딩(글자 크기·색으로만 구분, 표 첫 행 등): "ITEM 1— ELECTION OF DIRECTORS",
 # "PROPOSAL NO. 1: ...", "Proposal 4 – ...". 나머지 글이 제목처럼(소문자 일반 단어가 적게) 보일 때만.
 _PROP_HEAD = re.compile(
-    rf"^(?:proposal|item)\s*(?:no\.?|number|#)?\s*(\d{{1,2}}|{_WORDS.replace(' ', '|')})\b\.?"
+    rf"^{_PROP_LEAD}(\d{{1,2}}|{_WORDS.replace(' ', '|')})\b\.?\)?"
     r"\s*[:\-–—]*\s*(.*)$",
     re.IGNORECASE | re.DOTALL,
 )
@@ -479,10 +492,9 @@ def _slug(s: str) -> str:
 
 def classify_heading(title: str) -> tuple[str, str]:
     """헤딩 텍스트 → (KEY, 표시 이름). 안건이면 PROP-n, 알려진 섹션이 아니면 slug."""
-    m = _PROPOSAL.match(title)
-    if m:
-        n = m.group(1).lower()
-        num = int(n) if n.isdigit() else _WORD_NUM.get(n)
+    for m in (_PROPOSAL.match(title), PROP_TAIL.search(title)):
+        n = m.group(1) if m else ""
+        num = int(n) if n.isdigit() else _WORD_NUM.get(n.lower()) or _ROMAN_NUM.get(n)
         if num:
             return f"PROP-{num}", title
     low = title.lower()
@@ -516,15 +528,62 @@ def _title_like(text: str) -> bool:
     return len(lower) <= len(words) // 4
 
 
+def _short_title(text: str) -> bool:
+    """번호 칸 옆의 문장형 제목 "Advisory vote on executive compensation."(SEIC): 대문자로 시작하는
+    한 문장(중간 마침표 없음), 짧은 글."""
+    t = text.strip().rstrip(".")
+    return 0 < len(t) <= 80 and t[0].isupper() and not re.search(r"[.;:]\s", t)
+
+
 def proposal_heading(text: str, bare_ok: bool = False) -> str | None:
     """굵기와 상관없이 안건 헤딩으로 볼 문구면 그 텍스트. '(continued)' 쪽머리·본문 문장은 None."""
     m = _PROP_HEAD.match(text)
-    if not m or re.search(r"continued", text, re.IGNORECASE) or len(text) > _MAX_HEADING:
+    if re.search(r"continued", text, re.IGNORECASE) or len(text) > _MAX_HEADING:
         return None
-    rest = m.group(2).strip()
+    if not m:
+        tail = PROP_TAIL.search(text)
+        return text if tail and _title_like(text[: tail.start()]) else None
+    rest = m.group(2).strip().strip("\u200b\ufeff ")  # 폭 없는 공백 "Proposal 2\u200b"(FDX)
     if (not rest and bare_ok) or (rest and _title_like(rest)):
         return text
     return None
+
+
+def _visible(item: _Para | _Table) -> str:
+    return item.text.strip("\u200b\ufeff ") if isinstance(item, _Para) else ""
+
+
+def _near(items: list[_Para | _Table], i: int, step: int) -> _Para | None:
+    """i 앞(step=-1)·뒤(+1)의 첫 글자 있는 문단 (폭 없는 공백 문단은 건너뛰고, 표를 만나면 None)."""
+    j = i + step
+    while 0 <= j < len(items):
+        it = items[j]
+        if isinstance(it, _Table):
+            return None
+        if _visible(it):
+            return it
+        j += step
+    return None
+
+
+def _title_line(item: _Para | None) -> str | None:
+    """안건 번호 줄과 합칠 제목 줄: 제목 꼴이고 그 자신은 번호 줄이 아니며 목차 링크가 아닐 때."""
+    if item is None or item.linked:
+        return None
+    text = _visible(item)
+    return text if _title_like(text) and not proposal_heading(text, bare_ok=True) else None
+
+
+def _same_prop_before(items: list[_Para | _Table], i: int, marks: dict[int, str]) -> bool:
+    """i 바로 앞(빈 문단 건너뜀) 항목이 이미 같은 번호 안건 헤딩인가 (헤딩 표 뒤 반복 번호 줄)."""
+    key = classify_heading(_visible(items[i]))[0]
+    j = i - 1
+    while j >= 0 and isinstance(items[j], _Para) and not _visible(items[j]):
+        j -= 1
+    if j < 0:
+        return False
+    head = marks.get(id(items[j])) or _heading_text(items[j])
+    return bool(head) and classify_heading(head)[0] == key
 
 
 def _proposal_marks(items: list[_Para | _Table]) -> tuple[dict[int, str], set[int]]:
@@ -537,6 +596,14 @@ def _proposal_marks(items: list[_Para | _Table]) -> tuple[dict[int, str], set[in
     marks: dict[int, str] = {}
     skip: set[int] = set()
     for i, item in enumerate(items):
+        if isinstance(item, _Para) and (paren := _PAREN_BARE.match(_visible(item))):
+            # 제목 줄 다음 괄호 번호 줄 "(Item 3)"(EL·ITT·TREX)은 "제목 (Item 3)" 헤딩 하나로
+            prev = _near(items, i, -1)
+            title = _title_line(prev) if prev is not None and id(prev) not in marks else None
+            marks[id(item)] = f"{title} {paren.group(0)}" if title else paren.group(0)
+            if title and prev is not None:
+                skip.add(id(prev))
+            continue
         if _heading_text(item) and isinstance(item, _Para):
             continue
         if isinstance(item, _Para):
@@ -548,20 +615,42 @@ def _proposal_marks(items: list[_Para | _Table]) -> tuple[dict[int, str], set[in
                     skip.update(id(it) for it in items[i + 1 : i + 3])
             elif title := proposal_heading(text):
                 marks[id(item)] = title
+            elif proposal_heading(_visible(item), bare_ok=True) and not _same_prop_before(
+                items, i, marks
+            ):
+                # 굵지 않은 번호뿐인 줄 "PROPOSAL 4" 바로 다음 줄이 제목일 때만 (EXEL·SOLS)
+                after = _near(items, i, 1)
+                if after is not None and (title := _title_line(after)):
+                    marks[id(item)] = f"{_visible(item)} — {title}"
+                    skip.add(id(after))
             continue
         if _heading_text(item):
             continue
         # 빈 칸·폭 없는 공백(\u200b)만 든 칸은 빼고 본다
-        rows = [[c for c in r if c.strip("\u200b\ufeff ")] for r in item.text_rows()]
+        rows = [
+            [c.strip("\u200b\ufeff ") for c in r if c.strip("\u200b\ufeff ")]
+            for r in item.text_rows()
+        ]
         rows = [r for r in rows if r][:3]
         for r, cells in enumerate(rows[:2]):
-            if len(cells) != 1:
-                continue
             nxt = rows[r + 1] if r + 1 < len(rows) else []
             bare = proposal_heading(cells[0], bare_ok=True) and not proposal_heading(cells[0])
-            if bare and len(nxt) == 1 and _title_like(nxt[0]):
-                marks[id(item)] = f"{cells[0]} — {nxt[0]}"
-                break
+            if bare and len(cells) <= 2:
+                # 번호 칸 옆 제목 칸(CG) 또는 다음 행 제목(APD: 옆 칸은 본문)
+                side, below = cells[1:], nxt if len(nxt) == 1 else []
+                cands = [c for c in side + below if _title_like(c)]
+                cands += [c for c in side if _short_title(c)]  # 문장형 제목은 마지막에
+                if title := next(iter(cands), None):
+                    marks[id(item)] = f"{cells[0]} — {title}"
+                    break
+                # 번호만 든 한 행 표 바로 다음 제목 문단 (SWKS)
+                after = _near(items, i, 1) if len(cells) == 1 and len(rows) == 1 else None
+                if after is not None and (title := _title_line(after)):
+                    marks[id(item)] = f"{cells[0]} — {title}"
+                    skip.add(id(after))
+                    break
+            if len(cells) != 1:
+                continue
             if title := proposal_heading(cells[0]):
                 marks[id(item)] = title
                 break
@@ -646,7 +735,7 @@ def parse_def14a(html: str | bytes, prefix: str = "SEC") -> ParsedDef14A:
     for i, item in enumerate(p.items):
         if id(item) in merged:
             continue
-        title = _heading_text(item) or marks.get(id(item))
+        title = marks.get(id(item)) or _heading_text(item)  # 합친 안건 헤딩이 먼저 (#123)
         soft = False
         if (
             not title
@@ -674,8 +763,8 @@ def parse_def14a(html: str | bytes, prefix: str = "SEC") -> ParsedDef14A:
             and prev.key.startswith("PROP-")
             and not prev.paras
             and not prev.tables
-            and proposal_heading(prev.heading.strip("\u200b﻿ "), bare_ok=True)
-            and not proposal_heading(prev.heading.strip("\u200b﻿ "))
+            and proposal_heading(prev.heading.strip("\u200b\ufeff "), bare_ok=True)
+            and not proposal_heading(prev.heading.strip("\u200b\ufeff "))
             and not classify_heading(title)[0].startswith("PROP-")
             and _title_like(title)
         ):

@@ -18,6 +18,7 @@ from typing import Any
 from kic_proxy_agent.ingest.comp_extract import CompExtraction, enrich_say_on_pay
 from kic_proxy_agent.ingest.def14a_parser import (
     _WORD_NUM,
+    PROP_TAIL,
     ParsedDef14A,
     ParsedTable,
     Section,
@@ -33,7 +34,11 @@ from kic_proxy_agent.schemas import AgendaItem, AgendaType, VoteChoice
 
 _I = re.IGNORECASE
 _PROP_KEY = re.compile(r"^PROP-(\d+)(?:-\d+)?$")
-_PREFIX = re.compile(r"^(?:proposal|item)\s*(?:no\.?|number|#)?\s*\w+\s*[:.\-–—]*\s*", _I)
+_PREFIX = re.compile(
+    r"^(?:\d{1,2}\.\s+)?\(?(?:proxy\s+)?(?:proposal|item)\s*(?:no\.?|number|#)?\s*\w+\s*\)?"
+    r"[\s:.\-–—]*",
+    _I,
+)
 # (패턴, 유형, proposal_kind) — 위에서부터 먼저 맞는 것. 주주제안은 보수 문구가 있어도 먼저 본다.
 _T = AgendaType
 _KINDS = [
@@ -42,14 +47,22 @@ _KINDS = [
         (r"(?:share|stock)holder proposal", _T.SHAREHOLDER_PROPOSAL, "shareholder_proposal"),
         # 보수 문맥의 빈도 투표만 (일반 본문의 "frequency"로 오분류하지 않게, #69 리뷰)
         (
-            r"say[- ]on[- ]frequency|frequency\b.*(?:compensation|say[- ]on[- ]pay|advisory)",
+            (
+                r"say[- ]on[- ]frequency|frequency\b.*(?:compensation|say[- ]on[- ]pay|advisory)|"
+                # "vote FOR an advisory vote on executive compensation every ONE year"(THG, #123)
+                r"(?:compensation|say[- ]on[- ]pay)\b.*\bevery\s+(?:one|two|three|[123])\s+years?\b"
+            ),
             _T.OTHER,
             "say_on_frequency",
         ),
         (
             (
                 r"executive (?:officer )?compensation|say[- ]on[- ]pay|"
-                r"compensation (?:paid to |of )?(?:our |the )?named executive"
+                r"compensation (?:paid to |of )?(?:our |the )?named executive|"
+                # 소유격·연도가 낀 "compensation of the Company's Named Executive Officers",
+                # "2025 compensation of Skyworks’ named executive officers" (#123)
+                r"compensation (?:paid to |awarded to |of )[^.;:]{0,60}?named executive|"
+                r"named executive officers?['’]? compensation"
             ),
             _T.SAY_ON_PAY,
             "say_on_pay",
@@ -85,6 +98,7 @@ _PROPONENT = re.compile(
     _I,
 )
 _PROPONENT_WINDOW = 3000
+_SOP_MARK = re.compile(r"advisory|non-?binding|say[- ]on[- ]pay|approv", _I)
 _PROP_REF = re.compile(
     rf"\b(?:proposals?|items?)\s+(?:no\.?\s*|number\s+)?(\d{{1,2}}|{'|'.join(_WORD_NUM)})\b", _I
 )
@@ -183,12 +197,22 @@ def _bare(heading: str) -> bool:
     return not _PREFIX.sub("", heading).strip(" —–-:\u200b\ufeff")
 
 
+def _joined(sec: Section, nxt: Section) -> str:
+    return f"{sec.heading} {nxt.heading}"
+
+
 def classify(sec: Section, nxt: Section | None = None) -> tuple[AgendaType, str] | None:
-    """헤딩 → 본문 앞 300자 (번호뿐인 헤딩이면 다음 소제목·본문까지) → (유형, proposal_kind)."""
+    """헤딩 → 본문 앞 300자 (번호뿐인 헤딩이면 다음 소제목·본문까지) → (유형, proposal_kind).
+
+    본문 없는 헤딩 뒤 소제목은 두 줄로 나뉜 제목의 나머지로 보고 이어 붙여 본다
+    ("PROPOSAL NO. 3 – ADVISORY VOTE ON" / "NAMED EXECUTIVE OFFICER COMPENSATION", #123)."""
     texts = [sec.heading, sec.text[:300]]
     if nxt is not None and _bare(sec.heading):
         texts += [nxt.heading, nxt.text[:300]]
+    elif nxt is not None and not sec.text.strip():
+        texts += [_joined(sec, nxt), nxt.text[:300]]
     for text in texts:
+        text = " ".join(text.split())  # 본문 줄바꿈 "Compensation\nof our Named …"(CME)
         for pat, kind, name in _KINDS:
             if pat.search(text):
                 return kind, name
@@ -197,7 +221,11 @@ def classify(sec: Section, nxt: Section | None = None) -> tuple[AgendaType, str]
 
 def _classify_prop(prop: _Prop) -> tuple[AgendaType, str] | None:
     cls = classify(prop.head, prop.span[1] if len(prop.span) > 1 else None)
-    if cls is None:
+    # 보수 문구가 있어도 자문·승인 표시가 없는 헤딩("IMPROVE EXECUTIVE COMPENSATION PROGRAM")은
+    # 제안자 문구가 있으면 주주제안이다 (#123)
+    heads = " ".join(s.heading for s in prop.span[:2])
+    sop_like = cls is not None and cls[1] == "say_on_pay" and not _SOP_MARK.search(heads)
+    if cls is None or sop_like:
         # 헤딩에 'shareholder proposal'이 없는 주주제안: 범위 앞부분에 제안자·Rule 14a-8 문구
         lead = "\n".join(s.text for s in prop.span)[:_PROPONENT_WINDOW]
         if _PROPONENT.search(lead):
@@ -257,7 +285,7 @@ def board_recommendation(
 
 
 def _invisible(cell: str) -> bool:
-    return not cell.strip("\u200b﻿ ")
+    return not cell.strip("\u200b\ufeff ")
 
 
 def summary_recommendation(parsed: ParsedDef14A, num: int) -> dict[str, Any] | None:
@@ -307,18 +335,29 @@ def summary_recommendation(parsed: ParsedDef14A, num: int) -> dict[str, Any] | N
 
 
 def _title(sec: Section) -> str:
-    return _PREFIX.sub("", sec.heading).strip(" \u200b\ufeff") or sec.heading
+    head = PROP_TAIL.sub("", sec.heading)  # "\uc81c\ubaa9 (Item 3)"\uc758 \ub05d \ubc88\ud638
+    return _PREFIX.sub("", head).strip(" \u200b\ufeff") or sec.heading
 
 
 def _prop_title(prop: _Prop) -> str:
     """번호뿐인 헤딩("Proposal One")이면 헤딩 바로 아래 제목 줄("Tesla Proposal to Elect …"),
     없으면 바로 다음 소제목을 제목으로."""
     if _bare(prop.head.heading):
-        first = prop.head.text.strip().split("\n", 1)[0].strip()
+        first = prop.head.text.strip(" \n\u200b\ufeff").split("\n", 1)[0].strip(" \u200b\ufeff")
         if first and len(first) <= 250 and not first.endswith((".", ":", ";")):
             return first
         if len(prop.span) > 1 and len(prop.span[1].heading) <= 150:
             return prop.span[1].heading
+    # 본문 없는 헤딩이 다음 소제목과 이어 붙여야 분류되면 두 줄로 나뉜 제목 (#123)
+    nxt = prop.span[1] if len(prop.span) > 1 else None
+    if (
+        nxt is not None
+        and not prop.head.text.strip()
+        and len(nxt.heading) <= 150
+        and classify(prop.head) is None
+        and classify(nxt.model_copy(update={"heading": _joined(prop.head, nxt), "text": ""}))
+    ):
+        return _title(prop.head) + " " + nxt.heading
     return _title(prop.head)
 
 
