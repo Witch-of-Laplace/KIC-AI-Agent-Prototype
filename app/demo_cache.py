@@ -5,16 +5,20 @@
 - 복원: 승인 화면이 LLM·SEC·DB 없이 캐시 파일만으로 같은 안건 카드를 그린다.
 - 기본 위치 `data/cache/demo/`는 .gitignore(data/cache/) 대상이라 커밋되지 않는다.
   배포 환경에서는 `KIC_DEMO_CACHE_DIR`로 바꿀 수 있다.
+- 배포 번들 `data/demo_cache/*.json.gz`는 커밋한다. 환경 변수가 없고 기본 폴더가 비어 있으면
+  화면이 이 번들을 읽으므로, 저장소만 받아 배포해도 캐시 모드가 바로 돈다.
 
 실행:
     uv run python app/demo_cache.py acorp bcorp
     uv run python scripts/run_real_15.py --demo-cache data/cache/demo   # 실기업 15곳 (#30 오프라인)
+    uv run python app/demo_cache.py --bundle-from data/cache/demo      # 배포 번들(gzip) 갱신
     streamlit run app/streamlit_app.py   # 사이드바에서 '데모 캐시' 모드 선택
 """
 
 from __future__ import annotations
 
 import argparse
+import gzip
 import json
 import os
 import sys
@@ -34,6 +38,8 @@ from kic_proxy_agent.graph.state import MeetingGraphState
 CACHE_VERSION = 1
 DEFAULT_CACHE_DIR = ROOT / "data" / "cache" / "demo"
 CACHE_DIR_ENV = "KIC_DEMO_CACHE_DIR"
+BUNDLED_CACHE_DIR = ROOT / "data" / "demo_cache"  # 커밋된 배포용 gzip 번들
+CACHE_SUFFIXES = (".json", ".json.gz")
 SAMPLE_REFS = ("acorp", "bcorp")
 DEFAULT_GOAL = "이번 주 마감 주총의 반대 후보와 근거를 정리해줘"
 # 캐시 화면이 안건 카드를 그리는 데 꼭 필요한 키 (Block 1~4에서 멈춘 상태는 거부)
@@ -94,11 +100,20 @@ def save_cache(path: Path, state: dict[str, Any], *, source: str, meeting_ref: s
     return path
 
 
+def _read_text(path: Path) -> str:
+    if path.name.endswith(".gz"):
+        return gzip.decompress(path.read_bytes()).decode("utf-8")
+    return path.read_text(encoding="utf-8")
+
+
 def load_cache(path: Path) -> tuple[dict[str, Any], dict[str, Any]]:
-    """(그래프 상태, 메타데이터)를 돌려준다. 메타데이터는 source·meeting_ref·saved_at."""
+    """(그래프 상태, 메타데이터)를 돌려준다. 메타데이터는 source·meeting_ref·saved_at.
+
+    `.json.gz`(배포 번들)도 같은 형식으로 읽는다.
+    """
     try:
-        payload = json.loads(Path(path).read_text(encoding="utf-8"))
-    except json.JSONDecodeError as exc:
+        payload = json.loads(_read_text(Path(path)))
+    except (json.JSONDecodeError, gzip.BadGzipFile, EOFError, UnicodeDecodeError) as exc:
         raise DemoCacheError(f"캐시 JSON을 읽을 수 없습니다: {path}") from exc
     if not isinstance(payload, dict):
         raise DemoCacheError(f"캐시 최상위가 객체가 아닙니다: {path}")
@@ -106,9 +121,49 @@ def load_cache(path: Path) -> tuple[dict[str, Any], dict[str, Any]]:
     return payload_to_state(payload), meta
 
 
+def _caches_in(directory: Path) -> list[Path]:
+    if not directory.is_dir():
+        return []
+    return sorted(p for p in directory.iterdir() if p.is_file() and p.name.endswith(CACHE_SUFFIXES))
+
+
 def list_caches(directory: Path | None = None) -> list[Path]:
-    directory = Path(directory) if directory is not None else cache_dir()
-    return sorted(directory.glob("*.json")) if directory.is_dir() else []
+    """캐시 파일 목록. 폴더를 안 주면 KIC_DEMO_CACHE_DIR, 없으면 기본 폴더 → 비었으면 배포 번들."""
+    if directory is not None:
+        return _caches_in(Path(directory))
+    if os.environ.get(CACHE_DIR_ENV):
+        return _caches_in(cache_dir())
+    return _caches_in(DEFAULT_CACHE_DIR) or _caches_in(BUNDLED_CACHE_DIR)
+
+
+def cache_label(path: Path) -> str:
+    """선택 상자 표시 이름: `real_AAPL.json.gz` → `real_AAPL`."""
+    name = Path(path).name
+    for suffix in sorted(CACHE_SUFFIXES, key=len, reverse=True):
+        if name.endswith(suffix):
+            return name[: -len(suffix)]
+    return name
+
+
+def bundle_caches(src_dir: Path, out_dir: Path) -> list[Path]:
+    """src_dir의 캐시를 검증(load_cache)한 뒤 공백 없는 JSON을 gzip(mtime=0)으로 out_dir에 쓴다.
+
+    같은 입력이면 같은 바이트가 나와 다시 묶어도 git diff가 생기지 않는다.
+    """
+    sources = _caches_in(Path(src_dir))
+    if not sources:
+        raise DemoCacheError(f"묶을 캐시가 없습니다: {src_dir}")
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    written = []
+    for src in sources:
+        load_cache(src)  # 현재 스키마로 복원되는 파일만 번들에 넣는다
+        payload = json.loads(_read_text(src))
+        data = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        dst = out_dir / f"{cache_label(src)}.json.gz"
+        dst.write_bytes(gzip.compress(data, compresslevel=9, mtime=0))
+        written.append(dst)
+    return written
 
 
 def run_mock_sample(meeting_ref: str, *, user_goal: str = DEFAULT_GOAL) -> dict[str, Any]:
@@ -140,8 +195,24 @@ def run_mock_sample(meeting_ref: str, *, user_goal: str = DEFAULT_GOAL) -> dict[
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Mock 샘플 주총 결과를 데모 캐시로 저장")
     parser.add_argument("samples", nargs="*", choices=SAMPLE_REFS, help="기본: 전부")
-    parser.add_argument("--out-dir", type=Path, default=None, help="기본: KIC_DEMO_CACHE_DIR")
+    parser.add_argument(
+        "--out-dir",
+        type=Path,
+        default=None,
+        help="기본: KIC_DEMO_CACHE_DIR (--bundle-from이면 data/demo_cache)",
+    )
+    parser.add_argument(
+        "--bundle-from",
+        type=Path,
+        default=None,
+        help="이 폴더의 캐시를 배포 번들(.json.gz)로 묶는다 (샘플 실행 안 함)",
+    )
     args = parser.parse_args(argv)
+    if args.bundle_from is not None:
+        written = bundle_caches(args.bundle_from, args.out_dir or BUNDLED_CACHE_DIR)
+        total = sum(p.stat().st_size for p in written)
+        print(f"번들 {len(written)}개 ({total / 1e6:.2f} MB) -> {written[0].parent}")
+        return 0
     args.out_dir = args.out_dir or cache_dir()
     for ref in args.samples or SAMPLE_REFS:
         state = run_mock_sample(ref)

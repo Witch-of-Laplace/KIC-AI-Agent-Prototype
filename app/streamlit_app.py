@@ -22,13 +22,21 @@ sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "app"))
 
 import streamlit as st
-from demo_cache import DemoCacheError, cache_dir, list_caches, load_cache, save_cache
+from demo_cache import (
+    DemoCacheError,
+    cache_dir,
+    cache_label,
+    list_caches,
+    load_cache,
+    save_cache,
+)
 from langgraph.types import Command
 
 from kic_proxy_agent.db import make_checkpointer, make_memory_store
 from kic_proxy_agent.engine.approval import (
     ApprovalError,
     evidence_locations,
+    format_holding_weight,
     format_location_md,
     is_finished,
     render_vote_instruction_csv,
@@ -69,14 +77,29 @@ def get_graph():
     return st.session_state.graph, st.session_state.thread_cfg
 
 
+def _md(text: str) -> str:
+    """원문·초안 글을 Markdown에 넣을 때 $를 이스케이프한다 (SCT 표의 $가 LaTeX 수식으로 바뀌지 않게)."""
+    return str(text).replace("$", "\\$")
+
+
 def _render_card(meeting, res) -> None:
     """Tier 2/3 요약 카드 (30초 검토): 요약·논거 한 줄·인용 원문 위치."""
     with st.container(border=True):
-        st.markdown(f"**요약**: {res.selected_draft.summary}")
-        st.caption(f"반대/대안 논거: {res.selected_draft.counter_argument}")
+        st.markdown(f"**요약**: {_md(res.selected_draft.summary)}")
+        st.caption(f"반대/대안 논거: {_md(res.selected_draft.counter_argument)}")
         locs = [loc for loc in evidence_locations(meeting, res) if loc["cited"]]
         if locs:
             st.markdown("원문 위치: " + " / ".join(format_location_md(loc) for loc in locs))
+
+
+def _widget_ns(cfg, state) -> str:
+    """위젯 키 이름공간: 주총 ID + 실행 thread(캐시 모드는 'cache').
+
+    안건 ID(AG-01 등)는 회사마다 겹쳐서, 키를 안건 ID만으로 두면 앞서 본 주총의 최종 Tier·결정 값이
+    다음 주총 같은 ID 안건의 기본값을 덮는다.
+    """
+    thread = (cfg or {}).get("configurable", {}).get("thread_id", "cache")
+    return f"{state['meeting'].meeting_id}:{thread}"
 
 
 def _render_questions(graph, cfg, state, readonly: bool = False) -> None:
@@ -84,7 +107,9 @@ def _render_questions(graph, cfg, state, readonly: bool = False) -> None:
     st.warning("공개 자료만으로 판단할 수 없는 안건이 있어 담당자 답변이 필요합니다.")
     answers = {}
     for aid, question in state["pending_human_questions"].items():
-        answers[aid] = st.text_area(f"[{aid}] 담당자 질문: {question}", key=f"qa_{aid}")
+        answers[aid] = st.text_area(
+            f"[{aid}] 담당자 질문: {question}", key=f"qa_{aid}@{_widget_ns(cfg, state)}"
+        )
     if st.button("답변 제출", disabled=readonly or not all(a.strip() for a in answers.values())):
         resume = {aid: ans.strip() for aid, ans in answers.items()}
         st.session_state.state = graph.invoke(Command(resume=resume), config=cfg)
@@ -121,9 +146,13 @@ def _load_cached_state():
         st.header("데모 캐시")
         caches = list_caches()
         if not caches:
-            st.info("캐시가 없습니다. `uv run python app/demo_cache.py`로 Mock 샘플을 저장하세요.")
+            st.info(
+                "캐시가 없습니다. `uv run python app/demo_cache.py`로 Mock 샘플을 저장하거나 "
+                "KIC_DEMO_CACHE_DIR를 확인하세요."
+            )
             return None
-        path = st.selectbox("캐시 파일", options=caches, format_func=lambda p: p.name)
+        path = st.selectbox("캐시 파일", options=caches, format_func=cache_label)
+        st.caption(f"읽는 폴더: {path.parent.name}/")
     try:
         state, meta = load_cache(path)
     except (DemoCacheError, OSError, ValueError) as exc:
@@ -187,13 +216,13 @@ def _render_state(graph, cfg, state, readonly: bool) -> None:
         return
     st.subheader(
         f"{meeting.company_name} ({meeting.ticker}) — 주총일 {meeting.meeting_date} "
-        f"| 13F 근사 비중 {meeting.kic_holding_weight_bps:.1f}bps"
+        f"| 13F 근사 비중 {format_holding_weight(meeting.kic_holding_weight_bps)}"
     )
 
     syn = state.get("synthesis")
     if syn and syn.issues:
         for issue in syn.issues:
-            st.warning(f"**[Block 11 Synthesis {issue.issue_id}]** {issue.description}")
+            st.warning(f"**[Block 11 Synthesis {issue.issue_id}]** {_md(issue.description)}")
 
     # 그래프가 END에 도달해 결재 요약이 나오면 종료된 thread로 resume하지 않도록 버튼을 잠근다
     finished = is_finished(state)
@@ -204,10 +233,19 @@ def _render_state(graph, cfg, state, readonly: bool) -> None:
         state["agenda_results"].values(),
         key=lambda r: (int(r.final_tier), r.agenda.proposal_number),
     )
+    # 승인 저장한 안건은 배지로 표시한다 (다시 저장하면 그 안건 결정을 고쳐 쓴다)
+    decided = state.get("human_decisions") or {}
+    ns = _widget_ns(cfg, state)
+    if decided and not finished:
+        st.caption(f"승인 저장 {len(decided)}/{len(results)}건 — 전 안건을 저장하면 결재 요약 생성")
 
     for res in results:
         aid = res.agenda.agenda_id
+        wid = f"{aid}@{ns}"  # 주총·실행마다 다른 위젯 키 (같은 AG-xx 값이 새지 않게)
         badges = [f"Tier {int(res.final_tier)}"]
+        if aid in decided:
+            vote = decided[aid].final_vote or res.selected_draft.recommended_vote
+            badges.append(f"승인 저장됨({vote.value.upper()})")
         if res.judgment_deferred:
             badges.append("판단 보류")
         if res.differs_from_agency:
@@ -216,7 +254,7 @@ def _render_state(graph, cfg, state, readonly: bool) -> None:
             badges.append("Tier 3 표본 검사")
 
         with st.expander(
-            f"[{' | '.join(badges)}] 안건 {res.agenda.proposal_number}: {res.agenda.title} "
+            f"[{' | '.join(badges)}] 안건 {res.agenda.proposal_number}: {_md(res.agenda.title)} "
             f"— 초안: {res.selected_draft.recommended_vote.value.upper()}",
             expanded=(res.final_tier == Tier.TIER_1),
         ):
@@ -229,14 +267,14 @@ def _render_state(graph, cfg, state, readonly: bool) -> None:
             with col1 if tier1 else col1.popover("상세 보기 (근거 전체)"):
                 budget = res.plan.budget
                 st.caption(
-                    f"Planner 가설: {res.plan.hypothesis} | "
+                    f"Planner 가설: {_md(res.plan.hypothesis)} | "
                     f"예산(탐색 {budget.max_search_turns}턴, 초안 {budget.draft_samples}회, "
                     f"탐색생략={budget.skip_investigation}) | 재탐색 {res.replan_count}회"
                 )
                 if res.agency_rec_diff:
-                    st.info(f"**대행사 권고 2차 검증**: {res.agency_rec_diff}")
-                st.markdown(f"**요약**: {res.selected_draft.summary}")
-                st.markdown(f"**반대/대안 논거**: {res.selected_draft.counter_argument}")
+                    st.info(f"**대행사 권고 2차 검증**: {_md(res.agency_rec_diff)}")
+                st.markdown(f"**요약**: {_md(res.selected_draft.summary)}")
+                st.markdown(f"**반대/대안 논거**: {_md(res.selected_draft.counter_argument)}")
                 if res.selected_draft.cited_precedent_ids:
                     st.markdown(
                         f"**인용 선례**: `{', '.join(res.selected_draft.cited_precedent_ids)}`"
@@ -244,20 +282,20 @@ def _render_state(graph, cfg, state, readonly: bool) -> None:
                 st.markdown("**근거 인용 주장**:")
                 for claim in res.selected_draft.claims:
                     st.write(
-                        f"- {claim.statement} `근거: {claim.evidence_ids}` `조항: {claim.rule_ids}`"
+                        f"- {_md(claim.statement)} `근거: {claim.evidence_ids}` `조항: {claim.rule_ids}`"
                     )
                 st.markdown("**원문 위치 (직접 확인 필수)**:")
                 for loc in evidence_locations(meeting, res):
                     st.markdown(f"- {format_location_md(loc)}")
-                    st.caption(loc["snippet"])
+                    st.caption(_md(loc["snippet"]))
 
             with col2:
                 st.markdown("**담당자 판단 · 추가 조사 지시**")
                 follow_up = st.text_input(
-                    "추가 조사 지시 (해당 안건만 Block 6 재계획)", key=f"instr_{aid}"
+                    "추가 조사 지시 (해당 안건만 Block 6 재계획)", key=f"instr_{wid}"
                 )
                 if st.button(
-                    "해당 안건만 재조사", key=f"reinv_{aid}", disabled=readonly or finished
+                    "해당 안건만 재조사", key=f"reinv_{wid}", disabled=readonly or finished
                 ):
                     st.session_state.state = graph.invoke(
                         Command(
@@ -280,38 +318,38 @@ def _render_state(graph, cfg, state, readonly: bool) -> None:
                     index=[v.value for v in VoteChoice].index(
                         res.selected_draft.recommended_vote.value
                     ),
-                    key=f"vote_{aid}",
+                    key=f"vote_{wid}",
                 )
                 tier_override = st.selectbox(
                     "최종 Tier (사람만 하향 가능)",
                     options=[1, 2, 3],
                     index=int(res.final_tier) - 1,
-                    key=f"tier_{aid}",
+                    key=f"tier_{wid}",
                 )
                 engagement = st.checkbox(
                     "관여 플래그(찬성 시 관여 대상 등록)",
                     value=res.selected_draft.engagement_flag,
-                    key=f"eng_{aid}",
+                    key=f"eng_{wid}",
                 )
                 confirm_lessons = st.checkbox(
                     "발견된 교훈 메모리 확정 (다음 기업 계획 반영)",
                     value=False,
-                    key=f"les_{aid}",
+                    key=f"les_{wid}",
                 )
                 exclude_prec = st.checkbox(
                     "선례에서 제외 (excluded)",
                     value=False,
-                    key=f"exc_{aid}",
+                    key=f"exc_{wid}",
                 )
                 sample_err = False
                 if res.final_tier == Tier.TIER_3:
                     sample_err = st.checkbox(
                         "Tier 3 표본 오류 발견 (해당 유형 Tier 2 격상)",
                         value=False,
-                        key=f"err_{aid}",
+                        key=f"err_{wid}",
                     )
                 rationale = st.text_area(
-                    "승인 사유 (필수 — 사유를 쓴 승인만 선례로 확정)", key=f"rat_{aid}"
+                    "승인 사유 (필수 — 사유를 쓴 승인만 선례로 확정)", key=f"rat_{wid}"
                 )
                 try:
                     reason = validate_approval(HumanAction.APPROVE, rationale)
@@ -322,7 +360,7 @@ def _render_state(graph, cfg, state, readonly: bool) -> None:
                     (st.error if rationale.strip() else st.caption)(reason_error)
                 if st.button(
                     "이 안건 승인 저장",
-                    key=f"approve_{aid}",
+                    key=f"approve_{wid}",
                     disabled=readonly or finished or reason_error is not None,
                 ):
                     changed = (
@@ -355,7 +393,7 @@ def _render_state(graph, cfg, state, readonly: bool) -> None:
     if state.get("deliverable"):
         deliverable = state["deliverable"]
         st.success("전 안건 승인 완료! Block 13 결재 요약 및 투표 지시 파일이 생성되었습니다.")
-        st.markdown(deliverable.executive_summary_md)
+        st.markdown(_md(deliverable.executive_summary_md))
         csv_text = render_vote_instruction_csv(deliverable)
         col_md, col_csv = st.columns(2)
         col_md.download_button(

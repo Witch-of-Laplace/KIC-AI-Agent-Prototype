@@ -158,8 +158,14 @@ def test_streamlit_approval_button_needs_reason(tmp_path: Path) -> None:
         at.session_state[k] = v
     at.run()
     assert not at.exception
-    agenda = "AG-01"
+    agenda = f"AG-01@{state['meeting'].meeting_id}:test-ui"  # 위젯 키 = 안건@주총:thread (#34)
     approve_btn, reason_box = f"approve_{agenda}", f"rat_{agenda}"
     assert at.button(approve_btn).disabled
     at.text_area(reason_box).input("원문 확인 후 승인").run()
     assert not at.button(approve_btn).disabled
+
+
+def test_holding_weight_zero_is_shown_as_unknown() -> None:
+    """0bps는 스키마 기본값(13F 미연결)과 구분되지 않아 숫자로 단정하지 않는다 (#34 실기업 캐시)."""
+    assert ap.format_holding_weight(24.5) == "24.5bps"
+    assert "미확인" in ap.format_holding_weight(0.0)
