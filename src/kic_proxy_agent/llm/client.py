@@ -494,12 +494,19 @@ class MockAgentLLMClient:
             footnote_docs = [e for e in evidences if e.kind == "footnote"]
             response_docs = [e for e in evidences if "RESP" in e.doc_id or "DEFA" in e.doc_id]
             has_perf_one_off = any(
-                "one-time" in e.snippet.lower() and "performance" in e.snippet.lower()
+                "one-time" in e.snippet.lower()
+                and "performance" in e.snippet.lower()
+                and ("$7.5m" in e.snippet.lower() or "100% performance-vested" in e.snippet.lower())
                 for e in footnote_docs
             )
             has_discretionary_no_perf = any(
                 "discretionary" in e.snippet.lower() and "no performance" in e.snippet.lower()
                 for e in footnote_docs
+            )
+            yoy_label = (
+                f"{raw_yoy:+.1f}% YoY 급증"
+                if (raw_yoy is not None and raw_yoy >= 20.0)
+                else (f"{raw_yoy:+.1f}% YoY 변동" if raw_yoy is not None else "변동(원문 미확정)")
             )
             non_empty_ev_ids = {e.doc_id for e in evidences if e.snippet.strip()}
             table_id = (
@@ -523,13 +530,13 @@ class MockAgentLLMClient:
                     engagement_flag=False,
                     confidence=0.89,
                     summary=(
-                        f"CEO 보수 {effective_yoy:+.1f}% YoY 급증 및 각주({fn_id}) 확인 결과 "
+                        f"CEO 보수 {yoy_label} 및 각주({fn_id}) 확인 결과 "
                         f"성과조건 없는 재량 특별 보상으로 확인되어 반대 초안을 제시합니다.{peer_note}"
                     ),
                     claims=[
                         Claim(
                             statement=(
-                                f"CEO 총보수가 {effective_yoy:+.1f}% 증가했으나 각주({fn_id})상 "
+                                f"CEO 보수 {yoy_label} 관련 각주({fn_id})상 "
                                 "성과 조건 없는 일회성 재량 보너스가 포함됨."
                             ),
                             evidence_ids=[table_id, fn_id],
