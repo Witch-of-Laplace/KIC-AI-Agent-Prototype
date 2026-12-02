@@ -191,6 +191,9 @@ class DirectorRecord(BaseModel):
     # 이름에 'Compensation'이 없지만 원문(약칭 정의·Compensation Committee Interlocks 단락)이
     # 보수위원회로 밝힌 위원회 (NVDA 'CC', WFC 'Human Resources', MRVL 'ECC')
     comp_committees: list[str] = Field(default_factory=list)
+    # 보수위원회 보고서 서명("The Compensation Committee / Dion J. Weisler (Chair) …")에서 읽은 값.
+    # 위원회 표가 그림이라 committees를 못 읽은 회사(TMO)용 (#144)
+    comp_report_chair: bool = False
     attendance_pct: float | None = None
     attendance_below_75: bool | None = None  # 수치 없이 "at least 75%"/"fewer than 75%"만 있을 때
     sources: dict[str, SourceRef] = Field(default_factory=dict)  # 필드 이름 → 원문 위치
@@ -209,6 +212,11 @@ class DirectorRecord(BaseModel):
             comp = [c for c in self.committees if _COMP.search(c) or c in self.comp_committees]
             facts["is_comp_committee_member"] = bool(comp)
             facts["is_comp_committee_chair"] = any(c in comp for c in self.committee_chairs)
+        if "comp_committee_report" in self.sources:  # 서명자는 보수위원 (#144)
+            facts["is_comp_committee_member"] = True
+            facts["is_comp_committee_chair"] = (
+                bool(facts.get("is_comp_committee_chair")) or self.comp_report_chair
+            )
         facts["fact_sources"] = {k: v.model_dump() for k, v in self.sources.items()}
         return facts
 
@@ -922,6 +930,53 @@ def _read_attendance(
                 _set(rec, "attendance_below_75", True, src, override=True)
 
 
+_CHAIR_MARK = re.compile(r"\((?:Chair|Chairman|Chairperson|Chairwoman)\)")
+
+
+def _read_comp_report(
+    parsed: ParsedDef14A, roster: list[DirectorRecord], comp_aliases: frozenset[str]
+) -> None:
+    """보수위원회 보고서 서명 표: 표 바로 앞 글의 마지막 줄이 짧은 서명 줄("The Compensation
+    Committee")이고, 칸에 '<이름> (Chair)'만 있을 때(다른 위원회 이름이 든 위원회 소개 칸 제외).
+    서명자 = 보수위원, '(Chair)' 바로 앞 이름 = 위원장 (#144)."""
+    for t in parsed.tables:
+        last = re.split(r"\s/\s|\n", (t.caption or "").strip())[-1].strip(" :").lower()
+        last = re.sub(r"^(?:the|submitted by the)\s+", "", last)
+        if (
+            len(last) > 60
+            or "committee" not in last
+            or not (_COMP.search(last) or last.replace(" committee", "") in comp_aliases)
+        ):
+            continue
+        cells = [
+            c
+            for r in t.rows
+            for c in r
+            if c and _CHAIR_MARK.search(c) and not re.search(r"committee", c, re.IGNORECASE)
+        ]
+        if not cells:
+            continue
+        src = SourceRef(doc_id=t.doc_id, section=t.section)
+        for c in cells:
+            for rec in roster:
+                if full_name_in(rec, c):
+                    rec.sources.setdefault("comp_committee_report", src)
+            for m in _CHAIR_MARK.finditer(c):
+                before = c[: m.start()][-60:]
+                words = _parts(before)
+                rec = next(
+                    (
+                        r
+                        for r in roster
+                        if words and words[-1] == _surname(r) and full_name_in(r, before)
+                    ),
+                    None,
+                )
+                if rec:
+                    rec.comp_report_chair = True
+                    rec.sources["comp_committee_report"] = src
+
+
 def extract_directors(parsed: ParsedDef14A) -> DirectorExtraction:
     """이사별 독립성·겸직·위원회·출석 + 값마다 doc_id·section. 로스터 밖 이름은 경고."""
     sections = {s.doc_id: s for s in parsed.sections}
@@ -1004,6 +1059,7 @@ def extract_directors(parsed: ParsedDef14A) -> DirectorExtraction:
         if hits:
             rec.comp_committees = hits
             rec.sources["comp_committees"] = comp[hits[0].lower()]
+    _read_comp_report(parsed, roster, frozenset(comp))
 
     texts = [(s.text, SourceRef(doc_id=s.doc_id, section=s.name)) for s in parsed.sections]
     texts += [(f.text, SourceRef(doc_id=f.doc_id, section=f.section)) for f in parsed.footnotes]
