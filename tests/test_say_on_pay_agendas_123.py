@@ -1,4 +1,4 @@
-"""이슈 #123: 평가 표본에서 SAY_ON_PAY 안건이 빠지던 원인 (분류 정규식·안건 헤딩 감지).
+"""이슈 #123: 평가 표본에서 SAY_ON_PAY 안건이 빠지던 원인 (분류 정규식·안건 헤딩 감지·번호 없는 안건).
 
 발췌는 평가 표본 DEF 14A 원문 구조를 줄인 합성 HTML이다 (회사명은 주석에만).
 """
@@ -213,3 +213,68 @@ def test_split_heading_join_and_shareholder_comp_proposal_stay_out_of_say_on_pay
     kinds = {a.proposal_number: a.extracted_facts["proposal_kind"] for a in _sop(html)[1].agendas}
     assert kinds["2"] == "equity_plan" and kinds["3"] == "say_on_pay"
     assert kinds["5"] == "shareholder_proposal"  # 1754301
+
+
+def test_unnumbered_say_on_pay_from_resolution_with_number_from_summary() -> None:
+    # TMUS·PRU: 안건 헤딩이 그림이라 결의문만 있다. 번호는 요약표의 번호 언급 하나에서
+    html = (
+        T_ROW.format("ITEM 3 – ADVISORY VOTE TO APPROVE NAMED EXECUTIVE OFFICER COMPENSATION", "30")
+        + "<p><b>Proposal 2: Ratification of Auditors</b></p><p>Ratify Synth LLP.</p>"
+        "<p><b>Table of Contents</b></p>"
+        "<p>The Board recommends a vote AGAINST the shareholder proposal on board chair.</p>"
+        "<p>RESOLVED, that the stockholders of Synth Co., Inc. (the “Company”) approve, on an "
+        "advisory basis, the compensation of the Company’s named executive officers.</p>"
+    )
+    rec = (
+        "<p>Our Board of Directors recommends a vote FOR the advisory resolution to approve the "
+        "compensation of our named executive officers.</p>"
+    )
+    for page, expected in ((html + rec, "for"), (html, None)):
+        sop, _ = _sop(page)
+        assert len(sop) == 1
+        a = sop[0]
+        assert a.proposal_number == "3"
+        assert a.title == "ADVISORY VOTE TO APPROVE NAMED EXECUTIVE OFFICER COMPENSATION"
+        # 같은 섹션의 다른 안건 AGAINST 권고는 쓰지 않는다 (PRU)
+        assert (a.management_rec.value if a.management_rec else None) == expected
+        anchor = a.extracted_facts["say_on_pay_anchor"]
+        assert anchor["sentence"].startswith("RESOLVED") and a.source_doc_ids == [anchor["doc_id"]]
+
+
+def test_unnumbered_say_on_pay_without_unique_number_leaves_number_empty() -> None:
+    # TRV·V·ABBV형: 결의문 없이 권고 문장만, 번호 언급이 둘로 갈린다
+    html = (
+        "<p>Proposal 2 – Advisory vote to approve executive compensation</p>"
+        "<p>see Item 3 - Advisory approval of executive compensation</p>"
+        "<p><b>Executive Officers</b></p><p>The board unanimously recommends a vote FOR the "
+        "approval, on an advisory basis, of the compensation of our named executive officers.</p>"
+    )
+    sop, res = _sop(html)
+    assert len(sop) == 1 and sop[0].proposal_number == ""
+    assert any("번호 미확인" in w for w in res.warnings)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        (
+            "<p>The Board recommends a vote FOR an advisory vote on executive compensation every "
+            "ONE year.</p>"
+        ),  # THG 빈도 권고
+        (
+            "<p>RESOLVED, that the shareholders approve, on an advisory basis, holding the "
+            "say-on-pay vote at a frequency of every one year.</p>"
+        ),
+        (
+            "<p>RESOLVED: Shareholders request a policy on executive compensation. The proponent "
+            "submitted this.</p><p>The Board recommends a vote AGAINST this shareholder proposal on "
+            "executive compensation.</p>"
+        ),
+        (
+            "<p>RESOLVED, that the stockholders approve, on an advisory basis, the Executive "
+            "Compensation Plan.</p>"
+        ),
+    ],
+)
+def test_fallback_skips_frequency_shareholder_and_plan(body: str) -> None:
+    assert not _sop("<p><b>Notice</b></p>" + body)[0]
