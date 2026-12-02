@@ -12,7 +12,7 @@ import yaml
 
 from kic_proxy_agent.db import close_checkpointer, open_checkpointer
 from kic_proxy_agent.engine.baselines import predict_b1
-from kic_proxy_agent.engine.tier_engine import DEFAULT_RULES_PATH, RuleEngine
+from kic_proxy_agent.engine.tier_engine import DEFAULT_RULES_PATH, RuleEngine, RuleThresholds
 from kic_proxy_agent.ingest.additional_filings import match_affected_agendas
 from kic_proxy_agent.schemas import (
     AgendaItem,
@@ -88,7 +88,7 @@ def _rule(cfg: dict, rule_id: str) -> dict:
 def test_default_thresholds_match_previous_hardcoded_values() -> None:
     t = RuleEngine().thresholds
     assert (t.say_on_pay_tier1_below_pct, t.say_on_pay_tier2_max_pct) == (70.0, 80.0)
-    assert t.ceo_pay_yoy_pct == 30.0 and t.min_attendance_pct == 75.0
+    assert t.ceo_pay_yoy_pct == 20.0 and t.min_attendance_pct == 75.0
     assert (t.max_boards_active_ceo, t.max_boards_non_ceo) == (2, 4)
     assert t.max_non_audit_fee_ratio == 0.50
 
@@ -101,7 +101,7 @@ def test_missing_threshold_keys_fall_back_to_defaults(tmp_path: Path) -> None:
         for item in cfg["unconditional_tier1"]:
             item.pop("threshold_pct", None)
 
-    assert _engine_with(tmp_path, strip).thresholds == RuleEngine().thresholds
+    assert _engine_with(tmp_path, strip).thresholds == RuleThresholds()
 
 
 def test_attendance_threshold_from_yaml(tmp_path: Path) -> None:

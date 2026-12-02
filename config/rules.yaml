@@ -184,16 +184,16 @@ rules:
     default_action: "review"
     min_tier: 1
 
-  # L2: 2024~25 N-PX 투표 x 보수-성과 XBRL 역추정 (추후 실측 보정)
+  # L2: 2024~25 N-PX 투표 x 보수-성과 XBRL 역추정 (2026-12-02 278건 실측 보정, #17)
   - rule_id: "L2-COMP-01"
     level: "L2"
     agenda_type: "say_on_pay"
     title: "CEO 보수 YoY 급증 대비 TSR 부진 임계값"
     source_id: "KIC-NPX-XBRL-2024-2025"
-    version: "0.2.0"
-    condition: "ceo_pay_yoy_pct >= 30.0 and company_tsr_pct < peer_median_tsr_pct"
+    version: "0.3.0"
+    condition: "ceo_pay_yoy_pct >= 20.0 and company_tsr_pct < peer_median_tsr_pct"
     thresholds:
-      ceo_pay_yoy_pct: 30.0
+      ceo_pay_yoy_pct: 20.0
     default_action: "against"
     min_tier: 1
 
@@ -270,7 +270,10 @@ sources:
     note: "N-PX 공시 의무(Rule 14Ad-1)는 확인. 임계값(70%·80%)과 레드 플래그 지정은 기획서 팀 기준"
   KIC-NPX-SAYONPAY-WATCH: *kic_npx
   KIC-NPX-2024-2025: *kic_npx
-  KIC-NPX-XBRL-2024-2025: *kic_npx # L2 임계값은 박승호 #17에서 실측 보정
+  KIC-NPX-XBRL-2024-2025:
+    <<: *kic_npx
+    source_verified: true
+    note: "2024~25 N-PX × DEF 14A Inline XBRL PvP 278건(반대 40건) 역추정(eval.l2_calibrator, #17): ceo_pay_yoy_pct >= 20.0% 최고 F1 24.39%(Recall 25.0%, Precision 23.81%, 표시 15.11%). #31 본실험 검토량 확인 후 최종 동결"
   KIC-13F-EXPOSURE-LAG:
     title: "KIC 13F 보유 비중 x 45일 시차 경계 (기획서 p.6~7)"
     version: "0.2.0"
