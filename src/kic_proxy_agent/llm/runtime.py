@@ -97,6 +97,7 @@ class RawLLMResponse:
     output_tokens: int = 0
     cached: bool = False
     provider: str = ""
+    cost_usd: float | None = None  # 공급자가 직접 보고한 API 정가 환산 비용 (claude_cli)
 
 
 ProviderCaller = Callable[[str, str, str, float, int], RawLLMResponse]
@@ -264,14 +265,22 @@ class CostTracker:
         cached: bool = False,
         latency_ms: float = 0.0,
         metadata: dict[str, Any] | None = None,
+        cost_usd: float | None = None,
     ) -> LLMCallRecord:
-        usd, krw = (
-            (0.0, 0.0)
-            if cached or provider == "mock"
-            else estimate_cost(
-                model, input_tokens, output_tokens, pricing=self.pricing, usd_to_krw=self.usd_to_krw
+        if cost_usd is not None and not cached and provider != "mock":
+            usd, krw = round(cost_usd, 8), round(cost_usd * self.usd_to_krw, 4)
+        else:
+            usd, krw = (
+                (0.0, 0.0)
+                if cached or provider == "mock"
+                else estimate_cost(
+                    model,
+                    input_tokens,
+                    output_tokens,
+                    pricing=self.pricing,
+                    usd_to_krw=self.usd_to_krw,
+                )
             )
-        )
         rec = LLMCallRecord(
             role,
             provider,
