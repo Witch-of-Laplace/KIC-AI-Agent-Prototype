@@ -611,3 +611,52 @@ def test_self_consistency_caps_overconfident_split_draft_and_audit(tmp_path: Pat
     assert out["result"].selected_draft.confidence == 0.6667
     assert out["result"].audit.confidence == 0.6667
     assert out["result"].judgment_deferred is True
+
+
+def test_mock_say_on_pay_does_not_hallucinate_acorp_or_zero_surge() -> None:
+    """실기업 각주에 'one-time'+'performance'가 있어도 A사 $7.5M·'+0.0% 급증' 문구를 출력하지 않는다."""
+    from kic_proxy_agent.llm.client import MockAgentLLMClient
+    from kic_proxy_agent.schemas import (
+        AgendaItem,
+        AgendaType,
+        EvidenceItem,
+        InvestigationPlan,
+        SearchBudget,
+    )
+
+    ag = AgendaItem(
+        agenda_id="AG-COMP",
+        proposal_number="2",
+        title="Advisory Vote to Approve Executive Compensation",
+        agenda_type=AgendaType.SAY_ON_PAY,
+        source_doc_ids=["SEC-SCT-TABLE-1"],
+        extracted_facts={},
+    )
+    plan = InvestigationPlan(
+        agenda_id="AG-COMP",
+        hypothesis="check",
+        required_evidence=[],
+        planned_queries=[],
+        mapped_rule_ids=["L1-COMP-01"],
+        budget=SearchBudget(max_search_turns=2, draft_samples=1, skip_investigation=False),
+    )
+    evs = [
+        EvidenceItem(
+            doc_id="SEC-SCT-TABLE-1",
+            section="SCT",
+            page=40,
+            kind="table",
+            snippet="Summary Compensation Table",
+        ),
+        EvidenceItem(
+            doc_id="FN-SEC-SCT-1",
+            section="SCT",
+            page=41,
+            kind="footnote",
+            snippet="Our committee may grant one-time awards with performance vesting.",
+        ),
+    ]
+    draft = MockAgentLLMClient().draft_votes(ag, plan, evs, [], [], [])[0]
+    assert "+0.0% 급증" not in draft.summary
+    assert "$7.5M" not in draft.summary
+    assert all("$7.5M" not in c.statement and "+0.0%" not in c.statement for c in draft.claims)

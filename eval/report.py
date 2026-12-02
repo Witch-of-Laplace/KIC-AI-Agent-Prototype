@@ -30,14 +30,20 @@ def _slice_cost(tracker: Any, start: int, end: int, n_meetings: int) -> dict[str
     if tracker is None:
         return {"calls": 0, "billed_krw": 0.0, "uncached_krw": 0.0, "avg_per_meeting_krw": 0.0}
     recs = tracker.records()[start:end]
-    est = lambda r: estimate_cost(
-        r.model,
-        r.input_tokens,
-        r.output_tokens,
-        pricing=tracker.pricing,
-        usd_to_krw=tracker.usd_to_krw,
-    )[1]
-    uncached = sum(est(r) for r in recs if r.provider != "mock")
+
+    def _uncached_krw(r: Any) -> float:
+        rep = getattr(r, "reported_cost_usd", None)
+        if rep is not None:
+            return round(float(rep) * tracker.usd_to_krw, 4)
+        return estimate_cost(
+            r.model,
+            r.input_tokens,
+            r.output_tokens,
+            pricing=tracker.pricing,
+            usd_to_krw=tracker.usd_to_krw,
+        )[1]
+
+    uncached = sum(_uncached_krw(r) for r in recs if r.provider != "mock")
     return {
         "calls": len(recs),
         "live_calls": sum(1 for r in recs if not r.cached and r.provider != "mock"),

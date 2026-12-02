@@ -284,7 +284,13 @@ class RealAgentLLMClient:
         )
         if not resp.provider:
             resp = RawLLMResponse(
-                resp.text, resp.model, resp.input_tokens, resp.output_tokens, False, provider
+                resp.text,
+                resp.model,
+                resp.input_tokens,
+                resp.output_tokens,
+                False,
+                provider,
+                resp.cost_usd,
             )
         if cache is not None:
             cache.set(key, resp)
