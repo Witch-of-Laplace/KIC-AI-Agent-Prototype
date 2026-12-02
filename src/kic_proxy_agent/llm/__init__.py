@@ -1,5 +1,6 @@
 """LLM Role 인터페이스 및 Mock/Real 백엔드 계층."""
 
+from kic_proxy_agent.llm.claude_cli import ClaudeCLIError, ClaudeCLIQuotaError
 from kic_proxy_agent.llm.client import (
     AgentLLMClient,
     MockAgentLLMClient,
@@ -20,6 +21,8 @@ from kic_proxy_agent.llm.runtime import (
 
 __all__ = [
     "AgentLLMClient",
+    "ClaudeCLIError",
+    "ClaudeCLIQuotaError",
     "CostTracker",
     "LLMCallRecord",
     "LangfuseTracer",

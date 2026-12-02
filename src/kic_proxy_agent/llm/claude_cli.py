@@ -36,12 +36,34 @@ _CLAUDE_MODEL_HINTS = ("claude", "sonnet", "opus", "haiku", "fable")
 Runner = Callable[..., Any]
 
 
+_QUOTA_LIMIT_HINTS = (
+    "5-hour limit",
+    "five-hour limit",
+    "hit your limit",
+    "usage limit",
+    "session limit",
+    "weekly limit",
+    "out of extra usage",
+)
+
+
 class ClaudeCLIError(RuntimeError):
     """CLI 실패. `status_code`가 4xx(429 제외)면 재시도하지 않는다 (runtime.is_retryable_llm_error)."""
 
     def __init__(self, message: str, *, status_code: int | None = None) -> None:
         super().__init__(message)
         self.status_code = status_code
+
+
+class ClaudeCLIQuotaError(ClaudeCLIError):
+    """구독 사용량 한도 도달(예: 5-hour limit) — 재시도하지 않고 즉시 중단한다."""
+
+    retryable = False
+
+
+def is_quota_limit_message(text: str) -> bool:
+    low = text.lower()
+    return any(h in low for h in _QUOTA_LIMIT_HINTS)
 
 
 def is_claude_model(model: str) -> bool:
@@ -94,10 +116,12 @@ def parse_cli_output(stdout: str, model: str) -> RawLLMResponse:
         raise ClaudeCLIError("claude CLI 응답이 객체가 아닙니다")
     if d.get("is_error") or d.get("subtype") not in (None, "success"):
         status = d.get("api_error_status")
-        raise ClaudeCLIError(
-            f"claude CLI 오류({d.get('subtype')}, status={status}): {str(d.get('result'))[:300]}",
-            status_code=int(status) if isinstance(status, int) else None,
-        )
+        raw_res = str(d.get("result") or "")
+        msg = f"claude CLI 오류({d.get('subtype')}, status={status}): {raw_res[:300]}"
+        code = int(status) if isinstance(status, int) else None
+        if is_quota_limit_message(raw_res):
+            raise ClaudeCLIQuotaError(msg, status_code=code)
+        raise ClaudeCLIError(msg, status_code=code)
     u = d.get("usage") or {}
     in_tok = sum(
         int(u.get(k) or 0)
@@ -146,7 +170,10 @@ def claude_cli_caller(
         out = (proc.stdout or b"").decode("utf-8", errors="replace")
         if proc.returncode != 0 and not out.strip():
             err = (proc.stderr or b"").decode("utf-8", errors="replace")
-            raise ClaudeCLIError(f"claude CLI 종료 코드 {proc.returncode}: {err[:300]}")
+            msg = f"claude CLI 종료 코드 {proc.returncode}: {err[:300]}"
+            if is_quota_limit_message(err):
+                raise ClaudeCLIQuotaError(msg)
+            raise ClaudeCLIError(msg)
         return parse_cli_output(out, model)
 
     return _call

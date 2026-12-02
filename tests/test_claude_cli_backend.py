@@ -165,3 +165,56 @@ def test_llm_backend_claude_cli_routes_all_roles(
     sm = llm.cost_tracker.summary()
     assert sm["live_calls"] == 1 and sm["cache_hits"] == 1
     assert sm["total_cost_usd"] == pytest.approx(0.0123)
+
+
+def test_quota_limit_fails_fast_without_retries(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from kic_proxy_agent.llm.runtime import is_retryable_llm_error
+
+    payload = {
+        **_ok_payload(),
+        "is_error": True,
+        "api_error_status": 429,
+        "result": "You've hit your 5-hour limit · resets 9pm",
+    }
+    fake = FakeRunner(payload, returncode=1)
+    monkeypatch.setattr(cc.subprocess, "run", fake)
+    monkeypatch.setattr(cc, "resolve_claude_executable", lambda explicit=None: ["claude"])
+    monkeypatch.setenv("LLM_BACKEND", "claude_cli")
+    llm = RealAgentLLMClient(cache_dir=tmp_path, max_retries=3, retry_delay_sec=0.0)
+    with pytest.raises(cc.ClaudeCLIQuotaError) as ei:
+        llm.complete(ModelRole.CLAUDE, "sys", "user")
+    assert is_retryable_llm_error(ei.value) is False
+    assert len(fake.calls) == 1  # 3회 재시도 없이 첫 호출에서 즉시 중단
+
+
+def test_cached_cost_usd_preserved_for_report_and_opus_pricing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from eval.report import _slice_cost
+    from kic_proxy_agent.llm.runtime import estimate_cost
+
+    # Opus 및 CLI alias 모델 단가가 0원 미등록 경고를 내지 않는다
+    for m in ("claude-opus-4-1", "claude-opus-4-5-20251101", "opus", "sonnet", "haiku"):
+        usd, krw = estimate_cost(m, 100_000, 10_000, usd_to_krw=1400.0)
+        assert usd > 0 and krw > 0
+
+    _clear(monkeypatch)
+    monkeypatch.setenv("LLM_BACKEND", "claude_cli")
+    fake = FakeRunner(_ok_payload(model="claude-opus-4-1"))
+    monkeypatch.setattr(cc.subprocess, "run", fake)
+    monkeypatch.setattr(cc, "resolve_claude_executable", lambda explicit=None: ["claude"])
+
+    llm1 = RealAgentLLMClient(cache_dir=tmp_path, usd_to_krw=1400.0)
+    r1 = llm1.complete(ModelRole.GPT, "sys", "user")
+    assert not r1.cached and r1.cost_usd == pytest.approx(0.0123)
+
+    # 새 클라이언트가 디스크 캐시에서 읽어도 reported_cost_usd가 복원되어 uncached_krw가 정확하다
+    llm2 = RealAgentLLMClient(cache_dir=tmp_path, usd_to_krw=1400.0)
+    r2 = llm2.complete(ModelRole.GPT, "sys", "user")
+    assert r2.cached and r2.cost_usd == pytest.approx(0.0123)
+    assert len(fake.calls) == 1
+    sl = _slice_cost(llm2.cost_tracker, 0, 1, 1)
+    assert sl["billed_krw"] == 0.0
+    assert sl["uncached_krw"] == pytest.approx(round(0.0123 * 1400.0, 4))
