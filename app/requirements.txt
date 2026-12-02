@@ -1,0 +1,9 @@
+# Streamlit Community Cloud 배포용 (#34) — 진입 파일(app/streamlit_app.py) 옆의 이 파일을 읽는다.
+# 화면은 src/를 sys.path에 직접 넣으므로 패키지 설치(-e .) 없이 런타임 의존성만 둔다.
+# 데모 캐시 모드·Mock 실행 모드는 LLM·SEC·DB 의존성(anthropic·openai·httpx·psycopg)이 필요 없다.
+# 버전은 2026-12-02 AppTest 검증(캐시 17개·Mock A/B 승인 완료)에 쓴 값으로 고정한다.
+streamlit==1.68.0
+pydantic==2.14.4
+pyyaml==6.0.4
+langgraph==1.2.25
+langchain-core==1.8.5

@@ -100,6 +100,11 @@ def format_location_md(loc: dict) -> str:
     return f"[{label}]({loc['url']})" if loc.get("url") else label
 
 
+def format_holding_weight(bps: float) -> str:
+    """13F 근사 비중 표시. 0은 스키마 기본값이라 '보유 0'과 '13F 미연결'을 가를 수 없어 숫자로 단정하지 않는다."""
+    return f"{bps:.1f}bps" if bps > 0 else "미확인(13F 보유 행 미연결 — 0bps로 계산)"
+
+
 def _md_cell(text: str) -> str:
     return text.replace("|", "\\|").replace("\n", " ")
 
@@ -118,7 +123,7 @@ def render_meeting_summary_md(
         f"- **주총일**: {meeting.meeting_date} | **공시**: {meeting.filing_type} "
         f"(`{meeting.filing_hash}`)"
         + (f" | [원문]({meeting.filing_url})" if meeting.filing_url else ""),
-        f"- **보유 비중(13F 근사)**: {meeting.kic_holding_weight_bps:.1f} bps"
+        f"- **보유 비중(13F 근사)**: {format_holding_weight(meeting.kic_holding_weight_bps)}"
         + (f" | **규칙집 버전**: `{rules_version}`" if rules_version else ""),
         "",
         "## 안건별 최종 결정 (대행사 가상 권고 2차 검증 포함)",

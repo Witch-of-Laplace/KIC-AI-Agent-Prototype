@@ -293,7 +293,8 @@ def test_streamlit_buttons_disabled_after_deliverable(tmp_path: Path) -> None:
         at.session_state[k] = v
     at.run()
     assert not at.exception
-    aid = "AG-01"
+    # 위젯 키 = 안건@주총:thread (#34)
+    aid = f"AG-01@{state['meeting'].meeting_id}:test-ui-finished"
     at.text_area(f"rat_{aid}").input("원문 확인 후 승인").run()
     assert at.button(f"approve_{aid}").disabled
     assert at.button(f"reinv_{aid}").disabled
