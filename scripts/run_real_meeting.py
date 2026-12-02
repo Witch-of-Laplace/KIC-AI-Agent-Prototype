@@ -37,6 +37,7 @@ from kic_proxy_agent.ingest.edgar_client import (
     urllib_transport,
 )
 from kic_proxy_agent.ingest.security_map import load_ticker_ciks, normalize_ticker
+from kic_proxy_agent.llm.claude_cli import ClaudeCLIQuotaError
 from kic_proxy_agent.llm.client import MockAgentLLMClient
 from kic_proxy_agent.schemas import FinalDeliverable, HumanAction, HumanDecision, MeetingBundle
 from kic_proxy_agent.tools.memory import LocalJsonMemoryStore
@@ -162,6 +163,8 @@ def run_meeting(
         # 그래프 내부 예외(#53 날짜 파싱 등)도 회사 단위 실패로 바꿔 일괄 실행을 멈추지 않게 한다
         try:
             return graph.invoke(arg, config=cfg)
+        except ClaudeCLIQuotaError:
+            raise
         except Exception as e:
             raise MeetingRunError(
                 f"{bundle.meeting_id}: 그래프 실행 실패 ({type(e).__name__}: {e})"

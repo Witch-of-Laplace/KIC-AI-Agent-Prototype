@@ -31,6 +31,7 @@ import run_real_meeting as rrm
 from demo_cache import save_cache
 
 from kic_proxy_agent.ingest.edgar_client import DEFAULT_CACHE_DIR, EdgarError
+from kic_proxy_agent.llm.claude_cli import ClaudeCLIQuotaError
 from kic_proxy_agent.schemas import MeetingBundle
 from kic_proxy_agent.tools.sec_ingest import EdgarSecProvider
 
@@ -97,6 +98,8 @@ def run_company(
                 bundle=bundle,
                 llm=llm,
             )
+    except ClaudeCLIQuotaError:
+        raise
     except Exception as e:  # noqa: BLE001 — 회사 하나의 실패는 Tier 1로 남기고 일괄 실행을 계속
         run.notes.append(f"Tier 1 전체(사람 직접 검토): {type(e).__name__}: {e}")
         _write_tier1(out_dir, run)
@@ -114,10 +117,11 @@ def run_company(
         run.notes.append("Tier 1 전체(사람 직접 검토): 산출물 없음 — 승인 대기에서 멈춤")
         _write_tier1(out_dir, run)
     if demo_dir is not None and res.approval_state is not None:
+        cache_source = "real-offline-real-llm" if llm is not None else "real-offline-mock-llm"
         run.demo_cache = save_cache(
             demo_dir / f"real_{run.ticker or run.cik}.json",
             res.approval_state,
-            source="real-offline-mock-llm",
+            source=cache_source,
             meeting_ref=run.cik,
         )
     return run
@@ -157,21 +161,45 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument(
         "--llm", choices=("mock", "real"), default="mock", help="real: RealAgentLLMClient(캐시)"
     )
+    ap.add_argument("--limit", type=int, default=None, help="앞 N개 회사만 실행 (스모크 테스트용)")
+    ap.add_argument(
+        "--tickers",
+        type=str,
+        default=None,
+        help="실행할 티커 쉼표 구분 필터 (예: TMO,AMD,AAPL)",
+    )
     args = ap.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="replace")
 
     with args.targets.open(encoding="utf-8-sig", newline="") as f:
         rows = list(csv.DictReader(f))
+    if args.tickers:
+        wanted = {t.strip().upper() for t in args.tickers.split(",") if t.strip()}
+        rows = [r for r in rows if r.get("ticker", "").strip().upper() in wanted]
+    if args.limit is not None:
+        rows = rows[: max(0, args.limit)]
     dirs = {"cache_dir": args.cache_dir, "batch_dir": args.batch_dir, "out_dir": args.out_dir}
     runs, costs = [], []
+    quota_err: ClaudeCLIQuotaError | None = None
     for row in rows:
         llm = None
         if args.llm == "real":
             from kic_proxy_agent.llm import RealAgentLLMClient
 
             llm = RealAgentLLMClient()  # 회사마다 새 CostTracker -> 회사별 비용
-        runs.append(run_company(row, **dirs, demo_dir=args.demo_cache, llm=llm))
+        try:
+            runs.append(run_company(row, **dirs, demo_dir=args.demo_cache, llm=llm))
+        except ClaudeCLIQuotaError as exc:
+            quota_err = exc
+            print(
+                f"\n[한도 중단] {row.get('ticker') or row.get('cik')} 실행 중 Claude 구독 한도 도달: {exc}\n"
+                f"완료 {len(runs)}/{len(rows)}곳 — 이미 완료된 호출은 data/cache/llm/에 캐시되었습니다. "
+                "한도 초기화 후 동일 명령을 재실행하면 캐시 히트로 이어서 진행됩니다.",
+                file=sys.stderr,
+                flush=True,
+            )
+            break
         if llm is not None:
             sm = llm.cost_tracker.summary()
             costs.append(sm)
@@ -182,10 +210,13 @@ def main(argv: list[str] | None = None) -> int:
                 f" ${sm['total_cost_usd']:.4f} KRW {sm['total_cost_krw']:,.0f}",
                 flush=True,
             )
-    print(markdown_table(runs))
+    if runs:
+        print(markdown_table(runs))
     done = sum(r.finished for r in runs)
     label = "Mock(키 없음)" if args.llm == "mock" else "Real"
-    print(f"\n완주 {done}/{len(runs)} · Tier 1 대체 {len(runs) - done} · LLM={label}")
+    print(
+        f"\n완주 {done}/{len(runs)} (전체 대상 {len(rows)}) · Tier 1 대체 {len(runs) - done} · LLM={label}"
+    )
     if costs:
         usd = sum(sm["total_cost_usd"] for sm in costs)
         print(f"API 정가 환산 합계 ${usd:.4f} · 주총당 평균 ${usd / len(costs):.4f}")
@@ -193,7 +224,7 @@ def main(argv: list[str] | None = None) -> int:
         print(
             f"데모 캐시 {sum(r.demo_cache is not None for r in runs)}/{len(runs)} -> {args.demo_cache}"
         )
-    return 0
+    return 2 if quota_err is not None else 0
 
 
 if __name__ == "__main__":
