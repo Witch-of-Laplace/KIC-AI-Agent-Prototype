@@ -547,6 +547,91 @@ def _nominees(
     return []
 
 
+# 번호 헤딩이 그림·없는 say-on-pay 안건(TSN·TMUS·PRU·JNJ·V·ABBV 등, #123)의 본문 표지:
+# 자문 결의문 "RESOLVED, that the stockholders approve, on an advisory basis, the compensation …"
+# ("Inc. (the" 같은 약어 마침표는 문장 끝이 아니다)
+_RESOLVED = re.compile(r"\bresolved\b(?:[^.]|\.(?!\s+[A-Z])){0,400}", _I)
+_ADVISORY = re.compile(r"advisory|non-binding|say[- ]on[- ]pay", _I)
+_NUM_TITLE = re.compile(
+    rf"\b(?:proposal|item)\s*(?:no\.?\s*)?({_NUMW})\b\s*[:.\-–—|]*\s*"
+    rf"((?:(?!\b(?:proposal|item)\s*(?:no\.?\s*)?(?:{_NUMW})\b).){{0,120}})",
+    _I,
+)
+
+
+def _only_say_on_pay(text: str) -> bool:
+    """say-on-pay 문구만 있고 빈도·주주제안·보상 계획·다른 안건 문구는 없다."""
+    return {name for pat, _, name in _KINDS if pat.search(text)} == {"say_on_pay"}
+
+
+def _sec_texts(sec: Section, parsed: ParsedDef14A) -> list[str]:
+    cells = [" | ".join(r) for t in parsed.tables if t.section_doc_id == sec.doc_id for r in t.rows]
+    return [" ".join(x.split()) for x in (sec.heading, sec.text, *cells)]
+
+
+def say_on_pay_anchor(parsed: ParsedDef14A) -> tuple[Section, str] | None:
+    """번호 헤딩 없이 남은 say-on-pay 안건 본문 섹션과 그 근거 문장.
+
+    1순위 자문 결의문(RESOLVED … approve … advisory … compensation), 2순위 단일 안건 이사회 권고
+    문장("recommends … vote FOR approval of named executive officer compensation"). 빈도·주주제안·
+    보상 계획 문구가 섞인 문장은 쓰지 않는다."""
+    resolved, rec = _say_on_pay_hits(parsed)
+    return resolved or rec
+
+
+def _say_on_pay_hits(
+    parsed: ParsedDef14A,
+) -> tuple[tuple[Section, str] | None, tuple[Section, str] | None]:
+    """(첫 say-on-pay 자문 결의문, 첫 say-on-pay 단일 안건 권고 문장) — 각각 (섹션, 문장)."""
+    res_hit: tuple[Section, str] | None = None
+    rec_hit: tuple[Section, str] | None = None
+    for sec in parsed.sections:
+        for text in _sec_texts(sec, parsed):
+            for m in _RESOLVED.finditer(text) if res_hit is None else ():
+                g = m.group(0)
+                if (
+                    re.search(r"\bapprov", g, _I)
+                    and _ADVISORY.search(g)
+                    and _only_say_on_pay(g)
+                    and not re.search(r"\bplan\b", g, _I)
+                ):
+                    res_hit = (sec, g.strip())
+                    break
+            if rec_hit is None:
+                for sent in _SENT.split(text):
+                    if (
+                        len(sent) <= 400
+                        and _rec_vote(sent, None)
+                        and _only_say_on_pay(sent)
+                        and not _PROPONENT.search(sent)
+                    ):
+                        rec_hit = (sec, sent.strip())
+                        break
+        if res_hit is not None and rec_hit is not None:
+            break
+    return res_hit, rec_hit
+
+
+def say_on_pay_number(
+    parsed: ParsedDef14A, used: set[str]
+) -> tuple[str, str, dict[str, str]] | None:
+    """원문의 "Item 3 – Advisory Vote to Approve Named Executive Officer Compensation" 같은 번호 언급이
+    한 번호로만 나오면 (번호, 제목, 위치). 여러 번호이거나 이미 쓴 번호면 None (번호를 만들지 않는다)."""
+    found: dict[str, tuple[str, dict[str, str]]] = {}
+    for sec in parsed.sections:
+        for text in _sec_texts(sec, parsed):
+            for m in _NUM_TITLE.finditer(text):
+                if _only_say_on_pay(m.group(2)):
+                    n = m.group(1).lower()
+                    num = str(int(n) if n.isdigit() else _WORD_NUM[n])
+                    title = re.split(r"\s+\|\s+|[;•]", m.group(2))[0].strip(" .:;|—–-")
+                    found.setdefault(num, (title, _src(sec.doc_id, sec.name)))
+    if len(found) != 1:
+        return None
+    num, (title, src) = next(iter(found.items()))
+    return None if num in used else (num, title, src)
+
+
 def build_agendas(
     parsed: ParsedDef14A,
     *,
@@ -558,7 +643,6 @@ def build_agendas(
     props = _proposals(parsed)
     if not props:
         out.warnings.append("Proposal 섹션(PROP-n)을 찾지 못함 — 안건 없음")
-        return out
     classified = [(pr.num, pr, _classify_prop(pr)) for pr in props]
     n_dir = sum(1 for *_, c in classified if c and c[0] is AgendaType.DIRECTOR_ELECTION)
 
@@ -648,4 +732,54 @@ def build_agendas(
         item = add(**base, proposal_number=str(num), extracted_facts=facts)
         if kind is AgendaType.SAY_ON_PAY and comp is not None:
             out.agendas[-1] = enrich_say_on_pay(item, parsed, comp)
+    if not any(a.agenda_type is AgendaType.SAY_ON_PAY for a in out.agendas):
+        _add_unnumbered_say_on_pay(parsed, out, add, comp)
     return out
+
+
+def _add_unnumbered_say_on_pay(
+    parsed: ParsedDef14A, out: AgendaBuildResult, add: Any, comp: CompExtraction | None
+) -> None:
+    """번호 헤딩을 못 찾은 say-on-pay 안건을 결의문·권고 문장 섹션으로 만든다 (#123).
+    번호는 원문 번호 언급이 하나로 모일 때만, 아니면 빈 값 + 경고."""
+    resolved, rec_hit = _say_on_pay_hits(parsed)
+    anchor = resolved or rec_hit
+    if anchor is None:
+        return
+    sec, sentence = anchor
+    used = {a.proposal_number.rstrip("ABCDEFGHIJKLMNOPQRSTUVWXYZ") for a in out.agendas}
+    numbered = say_on_pay_number(parsed, used)
+    num, title, num_src = numbered if numbered else ("", "", None)
+    # 권고는 say-on-pay만 가리키는 권고 문장에서만 읽는다 (같은 섹션의 다른 안건 권고를 쓰지 않게)
+    vote: VoteChoice | None = None
+    rec: dict[str, Any] | None = None
+    if rec_hit is not None and (m := _rec_vote(rec_hit[1], None)):
+        vote = VoteChoice(m.group(1).lower())
+        rec = {
+            "vote": vote.value,
+            "sentence": rec_hit[1][:300],
+            **_src(rec_hit[0].doc_id, rec_hit[0].name),
+        }
+    facts: dict[str, Any] = {
+        "proposal_kind": "say_on_pay",
+        "board_recommendation": rec,
+        "say_on_pay_anchor": {"sentence": sentence[:300], **_src(sec.doc_id, sec.name)},
+    }
+    if num_src:
+        facts["proposal_number_source"] = num_src
+    out.warnings.append(
+        f"say-on-pay 번호 헤딩 없음 — {sec.doc_id}의 결의문·권고 문장으로 안건 생성"
+        + ("" if num else " (번호 미확인)")
+    )
+    if vote is None:
+        out.warnings.append(f"say-on-pay ({sec.doc_id}) 이사회 권고 없음 — 권고 없음(None)")
+    item = add(
+        title=title or (sec.heading if _only_say_on_pay(sec.heading) else sentence[:150]),
+        agenda_type=AgendaType.SAY_ON_PAY,
+        source_doc_ids=[sec.doc_id],
+        management_rec=vote,
+        proposal_number=num,
+        extracted_facts=facts,
+    )
+    if comp is not None:
+        out.agendas[-1] = enrich_say_on_pay(item, parsed, comp)
