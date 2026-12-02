@@ -75,11 +75,17 @@ def read_llm_dotenv(dotenv_path: Path | None = None) -> dict[str, str]:
 
 
 DEFAULT_PRICING_USD_PER_1M: dict[str, tuple[float, float]] = {
+    "claude-opus-4-5": (5.00, 25.00),
+    "claude-opus-4": (15.00, 75.00),
+    "claude-opus": (15.00, 75.00),
     "claude-sonnet-4-5-20250929": (3.00, 15.00),
     "claude-sonnet": (3.00, 15.00),
     "claude-3-7-sonnet": (3.00, 15.00),
     "claude-3-5-sonnet": (3.00, 15.00),
     "claude-haiku": (0.80, 4.00),
+    "opus": (15.00, 75.00),
+    "sonnet": (3.00, 15.00),
+    "haiku": (0.80, 4.00),
     "gpt-4o": (2.50, 10.00),
     "gpt-4o-mini": (0.15, 0.60),
     "gpt-4.1": (2.00, 8.00),
@@ -117,6 +123,7 @@ class LLMCallRecord:
     latency_ms: float
     timestamp: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
     metadata: dict[str, Any] = field(default_factory=dict)
+    reported_cost_usd: float | None = None
 
 
 def estimate_cost(
@@ -176,7 +183,9 @@ def strip_json_fence(text: str) -> str:
 
 
 def is_retryable_llm_error(exc: Exception) -> bool:
-    """일시적 장애(429·5xx·네트워크)만 재시도하고 인증/스키마/요청 오류(4xx)는 즉시 실패한다."""
+    """일시적 장애(429·5xx·네트워크)만 재시도하고 인증/스키마/요청 오류(4xx)와 한도 중단은 즉시 실패한다."""
+    if getattr(exc, "retryable", None) is False:
+        return False
     if isinstance(exc, (ValueError, TypeError, KeyError, AttributeError)):
         return False
     status = getattr(exc, "status_code", None)
@@ -206,6 +215,7 @@ class ResponseCache:
                 return None
             try:
                 d = json.loads(path.read_text(encoding="utf-8"))
+                raw_cost = d.get("cost_usd")
                 return RawLLMResponse(
                     str(d["text"]),
                     str(d["model"]),
@@ -213,16 +223,19 @@ class ResponseCache:
                     int(d.get("output_tokens", 0)),
                     True,
                     str(d.get("provider", "cache")),
+                    float(raw_cost) if isinstance(raw_cost, (int, float)) else None,
                 )
             except (OSError, ValueError, KeyError, TypeError):
                 return None
 
     def set(self, key: str, resp: RawLLMResponse) -> None:
         path = self._path(key)
-        data = {
+        data: dict[str, Any] = {
             k: getattr(resp, k)
             for k in ("text", "model", "input_tokens", "output_tokens", "provider")
         }
+        if resp.cost_usd is not None:
+            data["cost_usd"] = resp.cost_usd
         with self._lock:
             path.parent.mkdir(parents=True, exist_ok=True)
             tmp = path.with_suffix(f".{os.getpid()}.{threading.get_ident()}.tmp")
@@ -281,6 +294,7 @@ class CostTracker:
                     usd_to_krw=self.usd_to_krw,
                 )
             )
+        reported = round(cost_usd, 8) if (cost_usd is not None and provider != "mock") else None
         rec = LLMCallRecord(
             role,
             provider,
@@ -293,6 +307,7 @@ class CostTracker:
             cached,
             round(latency_ms, 2),
             metadata=dict(metadata or {}),
+            reported_cost_usd=reported,
         )
         with self._lock:
             self._records.append(rec)
