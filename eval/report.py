@@ -288,18 +288,29 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "render":
         payload = json.loads(args.in_json.read_text(encoding="utf-8"))
     else:
+        from kic_proxy_agent.llm.claude_cli import ClaudeCLIQuotaError
+
         mtgs, labels = bm.load_real_eval_dataset(args.batch_dir, args.targets, limit=args.limit)
         llm = RealAgentLLMClient(
             force_mock=not args.live, use_cache=args.live, load_dotenv=args.live
         )
-        payload = run_eval_report(
-            mtgs,
-            labels,
-            llm=llm,
-            include_ablations=not args.no_ablations,
-            perturb_limit=args.perturb_limit,
-            delta_yoy_pct=args.delta_yoy,
-        )
+        try:
+            payload = run_eval_report(
+                mtgs,
+                labels,
+                llm=llm,
+                include_ablations=not args.no_ablations,
+                perturb_limit=args.perturb_limit,
+                delta_yoy_pct=args.delta_yoy,
+            )
+        except ClaudeCLIQuotaError as exc:
+            print(
+                f"[한도 중단] Claude 구독 사용량 한도 도달: {exc}\n"
+                "이미 완료된 호출은 data/cache/llm/에 캐시되었습니다. "
+                "한도 초기화 후 동일 명령을 재실행하면 캐시 히트로 이어서 진행됩니다.",
+                file=sys.stderr,
+            )
+            return 2
         _write_text(args.out, json.dumps(payload, ensure_ascii=False, indent=2))
     md = render_markdown_report(payload)
     _write_text(args.md_out, md)

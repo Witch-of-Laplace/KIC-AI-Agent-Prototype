@@ -373,7 +373,11 @@ def test_model_reliability_evidence_guard_claim_numeric_and_mock_truthfulness(
     import json
 
     from kic_proxy_agent.llm.client import check_numeric_consistency
-    from kic_proxy_agent.llm.prompts import AUDITOR_SYSTEM_PROMPT, DRAFTER_SYSTEM_PROMPT
+    from kic_proxy_agent.llm.prompts import (
+        AUDITOR_SYSTEM_PROMPT,
+        DRAFTER_SYSTEM_PROMPT,
+        PLANNER_SYSTEM_PROMPT,
+    )
     from kic_proxy_agent.schemas import (
         AuditFailureType,
         AuditResult,
@@ -385,9 +389,13 @@ def test_model_reliability_evidence_guard_claim_numeric_and_mock_truthfulness(
         VoteDraft,
     )
 
+    assert "payout floors" in PLANNER_SYSTEM_PROMPT and "prior Say-on-Pay" in PLANNER_SYSTEM_PROMPT
     assert "0.90-1.00" in DRAFTER_SYSTEM_PROMPT and "boilerplate" in DRAFTER_SYSTEM_PROMPT
+    assert "payout floors" in DRAFTER_SYSTEM_PROMPT and "Change-in-Control" in DRAFTER_SYSTEM_PROMPT
     assert (
-        "0.90-1.00" in AUDITOR_SYSTEM_PROMPT and "not merely ID existence" in AUDITOR_SYSTEM_PROMPT
+        "0.90-1.00" in AUDITOR_SYSTEM_PROMPT
+        and "not merely ID existence" in AUDITOR_SYSTEM_PROMPT
+        and "payout floors" in AUDITOR_SYSTEM_PROMPT
     )
 
     ag = AgendaItem(

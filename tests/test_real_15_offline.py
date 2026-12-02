@@ -117,3 +117,82 @@ def test_run_company_failure_becomes_tier1_not_crash(tmp_path: Path) -> None:
     body = json.loads((tmp_path / "out" / "TES_tier1.json").read_text(encoding="utf-8"))
     assert body["final_tier"] == 1 and "오프라인" in body["notes"][0]
     assert r15.tier_text(run) == "전체 Tier 1"
+
+
+def test_run_real_15_aborts_immediately_on_quota_error_and_filters_tickers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """ClaudeCLIQuotaError는 Tier 1로 삼키지 않고 즉시 중단(exit 2)하며 --tickers/--limit이 동작한다."""
+    from kic_proxy_agent.llm.claude_cli import ClaudeCLIQuotaError
+
+    batch = tmp_path / "batch"
+    batch.mkdir()
+    meta = {"filing_url": DEF14A_URL, "company_name": "TEST CORP", "ticker": "TES"}
+    (batch / f"{CIK}_2026.json").write_text(json.dumps(meta), encoding="utf-8")
+
+    class _QuotaLLM:
+        def plan_investigation(self, *args, **kwargs):
+            raise ClaudeCLIQuotaError("You've hit your 5-hour limit")
+
+    with pytest.raises(ClaudeCLIQuotaError):
+        r15.run_company(
+            _row(),
+            cache_dir=_offline_cache(tmp_path),
+            batch_dir=batch,
+            out_dir=tmp_path / "out_q",
+            demo_dir=tmp_path / "demo_q",
+            llm=_QuotaLLM(),
+        )
+    assert not (tmp_path / "out_q" / "TES_tier1.json").exists()
+
+    targets = tmp_path / "targets.csv"
+    targets.write_text(
+        f"cik,ticker,year,meeting_date\n{CIK},TMO,2026,2026-05-20\n{CIK},AMD,2026,2026-05-20\n{CIK},AAPL,2026,2026-05-20\n",
+        encoding="utf-8",
+    )
+    seen: list[str] = []
+
+    def _fake_run_company(row: dict, **kwargs) -> r15.CompanyRun:
+        seen.append(row["ticker"])
+        if row["ticker"] == "AMD":
+            raise ClaudeCLIQuotaError("5-hour limit reached")
+        return r15.CompanyRun(ticker=row["ticker"], cik=row["cik"], finished=True)
+
+    monkeypatch.setattr(r15, "run_company", _fake_run_company)
+    rc = r15.main(
+        [
+            "--targets",
+            str(targets),
+            "--tickers",
+            "TMO,AMD,AAPL",
+            "--limit",
+            "2",
+            "--out-dir",
+            str(tmp_path / "out_main"),
+        ]
+    )
+    assert rc == 2
+    assert seen == ["TMO", "AMD"]
+    assert "한도 중단" in capsys.readouterr().err
+
+
+def test_run_company_sets_real_llm_demo_cache_source(tmp_path: Path) -> None:
+    """llm 인스턴스가 주입되면 데모 캐시 출처가 real-offline-real-llm으로 기록된다."""
+    from kic_proxy_agent.llm.client import MockAgentLLMClient
+
+    batch = tmp_path / "batch"
+    batch.mkdir()
+    meta = {"filing_url": DEF14A_URL, "company_name": "TEST CORP", "ticker": "TES"}
+    (batch / f"{CIK}_2026.json").write_text(json.dumps(meta), encoding="utf-8")
+
+    run = r15.run_company(
+        _row(),
+        cache_dir=_offline_cache(tmp_path),
+        batch_dir=batch,
+        out_dir=tmp_path / "out_real",
+        demo_dir=tmp_path / "demo_real",
+        llm=MockAgentLLMClient(),
+    )
+    assert run.finished and run.demo_cache is not None
+    _, meta_saved = demo_cache.load_cache(run.demo_cache)
+    assert meta_saved["source"] == "real-offline-real-llm"

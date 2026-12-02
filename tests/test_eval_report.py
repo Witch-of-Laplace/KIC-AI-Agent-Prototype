@@ -1,4 +1,4 @@
-"""이슈 #31(5대 기준선·B3−B2′·오류)·#32(소거·ECE·검토량-포착 곡선) 통합 리포트 단위 테스트."""
+"""이슈 #31(5대 기준선·B3−B2′·오류)·#32(소거·확신도 보정·검토량-포착 곡선) 통합 리포트 단위 테스트."""
 
 from __future__ import annotations
 
@@ -70,3 +70,21 @@ def test_eval_report_cli_run_and_render(tmp_path: Path) -> None:
     )
     assert er.main(["render", "--in", str(out_j), "--md-out", str(out_md2)]) == 0
     assert out_md2.read_text(encoding="utf-8") == out_md.read_text(encoding="utf-8")
+
+
+def test_eval_report_cli_handles_quota_error_cleanly(tmp_path: Path, monkeypatch, capsys) -> None:
+    from kic_proxy_agent.llm.claude_cli import ClaudeCLIQuotaError
+
+    mtgs, _ = _sample_dataset()
+    bdir = tmp_path / "batch"
+    bdir.mkdir()
+    for m in mtgs:
+        (bdir / f"{int(m.cik)}_2026.meeting.json").write_text(m.model_dump_json(), encoding="utf-8")
+
+    def _boom(*args, **kwargs):
+        raise ClaudeCLIQuotaError("You've hit your 5-hour limit")
+
+    monkeypatch.setattr(er, "run_eval_report", _boom)
+    rc = er.main(["run", "--batch-dir", str(bdir), "--no-ablations"])
+    assert rc == 2
+    assert "한도 중단" in capsys.readouterr().err
