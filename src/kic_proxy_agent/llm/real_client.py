@@ -18,6 +18,7 @@ from typing import Any, TypeVar
 from pydantic import BaseModel
 
 from kic_proxy_agent import schemas as s
+from kic_proxy_agent.llm import claude_cli as cc
 from kic_proxy_agent.llm import prompts as pr
 from kic_proxy_agent.llm import runtime as rt
 from kic_proxy_agent.llm.client import (
@@ -173,15 +174,22 @@ class RealAgentLLMClient:
             or dotenv_vals.get("OPENAI_API_KEY")
             or None
         )
-        self.models = {
-            r: (models or {}).get(r)
-            or os.environ.get(rt.MODEL_ENV_VARS[r])
-            or dotenv_vals.get(rt.MODEL_ENV_VARS[r])
-            or os.environ.get(rt.LEGACY_MODEL_ENV_VARS[r])
-            or dotenv_vals.get(rt.LEGACY_MODEL_ENV_VARS[r])
-            or rt.DEFAULT_MODELS[r]
-            for r in ModelRole
-        }
+        backend = os.environ.get(cc.BACKEND_ENV_VAR) or dotenv_vals.get(cc.BACKEND_ENV_VAR) or ""
+        self.backend = backend.strip().lower() or "api"
+        use_cli = self.backend == cc.BACKEND_NAME
+        defaults = cc.CLAUDE_CLI_DEFAULT_MODELS if use_cli else rt.DEFAULT_MODELS
+        self.models = {}
+        for r in ModelRole:
+            candidates = [
+                (models or {}).get(r),
+                os.environ.get(rt.MODEL_ENV_VARS[r]),
+                dotenv_vals.get(rt.MODEL_ENV_VARS[r]),
+                os.environ.get(rt.LEGACY_MODEL_ENV_VARS[r]),
+                dotenv_vals.get(rt.LEGACY_MODEL_ENV_VARS[r]),
+            ]
+            # claude_cli는 Claude 모델만 부를 수 있으므로 gpt-4o 같은 API용 설정값은 건너뛴다
+            picked = [m for m in candidates if m and (not use_cli or cc.is_claude_model(m))]
+            self.models[r] = picked[0] if picked else defaults[r]
         self.cache = cache or (rt.ResponseCache(cache_dir) if use_cache else None)
         self.cost_tracker = cost_tracker or rt.CostTracker(usd_to_krw=usd_to_krw)
         self.tracer = tracer or rt.LangfuseTracer()
@@ -194,6 +202,10 @@ class RealAgentLLMClient:
         )
         self.max_snippet_chars = max_snippet_chars
         self.timeout_sec = timeout_sec
+        if use_cli:  # 키 없이 Claude 구독(Claude Code CLI)으로 세 역할 모두 실호출 (#30)
+            cli_caller = cc.claude_cli_caller(timeout=max(timeout_sec, cc.DEFAULT_CLI_TIMEOUT_SEC))
+            for r in ModelRole:
+                self._callers.setdefault(r, cli_caller)
 
     def has_live_backend(self, role: ModelRole) -> bool:
         if self.force_mock:
@@ -239,6 +251,7 @@ class RealAgentLLMClient:
             cached=resp.cached,
             latency_ms=dt,
             metadata=meta,
+            cost_usd=resp.cost_usd,
         )
         self.tracer.log_generation(system=sp, user=up, output=resp.text, rec=rec)
         return resp

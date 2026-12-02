@@ -2,6 +2,7 @@
 
   python scripts/run_real_15.py                                  # pilot 15곳, 결과표 출력
   python scripts/run_real_15.py --demo-cache data/cache/demo     # + Block 12 승인 대기 상태를 데모 캐시로
+  LLM_BACKEND=claude_cli python scripts/run_real_15.py --llm real  # 실모델(구독 CLI), 회사별 비용 출력
 
 회사마다 run_real_meeting.run_meeting(Mock LLM, 데모 자동 승인·선례 제외)을 돈다.
 수집은 오프라인 EDGAR 캐시만 쓴다: 공시 목록(submissions)이 캐시에 있으면 그대로, 없으면
@@ -19,6 +20,7 @@ import tempfile
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 for p in (ROOT / "src", ROOT / "scripts", ROOT / "app"):
@@ -73,7 +75,13 @@ def load_bundle(provider: EdgarSecProvider, row: dict, batch_dir: Path) -> Meeti
 
 
 def run_company(
-    row: dict, *, cache_dir: Path, batch_dir: Path, out_dir: Path, demo_dir: Path | None
+    row: dict,
+    *,
+    cache_dir: Path,
+    batch_dir: Path,
+    out_dir: Path,
+    demo_dir: Path | None,
+    llm: Any | None = None,
 ) -> CompanyRun:
     run = CompanyRun(ticker=row.get("ticker", ""), cik=str(int(row["cik"])))
     try:
@@ -87,6 +95,7 @@ def run_company(
                 auto_approve_demo=True,
                 memory_dir=Path(mem),
                 bundle=bundle,
+                llm=llm,
             )
     except Exception as e:  # noqa: BLE001 — 회사 하나의 실패는 Tier 1로 남기고 일괄 실행을 계속
         run.notes.append(f"Tier 1 전체(사람 직접 검토): {type(e).__name__}: {e}")
@@ -145,6 +154,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--batch-dir", type=Path, default=DEFAULT_BATCH_DIR)
     ap.add_argument("--out-dir", type=Path, default=ROOT / "outputs" / "real15")
     ap.add_argument("--demo-cache", type=Path, default=None, help="승인 대기 상태 저장 폴더")
+    ap.add_argument(
+        "--llm", choices=("mock", "real"), default="mock", help="real: RealAgentLLMClient(캐시)"
+    )
     args = ap.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="replace")
@@ -152,10 +164,31 @@ def main(argv: list[str] | None = None) -> int:
     with args.targets.open(encoding="utf-8-sig", newline="") as f:
         rows = list(csv.DictReader(f))
     dirs = {"cache_dir": args.cache_dir, "batch_dir": args.batch_dir, "out_dir": args.out_dir}
-    runs = [run_company(row, **dirs, demo_dir=args.demo_cache) for row in rows]
+    runs, costs = [], []
+    for row in rows:
+        llm = None
+        if args.llm == "real":
+            from kic_proxy_agent.llm import RealAgentLLMClient
+
+            llm = RealAgentLLMClient()  # 회사마다 새 CostTracker -> 회사별 비용
+        runs.append(run_company(row, **dirs, demo_dir=args.demo_cache, llm=llm))
+        if llm is not None:
+            sm = llm.cost_tracker.summary()
+            costs.append(sm)
+            print(
+                f"[{runs[-1].ticker}] calls {sm['total_calls']} (live {sm['live_calls']},"
+                f" cache {sm['cache_hits']}, mock {sm['mock_calls']}) tokens"
+                f" {sm['input_tokens']}+{sm['output_tokens']}"
+                f" ${sm['total_cost_usd']:.4f} KRW {sm['total_cost_krw']:,.0f}",
+                flush=True,
+            )
     print(markdown_table(runs))
     done = sum(r.finished for r in runs)
-    print(f"\n완주 {done}/{len(runs)} · Tier 1 대체 {len(runs) - done} · LLM=Mock(키 없음)")
+    label = "Mock(키 없음)" if args.llm == "mock" else "Real"
+    print(f"\n완주 {done}/{len(runs)} · Tier 1 대체 {len(runs) - done} · LLM={label}")
+    if costs:
+        usd = sum(sm["total_cost_usd"] for sm in costs)
+        print(f"API 정가 환산 합계 ${usd:.4f} · 주총당 평균 ${usd / len(costs):.4f}")
     if args.demo_cache is not None:
         print(
             f"데모 캐시 {sum(r.demo_cache is not None for r in runs)}/{len(runs)} -> {args.demo_cache}"
