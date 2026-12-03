@@ -37,6 +37,7 @@ from kic_proxy_agent.ingest.edgar_filings import (
     latest,
     list_filings,
 )
+from kic_proxy_agent.ingest.fact_evidence import attach_fact_evidence
 from kic_proxy_agent.schemas import (
     AdditionalFilingEvent,
     FilingMetadata,
@@ -379,6 +380,8 @@ class EdgarSecProvider:
                 None if bundle.meeting_date or filing is None else _year_before(filing.filing_date)
             ),
         )
+        # TSR(XBRL)·전년 지지율(8-K 5.07)을 인용 가능한 근거 조각으로 (#150)
+        bundle = attach_fact_evidence(bundle, self.vote_results)
         if self.npx_records is not None:
             bundle.prior_kic_votes = prior_votes_for_bundle(self.npx_records, bundle)
         self.pretier_reports[meeting_id] = report
