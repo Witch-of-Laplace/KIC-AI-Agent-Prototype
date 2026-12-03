@@ -116,10 +116,15 @@ _CANONICAL_REPAIR: dict[s.AuditFailureType, s.RepairAction] = {
 
 
 def _dump_precedent(p: s.Precedent) -> dict[str, Any]:
-    d = p.model_dump(mode="json")
+    # created_at(실행 시각)을 제외해 한도 중단 후 재실행해도 ResponseCache 키가 100% 일치하게 한다
+    d = p.model_dump(mode="json", exclude={"created_at"})
     if p.company_name == "[COMPANY_MASKED]":
         d["company_cik"] = "[CIK_MASKED]"
     return d
+
+
+def _dump_lesson(ls: s.LessonMemory) -> dict[str, Any]:
+    return ls.model_dump(mode="json", exclude={"created_at"})
 
 
 def _normalize_audit_result(
@@ -430,7 +435,7 @@ class RealAgentLLMClient:
             "mapped_rules": rules,
             "budget": bgt.model_dump(mode="json"),
             "precedents": [_dump_precedent(p) for p in precs],
-            "lessons": [ls.model_dump(mode="json") for ls in lessons],
+            "lessons": [_dump_lesson(ls) for ls in lessons],
             "replan_reason": replan_reason,
             "human_instruction": human_instruction,
             "human_question_answer": human_question_answer,

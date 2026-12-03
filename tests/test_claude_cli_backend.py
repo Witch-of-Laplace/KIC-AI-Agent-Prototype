@@ -218,3 +218,88 @@ def test_cached_cost_usd_preserved_for_report_and_opus_pricing(
     sl = _slice_cost(llm2.cost_tracker, 0, 1, 1)
     assert sl["billed_krw"] == 0.0
     assert sl["uncached_krw"] == pytest.approx(round(0.0123 * 1400.0, 4))
+
+
+def test_response_cache_ignores_lesson_and_precedent_created_at(tmp_path: Path) -> None:
+    """5시간 한도 재실행 시 LessonMemory/Precedent의 created_at이 달라도 캐시가 100% 히트한다."""
+    from kic_proxy_agent.llm.runtime import RawLLMResponse
+    from kic_proxy_agent.schemas import (
+        AgendaItem,
+        AgendaType,
+        Claim,
+        EvidenceItem,
+        InvestigationPlan,
+        LessonMemory,
+        Precedent,
+        PrecedentStatus,
+        PreTierResult,
+        SearchBudget,
+        Tier,
+        VoteChoice,
+        VoteDraft,
+    )
+
+    ag = AgendaItem(
+        agenda_id="AG-SOP",
+        proposal_number="2",
+        title="Say on Pay",
+        agenda_type=AgendaType.SAY_ON_PAY,
+        source_doc_ids=["D1"],
+    )
+    pre = PreTierResult(agenda_id="AG-SOP", pre_tier=Tier.TIER_2, reasons=["test"])
+    budget = SearchBudget(max_search_turns=2, draft_samples=1, skip_investigation=False)
+    ev = EvidenceItem(doc_id="D1", section="SCT", page=1, kind="table", snippet="CEO pay")
+    rules = [{"rule_id": "L1-COMP-01"}]
+
+    calls = 0
+
+    def _caller(model: str, sp: str, up: str, temp: float, max_tok: int) -> RawLLMResponse:
+        nonlocal calls
+        calls += 1
+        assert "created_at" not in up
+        if "Block 6 Investigation Planner" in sp:
+            out = InvestigationPlan(
+                agenda_id="AG-SOP",
+                hypothesis="check",
+                required_evidence=["D1"],
+                planned_queries=["retention"],
+                mapped_rule_ids=["L1-COMP-01"],
+                budget=budget,
+            )
+            return RawLLMResponse(out.model_dump_json(), model, 10, 5, False, "claude_cli", 0.01)
+        draft = VoteDraft(
+            agenda_id="AG-SOP",
+            recommended_vote=VoteChoice.AGAINST,
+            confidence=0.85,
+            summary="ok",
+            claims=[Claim(statement="s", evidence_ids=["D1"], rule_ids=["L1-COMP-01"])],
+            counter_argument="c",
+        )
+        return RawLLMResponse(draft.model_dump_json(), model, 10, 5, False, "claude_cli", 0.01)
+
+    for ts in ("2026-12-03T01:00:00+00:00", "2026-12-03T06:00:00+00:00"):
+        cli = RealAgentLLMClient(
+            callers={ModelRole.CLAUDE: _caller}, cache_dir=tmp_path, use_cache=True
+        )
+        prec = Precedent(
+            precedent_id="P-1",
+            company_cik="0000097745",
+            company_name="TMO",
+            year=2025,
+            agenda_type=AgendaType.SAY_ON_PAY,
+            vote=VoteChoice.AGAINST,
+            status=PrecedentStatus.CONFIRMED,
+            rationale="pay disconnect",
+            created_at=ts,
+        )
+        lesson = LessonMemory(
+            lesson_id="LES-1",
+            agenda_type=AgendaType.SAY_ON_PAY,
+            trigger="auditor_failure",
+            lesson_text="check retention floor",
+            confirmed_by_human=False,
+            created_at=ts,
+        )
+        plan = cli.plan_investigation(ag, pre, rules, budget, [prec], [lesson])
+        cli.draft_votes(ag, plan, [ev], [prec], [], rules)
+    assert calls == 2  # 2차 실행은 created_at이 5시간 달라도 Planner+Drafter 모두 캐시 히트

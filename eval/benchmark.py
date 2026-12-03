@@ -448,11 +448,10 @@ def _compile_people_regex(names: list[str]) -> re.Pattern[str] | None:
             terms.append(re.escape(f"{toks[0]} {toks[-1]}"))
         if len(toks[-1]) >= 3:
             honorific_lasts.append(re.escape(toks[-1]))
-    parts = sorted(set(terms), key=len, reverse=True)
+    parts = sorted(set(terms), key=lambda s: (-len(s), s))
     if honorific_lasts:
-        parts.append(
-            rf"(?:Mr|Ms|Mrs|Dr)\.?\s+(?:{'|'.join(sorted(set(honorific_lasts), key=len, reverse=True))})"
-        )
+        ordered_lasts = sorted(set(honorific_lasts), key=lambda s: (-len(s), s))
+        parts.append(rf"(?:Mr|Ms|Mrs|Dr)\.?\s+(?:{'|'.join(ordered_lasts)})")
     return re.compile(rf"(?<!\w)(?:{'|'.join(parts)})(?!\w)", re.IGNORECASE) if parts else None
 
 
@@ -780,8 +779,11 @@ def run_agenda_eval(
     rule_engine: Any | None = None,
     memory: Any | None = None,
     details_out: list[dict[str, Any]] | None = None,
+    progress_label: str | None = None,
 ) -> tuple[EvalMetrics, list[EvalCase]]:
     """실데이터/샘플 MeetingBundle에 평가 스위치(AblationConfig)와 누수 방지를 적용해 실행한다 (#29)."""
+    import sys
+
     from kic_proxy_agent.engine.quality_gate import run_quality_gate
     from kic_proxy_agent.engine.tier_engine import RuleEngine
     from kic_proxy_agent.graph.agenda_graph import build_agenda_graph
@@ -792,11 +794,13 @@ def run_agenda_eval(
     eng = rule_engine or RuleEngine()
     valid_rules = eng.get_valid_rule_ids()
     cases: list[EvalCase] = []
+    total_mtgs = len(meetings)
 
     with tempfile.TemporaryDirectory() as tmp:
         tracker = getattr(llm, "cost_tracker", None)
 
         for idx, raw_mtg in enumerate(meetings):
+            mtg_rec_start = len(tracker.records()) if tracker is not None else 0
             mem = memory or LocalJsonMemoryStore(base_dir=Path(tmp) / f"m_{idx}")
             graph = build_agenda_graph(rule_engine=eng, llm=llm, memory=mem, ablation=cfg)
             mtg = anonymize_meeting_for_eval(raw_mtg) if anonymize else raw_mtg
@@ -860,6 +864,25 @@ def run_agenda_eval(
                             "evidences": {e.doc_id: e.snippet[:200] for e in res.evidences},
                         }
                     )
+            if progress_label:
+                tag = raw_mtg.ticker or raw_mtg.cik
+                if tracker is not None:
+                    m_recs = tracker.records()[mtg_rec_start:]
+                    live_n = sum(1 for r in m_recs if not r.cached and r.provider != "mock")
+                    cache_n = sum(1 for r in m_recs if r.cached)
+                    cum_usd = tracker.summary()["total_cost_usd"]
+                    print(
+                        f"[{progress_label} {idx + 1}/{total_mtgs}] {tag} "
+                        f"| calls={len(m_recs)} (live={live_n}, cache={cache_n}) | cum=${cum_usd:.4f}",
+                        file=sys.stderr,
+                        flush=True,
+                    )
+                else:
+                    print(
+                        f"[{progress_label} {idx + 1}/{total_mtgs}] {tag}",
+                        file=sys.stderr,
+                        flush=True,
+                    )
 
     return compute_metrics(cfg.name, cases), cases
 
@@ -871,6 +894,7 @@ def run_b2_prime(
     llm: Any,
     anonymize: bool = True,
     rule_engine: Any | None = None,
+    progress_label: str | None = None,
 ) -> tuple[EvalMetrics, list[EvalCase]]:
     """기준선 B2'(같은 검색·규칙·검증, 계획·루프 없음) 실행 (#29)."""
     return run_agenda_eval(
@@ -880,6 +904,7 @@ def run_b2_prime(
         ablation=B2_PRIME_CONFIG,
         anonymize=anonymize,
         rule_engine=rule_engine,
+        progress_label=progress_label,
     )
 
 

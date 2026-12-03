@@ -112,14 +112,24 @@ def run_eval_report(
     mtgs = [
         m for m in meetings if any(f"{m.meeting_id}:{a.agenda_id}" in labels for a in m.agendas)
     ]
+    is_live = _llm_mode(llm) != "mock"
     kw = {"llm": llm, "anonymize": anonymize, "rule_engine": rule_engine}
     b2_caller = whole_proxy_llm or getattr(llm, "call_whole_proxy", None) or MockWholeProxyLLM()
+    if is_live:
+        print(f"[B0~B2] {len(mtgs)}곳 기준선 실행 시작...", file=sys.stderr, flush=True)
     baselines = run_baselines(mtgs, labels, llm=b2_caller, engine=rule_engine)
-    m_b2p, cases_b2p = bm.run_b2_prime(mtgs, labels, **kw)
+    m_b2p, cases_b2p = bm.run_b2_prime(
+        mtgs, labels, progress_label=("B2'" if is_live else None), **kw
+    )
     b0 = len(tracker.records()) if tracker is not None else 0
     b3_details: list[dict[str, Any]] = []
     m_b3, cases_b3 = bm.run_agenda_eval(
-        mtgs, labels, ablation=bm.ABLATION_PRESETS[0], details_out=b3_details, **kw
+        mtgs,
+        labels,
+        ablation=bm.ABLATION_PRESETS[0],
+        details_out=b3_details,
+        progress_label=("B3" if is_live else None),
+        **kw,
     )
     b1 = len(tracker.records()) if tracker is not None else 0
     baselines["B2'"], baselines["B3"] = m_b2p, m_b3
@@ -129,7 +139,13 @@ def run_eval_report(
         "B3_full": {**asdict(m_b3), "delta_recall_pp": 0.0, "delta_review_pp": 0.0}
     }
     for cfg in bm.ABLATION_PRESETS[1:] if include_ablations else ():
-        am, _ = bm.run_agenda_eval(mtgs, labels, ablation=cfg, **kw)
+        am, _ = bm.run_agenda_eval(
+            mtgs,
+            labels,
+            ablation=cfg,
+            progress_label=(f"ablation:{cfg.name}" if is_live else None),
+            **kw,
+        )
         ablations[cfg.name] = {
             **asdict(am),
             "delta_recall_pp": round(am.against_recall_pct - m_b3.against_recall_pct, 2),
@@ -142,7 +158,9 @@ def run_eval_report(
             bm.perturb_compensation_yoy(m, delta_yoy_pct=delta_yoy_pct)
             for m in mtgs[:perturb_limit]
         ]
-        pert_m, pert_cases = bm.run_agenda_eval(p_mtgs, labels, **kw)
+        pert_m, pert_cases = bm.run_agenda_eval(
+            p_mtgs, labels, progress_label=("perturb" if is_live else None), **kw
+        )
         chg = _changed(cases_b3, pert_cases)
         n_pt = len(pert_cases)
         pert_summary = {
@@ -304,8 +322,11 @@ def main(argv: list[str] | None = None) -> int:
                 delta_yoy_pct=args.delta_yoy,
             )
         except ClaudeCLIQuotaError as exc:
+            sm = llm.cost_tracker.summary()
             print(
                 f"[한도 중단] Claude 구독 사용량 한도 도달: {exc}\n"
+                f"누적 호출 {sm['total_calls']}회 (live {sm['live_calls']}, cache {sm['cache_hits']}) · "
+                f"신규 정가 환산 ${sm['total_cost_usd']:.4f} ({sm['total_cost_krw']:,.0f}원)\n"
                 "이미 완료된 호출은 data/cache/llm/에 캐시되었습니다. "
                 "한도 초기화 후 동일 명령을 재실행하면 캐시 히트로 이어서 진행됩니다.",
                 file=sys.stderr,

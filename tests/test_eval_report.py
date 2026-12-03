@@ -87,4 +87,15 @@ def test_eval_report_cli_handles_quota_error_cleanly(tmp_path: Path, monkeypatch
     monkeypatch.setattr(er, "run_eval_report", _boom)
     rc = er.main(["run", "--batch-dir", str(bdir), "--no-ablations"])
     assert rc == 2
-    assert "한도 중단" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "한도 중단" in err and "누적 호출" in err
+
+
+def test_run_agenda_eval_emits_progress_label_to_stderr(capsys) -> None:
+    from eval.benchmark import run_agenda_eval
+
+    mtgs, labels = _sample_dataset()
+    llm = RealAgentLLMClient(force_mock=True, use_cache=False)
+    run_agenda_eval(mtgs, labels, llm=llm, progress_label="B3")
+    err = capsys.readouterr().err
+    assert "[B3 1/2]" in err and "[B3 2/2]" in err
