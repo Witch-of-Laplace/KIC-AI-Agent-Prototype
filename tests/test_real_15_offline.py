@@ -97,6 +97,10 @@ def test_run_company_finishes_and_saves_demo_cache(tmp_path: Path) -> None:
     )
     assert run.finished and not run.tier1_fallback and sum(run.tiers.values()) > 0
     assert len(list((tmp_path / "out").glob("*_voting_instructions.csv"))) == 1
+    assert run.diagnostics_path is not None and run.diagnostics_path.exists()
+    diag = json.loads(run.diagnostics_path.read_text(encoding="utf-8"))
+    assert diag["ticker"] == "TES" and diag["llm_mode"] == "mock" and diag["cost"] is None
+    assert len(diag["agendas"]) == sum(run.tiers.values())
     # 데모 캐시는 승인 대기 상태(사람 결정·산출물 없음)이고 승인 화면이 그대로 읽는다
     state, m = demo_cache.load_cache(run.demo_cache)
     assert m["source"] == "real-offline-mock-llm" and "deliverable" not in state
@@ -196,3 +200,156 @@ def test_run_company_sets_real_llm_demo_cache_source(tmp_path: Path) -> None:
     assert run.finished and run.demo_cache is not None
     _, meta_saved = demo_cache.load_cache(run.demo_cache)
     assert meta_saved["source"] == "real-offline-real-llm"
+
+
+def test_parse_live_agenda_types_valid_and_invalid() -> None:
+    from kic_proxy_agent.schemas import AgendaType
+
+    assert r15.parse_live_agenda_types(None) is None
+    assert r15.parse_live_agenda_types("say_on_pay, SHAREHOLDER_PROPOSAL") == frozenset(
+        {AgendaType.SAY_ON_PAY, AgendaType.SHAREHOLDER_PROPOSAL}
+    )
+    with pytest.raises(ValueError, match="지원하지 않는 안건 유형"):
+        r15.parse_live_agenda_types("say_on_pay,not_a_type")
+    with pytest.raises(ValueError, match="1개 이상"):
+        r15.parse_live_agenda_types(" , ")
+
+
+def test_selective_agenda_llm_routes_and_writes_diagnostics(tmp_path: Path) -> None:
+    """_SelectiveAgendaLLM은 지정 유형만 실 LLM으로 라우팅하고 부분 실LLM 출처·진단 JSON을 남긴다."""
+    from kic_proxy_agent.llm.client import MockAgentLLMClient
+    from kic_proxy_agent.llm.runtime import CostTracker
+    from kic_proxy_agent.schemas import AgendaType
+
+    class _SpyLiveLLM:
+        def __init__(self) -> None:
+            self._delegate = MockAgentLLMClient()
+            self.cost_tracker = CostTracker()
+            self.calls: list[tuple[str, str]] = []
+
+        def _call(self, op: str, role: str, cost: float, *args, **kwargs):
+            ag = args[0] if args else kwargs["agenda"]
+            self.calls.append((op, ag.agenda_type.value))
+            self.cost_tracker.record(role, "claude_cli", role, op, 600, 150, cost_usd=cost)
+            return getattr(self._delegate, op)(*args, **kwargs)
+
+        def plan_investigation(self, *args, **kwargs):
+            return self._call("plan_investigation", "claude", 0.01, *args, **kwargs)
+
+        def draft_votes(self, *args, **kwargs):
+            return self._call("draft_votes", "claude", 0.02, *args, **kwargs)
+
+        def audit_draft(self, *args, **kwargs):
+            return self._call("audit_draft", "gpt", 0.03, *args, **kwargs)
+
+        def check_meeting_synthesis(self, meeting, agenda_results):
+            self.calls.append(("check_meeting_synthesis", "meeting"))
+            self.cost_tracker.record(
+                "claude",
+                "claude_cli",
+                "claude",
+                "check_meeting_synthesis",
+                600,
+                150,
+                cost_usd=0.015,
+            )
+            return self._delegate.check_meeting_synthesis(meeting, agenda_results)
+
+    batch = tmp_path / "batch"
+    batch.mkdir()
+    meta = {"filing_url": DEF14A_URL, "company_name": "TEST CORP", "ticker": "TES"}
+    (batch / f"{CIK}_2026.json").write_text(json.dumps(meta), encoding="utf-8")
+    cache = _offline_cache(tmp_path)
+
+    # 1. say_on_pay만 실 LLM으로 라우팅 (Synthesis는 say_on_pay가 포함되어 실호출)
+    spy = _SpyLiveLLM()
+    run = r15.run_company(
+        _row(),
+        cache_dir=cache,
+        batch_dir=batch,
+        out_dir=tmp_path / "out_partial",
+        demo_dir=tmp_path / "demo_partial",
+        llm=r15._SelectiveAgendaLLM(spy, frozenset({AgendaType.SAY_ON_PAY})),
+    )
+    assert run.finished and run.demo_cache is not None and run.diagnostics_path is not None
+    agenda_calls = [(op, kind) for op, kind in spy.calls if op != "check_meeting_synthesis"]
+    assert agenda_calls and all(kind == "say_on_pay" for _, kind in agenda_calls)
+    assert any(op == "check_meeting_synthesis" for op, _ in spy.calls)
+    _, meta_saved = demo_cache.load_cache(run.demo_cache)
+    assert meta_saved["source"] == "real-offline-partial-real-llm"
+
+    diag = json.loads(run.diagnostics_path.read_text(encoding="utf-8"))
+    assert diag["llm_mode"] == "partial_real" and diag["live_agenda_types"] == ["say_on_pay"]
+    assert diag["cost"]["total_calls"] == len(spy.calls) and diag["synthesis"] is not None
+    assert {"plan_investigation", "draft_votes", "audit_draft", "check_meeting_synthesis"} <= set(
+        diag["cost"]["by_operation"]
+    )
+    required = {
+        "pre_tier",
+        "final_tier",
+        "recommended_vote",
+        "confidence",
+        "replan_count",
+        "sample_agreement",
+        "claims_count",
+        "evidence_id_count",
+        "rule_id_count",
+        "judgment_deferred",
+        "tier_escalation_reasons",
+    }
+    for ag in diag["agendas"]:
+        assert ag["llm_mode"] == ("live" if ag["agenda_type"] == "say_on_pay" else "mock")
+        assert required <= set(ag)
+
+    # 2. 주총에 없는 안건 유형만 지정하면 실 LLM은 Synthesis 포함 0회 호출
+    spy_zero = _SpyLiveLLM()
+    run_zero = r15.run_company(
+        _row(),
+        cache_dir=cache,
+        batch_dir=batch,
+        out_dir=tmp_path / "out_zero",
+        demo_dir=None,
+        llm=r15._SelectiveAgendaLLM(spy_zero, frozenset({AgendaType.CHARTER_AMENDMENT})),
+    )
+    assert run_zero.finished and spy_zero.calls == []
+
+
+def test_run_real_15_cli_live_agenda_types_validation_and_wrapping(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """--live-agenda-types CLI 검증(mock 거부·오타 거부)과 _SelectiveAgendaLLM 래핑을 검증한다."""
+    from kic_proxy_agent.llm import RealAgentLLMClient
+    from kic_proxy_agent.schemas import AgendaType
+
+    targets = tmp_path / "targets.csv"
+    targets.write_text(
+        f"cik,ticker,year,meeting_date\n{CIK},TES,2026,2026-05-20\n", encoding="utf-8"
+    )
+    for bad_argv in (
+        ["--targets", str(targets), "--live-agenda-types", "say_on_pay"],
+        ["--targets", str(targets), "--llm", "real", "--live-agenda-types", "bad_type"],
+    ):
+        with pytest.raises(SystemExit) as exc:
+            r15.main(bad_argv)
+        assert exc.value.code == 2
+
+    captured: list[object] = []
+
+    def _fake_run_company(row: dict, **kwargs) -> r15.CompanyRun:
+        captured.append(kwargs.get("llm"))
+        return r15.CompanyRun(ticker=row["ticker"], cik=row["cik"], finished=True)
+
+    monkeypatch.setattr(r15, "run_company", _fake_run_company)
+    base = ["--targets", str(targets), "--llm", "real", "--no-kic"]
+
+    # 일부 유형 지정 -> _SelectiveAgendaLLM으로 래핑
+    assert r15.main([*base, "--live-agenda-types", "say_on_pay"]) == 0
+    assert isinstance(captured[-1], r15._SelectiveAgendaLLM)
+    assert captured[-1].live_types == frozenset({AgendaType.SAY_ON_PAY})
+    assert "LLM=Real(say_on_pay)" in capsys.readouterr().out
+
+    # 전체 6종 모두 지정 -> 래핑 없이 RealAgentLLMClient 그대로 전달
+    all_types = ",".join(t.value for t in AgendaType)
+    assert r15.main([*base, "--live-agenda-types", all_types]) == 0
+    assert isinstance(captured[-1], RealAgentLLMClient)
+    assert "LLM=Real\n" in capsys.readouterr().out
