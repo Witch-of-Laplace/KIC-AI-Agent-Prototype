@@ -17,7 +17,9 @@
 - batch: 표본 목록(CSV/JSON: cik 또는 ticker, year)을 블록 1~4로 일괄 처리 (#28).
   회사별 결과·summary.json을 --out에 쓰고, 성공분은 다시 실행해도 캐시를 쓴다.
   온라인 실행은 공시 목록(submissions)까지 캐시에 남기므로, 파서를 고친 뒤
-  `--offline --force`로 SEC 접속·SEC_USER_AGENT 없이 같은 표본을 다시 추출할 수 있다
+  `--offline --force`로 SEC 접속·SEC_USER_AGENT 없이 같은 표본을 다시 추출할 수 있다.
+  `--kic-dir`(기본 data/cache/kic, 있을 때만)의 13F·N-PX·8-K 5.07 캐시를 사전 Tier 입력
+  (보유 비중·전년 지지율·작년 KIC 투표)으로 연결한다. `--no-kic`이면 연결하지 않는다
 
     uv run python -m kic_proxy_agent.ingest precedents data/targets/pilot_15_2026.csv
 
@@ -45,6 +47,7 @@ from kic_proxy_agent.ingest.edgar_client import (
     cache_only_transport,
     recording_transport,
 )
+from kic_proxy_agent.ingest.kic_context import load_kic_context
 from kic_proxy_agent.ingest.kic_filings import KIC_CIK, load_kic_filings
 from kic_proxy_agent.ingest.security_map import OpenFigiClient, load_ticker_ciks, resolve_ciks
 from kic_proxy_agent.ingest.vote_results import load_vote_results
@@ -149,10 +152,17 @@ def _batch(argv: list[str], client: EdgarClient) -> int:
     parser.add_argument("samples", type=Path, help="표본 목록 CSV/JSON (cik 또는 ticker, year)")
     parser.add_argument("--out", type=Path, default=DEFAULT_BATCH_DIR)
     parser.add_argument("--force", action="store_true", help="성공 캐시를 무시하고 다시 실행")
+    parser.add_argument(
+        "--kic-dir", type=Path, default=DEFAULT_OUT, help="13F·N-PX·8-K 5.07 캐시 (사전 Tier 입력)"
+    )
+    parser.add_argument("--no-kic", action="store_true", help="KIC 캐시를 연결하지 않음")
     _client_options(parser)  # 클라이언트는 main에서 _batch_client로 만든다
     args = parser.parse_args(argv)
     entries = load_sample_list(args.samples)
-    summary = run_batch(entries, EdgarSecProvider(client), args.out, force=args.force)
+    kic = load_kic_context(None if args.no_kic else args.kic_dir)
+    print(kic.describe())
+    provider = EdgarSecProvider(client, **kic.provider_kwargs())
+    summary = run_batch(entries, provider, args.out, force=args.force)
     for row in summary["companies"]:
         cached = " (캐시)" if row["from_cache"] else ""
         if row["status"] == "ok":
