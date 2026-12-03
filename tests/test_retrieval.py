@@ -153,3 +153,46 @@ def test_evaluate_recall_at_k_computes_exact_rate_and_misses() -> None:
     assert report.recall_at_k_pct == 66.67
     assert len(report.missed_queries) == 1
     assert report.missed_queries[0] == "unrelated poison pill charter"
+
+
+def test_domain_synonym_expansion_recovers_recoupment_stockholder_and_280g() -> None:
+    """보수·지배구조 동의어(clawback↔recoupment, gross-up↔280G, shareholder↔stockholder)를 포착한다."""
+    docs = [
+        DocumentChunk(
+            doc_id="SEC-RECOUP",
+            section="Incentive Recoupment Policy",
+            page=20,
+            kind="section",
+            text="The Board enforces executive compensation recoupment and recovery upon restatement.",
+        ),
+        DocumentChunk(
+            doc_id="SEC-280G",
+            section="Change-in-Control Tax Treatment",
+            page=31,
+            kind="section",
+            text="No Section 280G parachute tax reimbursements are provided upon termination.",
+        ),
+        DocumentChunk(
+            doc_id="SEC-OUTREACH",
+            section="Stockholder Outreach",
+            page=12,
+            kind="section",
+            text="Extensive stockholder outreach followed the advisory vote on executive pay.",
+        ),
+        DocumentChunk(
+            doc_id="SEC-EXACT-CLAWBACK",
+            section="Clawback Summary",
+            page=21,
+            kind="section",
+            text="Our clawback policy applies to all named executive officers.",
+        ),
+    ]
+    tk = ReadOnlyToolkit(_make_meeting(docs), RuleEngine())
+    # 원문 정확 일치가 동의어보다 우선하되, 동의어 문서도 상위 2건 안에 회수된다
+    cb_hits = [h.doc_id for h in tk.search_sections_and_footnotes("clawback policy", top_k=2)]
+    assert cb_hits[0] == "SEC-EXACT-CLAWBACK" and "SEC-RECOUP" in cb_hits
+    assert tk.search_sections_and_footnotes("excise gross-up", top_k=2)[0].doc_id == "SEC-280G"
+    assert (
+        tk.search_sections_and_footnotes("shareholder outreach", top_k=2)[0].doc_id
+        == "SEC-OUTREACH"
+    )
