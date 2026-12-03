@@ -27,7 +27,7 @@ DACON 국부펀드 KIC AI 에이전트 공모전 · 팀 독서삼매경 (김영�
 | 메모리 | 선례·교훈·감사 로그, 작년 KIC N-PX 선례(candidate) | `tools/memory.py`, `db/postgres_store.py`, `engine/precedent_lookup.py` | `DATABASE_URL` 있으면 Postgres+pgvector/`PostgresSaver`, 없으면 로컬 JSON (#19·#24) |
 | 평가 | B0~B3·B2′, 소거 4종, 누수 방지(마스킹·수치 교란), L2 보정, 라벨 채점, 근거 지지율 | `eval/benchmark.py`, `eval/report.py`, `eval/l2_calibrator.py`, `eval/evaluate_labels.py`, `eval/support_eval.py` | CLI 구현 완료, **실 LLM 본실험 대기** (#31·#32·#33) |
 
-경로는 `src/kic_proxy_agent/` 기준입니다. 실제 LLM 기본 모델은 역할별로 Claude Sonnet(Agent)·GPT-4o(Auditor 교차 검토)·GPT-4o-mini(추출 폴백)이고 환경변수로 바꿀 수 있으며, 모든 호출은 `CostTracker`에 원화 비용으로 기록되고 응답은 `data/cache/llm/`에 캐시됩니다.
+경로는 `src/kic_proxy_agent/` 기준입니다. 실제 LLM 실험은 API 키 없이 Claude 구독 CLI(`LLM_BACKEND=claude_cli`)로 돌리며 역할별로 Claude Sonnet(Planner·Drafter·Synthesis)·Claude Opus(Auditor 교차 검토)·Claude Haiku(추출 폴백)를 씁니다(API 키 경로의 기본값은 Claude Sonnet·GPT-4o·GPT-4o-mini, `AGENT_MODEL`·`AUDITOR_MODEL`·`EXTRACTOR_MODEL`로 변경). 감사 모델을 GPT에서 Opus로 바꾼 것은 기획서와 다른 점이라 `docs/decisions.md`에 기록했고, 모든 호출은 `CostTracker`에 원화 비용으로 기록되고 응답은 `data/cache/llm/`에 캐시됩니다.
 
 ---
 
