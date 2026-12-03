@@ -33,6 +33,7 @@ from kic_proxy_agent.llm.runtime import ModelRole, ProviderCaller, RawLLMRespons
 
 _M = TypeVar("_M", bound=BaseModel)
 DEFAULT_MAX_SNIPPET_CHARS = 2500
+DEFAULT_MAX_TABLE_SNIPPET_CHARS = 4000
 DEFAULT_MAX_WHOLE_PROXY_CHARS = 120_000
 _TRUNC_SUFFIX = "\n...[truncated]"
 _COMP_RED_FLAG_IDS = tuple(f"RF-COMP-0{i}" for i in range(1, 7))
@@ -70,9 +71,21 @@ def _slim_plan_for_drafter(plan: s.InvestigationPlan) -> dict[str, Any]:
 
 
 def _wrap_evidences(
-    evidences: list[s.EvidenceItem], *, max_snippet_chars: int = DEFAULT_MAX_SNIPPET_CHARS
+    evidences: list[s.EvidenceItem],
+    *,
+    max_snippet_chars: int = DEFAULT_MAX_SNIPPET_CHARS,
+    max_table_snippet_chars: int | None = None,
 ) -> list[dict[str, Any]]:
-    """외부 공시 원문 조각을 길이 제한 후 프롬프트 인젝션 격리 데이터 칸으로 감싼다 (기획서 p.6)."""
+    """외부 공시 원문 조각을 길이 제한 후 프롬프트 인젝션 격리 데이터 칸으로 감싼다 (기획서 p.6).
+
+    표·각주(`table`·`footnote`)는 기본 4,000자까지 보존해 SCT 마지막 줄·각주 절단을 막고,
+    서술형 섹션(`section`)은 `max_snippet_chars`(기본 2,500자)로 제한한다 (#150).
+    """
+    table_limit = (
+        max(max_snippet_chars, DEFAULT_MAX_TABLE_SNIPPET_CHARS)
+        if (max_table_snippet_chars is None and max_snippet_chars >= DEFAULT_MAX_SNIPPET_CHARS)
+        else (max_table_snippet_chars if max_table_snippet_chars is not None else max_snippet_chars)
+    )
     return [
         {
             "doc_id": e.doc_id,
@@ -80,7 +93,12 @@ def _wrap_evidences(
             "page": e.page,
             "kind": e.kind,
             "content": wrap_untrusted_document(
-                e.doc_id, e.section, _truncate_snippet(e.snippet, max_snippet_chars)
+                e.doc_id,
+                e.section,
+                _truncate_snippet(
+                    e.snippet,
+                    table_limit if e.kind in ("table", "footnote") else max_snippet_chars,
+                ),
             ),
         }
         for e in _non_empty_evidences(evidences)

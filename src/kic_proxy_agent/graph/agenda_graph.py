@@ -41,11 +41,11 @@ from kic_proxy_agent.schemas import (
 from kic_proxy_agent.tools.memory import MemoryStore
 from kic_proxy_agent.tools.retrieval import ReadOnlyToolkit
 
-# 재계획 누적 시 컨텍스트 팽창 방지 상한 (#150: 기본 연결 표는 항상 보존)
-_MAX_EVIDENCES_BY_TIER: dict[Tier, int] = {
-    Tier.TIER_1: 10,
-    Tier.TIER_2: 6,
-    Tier.TIER_3: 4,
+# 재계획 누적 시 컨텍스트 팽창 방지 상한 (#150: 기본 연결 표와 별도로 추가 검색 슬롯 보장)
+_MAX_RETRIEVED_BY_TIER: dict[Tier, int] = {
+    Tier.TIER_1: 8,
+    Tier.TIER_2: 4,
+    Tier.TIER_3: 2,
 }
 
 
@@ -330,10 +330,10 @@ def build_agenda_graph(
                         seen_new.add(hit.doc_id)
                         new_hits.append(hit)
 
-        # 3. 기본 연결 문서 + 이번 패스 신규 근거 우선 유지 후 Tier별 총량 상한 적용 (#150)
-        cap = max(_MAX_EVIDENCES_BY_TIER.get(state["pre_tier"].pre_tier, 8), len(src_docs))
+        # 3. 기본 연결 문서는 전부 보존하고 추가 검색 근거만 Tier별 상한 적용(신규 히트 우선, #150)
+        extra_cap = _MAX_RETRIEVED_BY_TIER.get(state["pre_tier"].pre_tier, 4)
         prev_non_src = [e for e in prev_evs if e.doc_id not in src_ids]
-        evidences = (src_docs + new_hits + prev_non_src)[:cap]
+        evidences = src_docs + (new_hits + prev_non_src)[:extra_cap]
         added_count = sum(1 for e in evidences if e.doc_id not in prev_ids)
 
         memory.append_audit_log(
