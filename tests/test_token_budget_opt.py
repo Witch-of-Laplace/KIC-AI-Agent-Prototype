@@ -212,3 +212,76 @@ def test_investigator_keeps_search_hits_when_source_docs_exceed_cap(tmp_path: Pa
     ).invoke({"meeting": mtg, "agenda": ag, "quality_gate": run_quality_gate(mtg)})["result"]
     ev_ids = {e.doc_id for e in res.evidences}
     assert {d.doc_id for d in src_docs} <= ev_ids and "FN-SCT-RETENTION" in ev_ids
+
+
+def test_excerpt_section_snippet_captures_late_risk_windows_within_budget() -> None:
+    """긴 서술 섹션은 앞부분 단순 절단 대신 도입부 + 후반 리스크 밀집 구간을 2,500자 안에 발췌한다."""
+    intro = "Executive Compensation Discussion overview. " * 25
+    filler = "General governance administration commentary. " * 70
+    mid_risk = (
+        "The Committee approved a $12M one-time retention grant with a guaranteed payout floor "
+        "and single-trigger change-in-control acceleration. "
+    )
+    late_risk = (
+        "Following weak Say-on-Pay support, stockholder engagement led to a new clawback policy "
+        "and removal of 280G gross-up provisions. "
+    )
+    text = intro + filler + mid_risk + filler + late_risk + "Closing notes."
+    out = rc._excerpt_section_snippet(text, 2500)
+    assert len(out) <= 2500
+    assert "Executive Compensation Discussion" in out
+    assert "one-time retention grant" in out and "guaranteed payout floor" in out
+    assert "280G gross-up" in out and rc._EXCERPT_SEP in out
+    assert len(rc._excerpt_section_snippet(text, 200)) <= 200
+
+
+def test_model_call_schema_auto_repair_and_cache_poisoning_guard(tmp_path: Path) -> None:
+    """스키마 검증 실패 시 1회 자동 수리하고, 오류 응답은 캐시에 오염 기록하지 않는다."""
+    from pydantic import ValidationError
+
+    ag = _ag("AG-REP", s.AgendaType.SAY_ON_PAY)
+    bgt = s.SearchBudget(max_search_turns=2, draft_samples=1, skip_investigation=False)
+    pre = s.PreTierResult(agenda_id="AG-REP", pre_tier=s.Tier.TIER_2)
+    valid_plan = s.InvestigationPlan(
+        agenda_id="AG-REP",
+        hypothesis="유효 계획",
+        required_evidence=["D1"],
+        planned_queries=["Footnote 4"],
+        mapped_rule_ids=["L1-COMP-01"],
+        budget=bgt,
+    ).model_dump_json()
+
+    # 1. 1차 깨진 JSON -> 1회 schema_repair 성공 -> 정상 응답만 캐시, 재호출 시 캐시 히트
+    calls: list[str] = []
+
+    def _flaky(model: str, _sp: str, up: str, _t: float, _k: int) -> RawLLMResponse:
+        calls.append(up)
+        return RawLLMResponse('{"broken": true}' if len(calls) == 1 else valid_plan, model, 80, 30)
+
+    cli = RealAgentLLMClient(callers={ModelRole.CLAUDE: _flaky}, cache_dir=tmp_path / "c1")
+    p1 = cli.plan_investigation(ag, pre, [{"rule_id": "L1-COMP-01"}], bgt, [], [])
+    assert p1.hypothesis == "유효 계획" and len(calls) == 2
+    assert [r.operation for r in cli.cost_tracker.records()] == [
+        "plan_investigation",
+        "plan_investigation_schema_repair",
+    ]
+    p2 = cli.plan_investigation(ag, pre, [{"rule_id": "L1-COMP-01"}], bgt, [], [])
+    assert p2.hypothesis == "유효 계획" and len(calls) == 2  # 수리된 유효 응답이 캐시 히트
+
+    # 2. 기존 디스크 캐시가 오염돼 있어도 무시 후 실호출로 복구·덮어쓰기
+    cache_file = next((tmp_path / "c1").rglob("*.json"))
+    raw_cache = json.loads(cache_file.read_text("utf-8"))
+    raw_cache["text"] = "not-valid-json"
+    cache_file.write_text(json.dumps(raw_cache), encoding="utf-8")
+    p3 = cli.plan_investigation(ag, pre, [{"rule_id": "L1-COMP-01"}], bgt, [], [])
+    assert p3.hypothesis == "유효 계획" and len(calls) == 3
+    assert json.loads(cache_file.read_text("utf-8"))["text"] == valid_plan
+
+    # 3. 수리까지 실패하면 ValidationError 전파 + 캐시 파일 미생성(오염 차단)
+    cli_bad = RealAgentLLMClient(
+        callers={ModelRole.CLAUDE: lambda m, *_a: RawLLMResponse("{invalid", m, 10, 5)},
+        cache_dir=tmp_path / "c2",
+    )
+    with pytest.raises(ValidationError):
+        cli_bad.plan_investigation(ag, pre, [{"rule_id": "L1-COMP-01"}], bgt, [], [])
+    assert list((tmp_path / "c2").rglob("*.json")) == []

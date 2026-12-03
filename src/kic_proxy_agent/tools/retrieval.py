@@ -33,6 +33,49 @@ _STOPWORDS = frozenset(
     {"the", "of", "and", "to", "in", "for", "a", "an", "is", "are", "was", "were"}
     | {"with", "by", "on", "at", "from", "as", "that", "this", "be", "or"}
 )
+_DOMAIN_SYNONYM_RULES: tuple[tuple[re.Pattern[str], tuple[str, ...]], ...] = (
+    (re.compile(r"\bshareholders?\b", re.IGNORECASE), ("stockholder", "stockholders")),
+    (re.compile(r"\bstockholders?\b", re.IGNORECASE), ("shareholder", "shareholders")),
+    (re.compile(r"\bclawbacks?\b", re.IGNORECASE), ("recoupment", "recovery")),
+    (re.compile(r"\brecoupment\b", re.IGNORECASE), ("clawback", "recovery")),
+    (re.compile(r"\bgross[- ]?ups?\b|\bexcise\b", re.IGNORECASE), ("280g", "excise", "gross")),
+    (re.compile(r"\b280g\b", re.IGNORECASE), ("gross", "excise", "parachute")),
+    (
+        re.compile(r"\bgolden\s+parachutes?\b", re.IGNORECASE),
+        ("severance", "change", "control", "280g"),
+    ),
+    (
+        re.compile(
+            r"\b(?:one[- ]?time|sign[- ]?on|retention\s+(?:award|grant|bonus)|"
+            r"special\s+(?:award|grant|bonus|retention))\b",
+            re.IGNORECASE,
+        ),
+        ("retention", "special", "inducement", "discretionary", "one", "time"),
+    ),
+    (
+        re.compile(r"\bsay[- ]?on[- ]?pay\b", re.IGNORECASE),
+        ("advisory", "executive", "compensation"),
+    ),
+    (
+        re.compile(r"\boverboard(?:ed|ing)?\b", re.IGNORECASE),
+        ("outside", "boards", "directorships"),
+    ),
+    (re.compile(r"\bnon[- ]?audit\b", re.IGNORECASE), ("tax", "related", "fees")),
+)
+_SYNONYM_BM25_WEIGHT = 0.35
+
+
+def _expand_domain_synonyms(query: str, existing: set[str]) -> list[str]:
+    """보수·지배구조 도메인 동의어를 경량 확장한다(원본 질의에 없는 토큰만 반환)."""
+    added: list[str] = []
+    seen = set(existing)
+    for pattern, extras in _DOMAIN_SYNONYM_RULES:
+        if pattern.search(query):
+            for tok in extras:
+                if tok not in seen:
+                    seen.add(tok)
+                    added.append(tok)
+    return added
 
 
 def _tokenize(text: str) -> list[str]:
@@ -193,6 +236,12 @@ class ReadOnlyToolkit:
         q_fn_nums = _extract_footnote_numbers(query)
 
         bm25 = self._bm25_scores(q_tokens)
+        syn_tokens = _expand_domain_synonyms(query, set(q_tokens))
+        if syn_tokens:
+            syn_bm25 = self._bm25_scores(syn_tokens)
+            bm25 = [
+                base + _SYNONYM_BM25_WEIGHT * syn for base, syn in zip(bm25, syn_bm25, strict=True)
+            ]
         ng_scores = [_cosine_similarity(q_ng, q_norm, ng, norm) for ng, norm in self._ngrams]
         dense_scores = (
             [float(self.dense_scorer(query, doc)) for doc in self._docs]

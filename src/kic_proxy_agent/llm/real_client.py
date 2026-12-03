@@ -9,13 +9,14 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import time
 from collections.abc import Callable
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, TypeVar
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from kic_proxy_agent import schemas as s
 from kic_proxy_agent.llm import claude_cli as cc
@@ -36,8 +37,26 @@ DEFAULT_MAX_SNIPPET_CHARS = 2500
 DEFAULT_MAX_TABLE_SNIPPET_CHARS = 4000
 DEFAULT_MAX_WHOLE_PROXY_CHARS = 350_000
 _TRUNC_SUFFIX = "\n...[truncated]"
+_EXCERPT_SEP = "\n...[excerpt]...\n"
 _COMP_RED_FLAG_IDS = tuple(f"RF-COMP-0{i}" for i in range(1, 7))
 _INTERNAL_FACT_KEYS = frozenset({"fact_sources", "tsr_sources", "ceo_pay_sources"})
+_SECTION_SIGNAL_RE = re.compile(
+    r"\b(?:say[- ]?on[- ]?pay|(?:shareholder|stockholder)\s+(?:engagement|outreach|feedback)|"
+    r"responsiveness|one[- ]?time|special\s+(?:grant|award|retention|bonus)|"
+    r"retention\s+(?:grant|award|bonus)|sign[- ]?on|inducement|discretionary|"
+    r"gross[- ]?up|280g|golden\s+parachute|single[- ]trigger|change[- ]in[- ]control|"
+    r"severance|clawback|recoupment|repricing|peer\s+group|non[- ]gaap|"
+    r"payout\s+floor|guaranteed|tsr|pay\s+versus\s+performance|"
+    r"attendance|75%|outside\s+boards?|public\s+company\s+boards?|overboard\w*|"
+    r"non[- ]audit|audit[- ]related|tax\s+fees)\b",
+    re.IGNORECASE,
+)
+_SCHEMA_REPAIR_SYSTEM_PROMPT = (
+    "Your previous response was not valid JSON matching the required schema. "
+    "Fix ALL JSON syntax and schema validation errors listed in `validation_errors` "
+    "using ONLY the facts already present in `raw_output` (never invent doc_ids, rule_ids, or numbers). "
+    "Return ONLY a single valid JSON object."
+)
 
 
 def _truncate_snippet(text: str, max_chars: int) -> str:
@@ -45,6 +64,105 @@ def _truncate_snippet(text: str, max_chars: int) -> str:
         return text
     keep = max(0, max_chars - len(_TRUNC_SUFFIX))
     return text[:keep] + _TRUNC_SUFFIX if keep > 0 else text[:max_chars]
+
+
+def _snap_slice(text: str, start: int, end: int) -> str:
+    """단어 중간이 잘리지 않도록 앞뒤 공백 경계로 살짝 조정해 원문 부분문자열을 반환한다."""
+    s_idx, e_idx = max(0, start), min(len(text), end)
+    if s_idx > 0:
+        ws = text.find(" ", s_idx, min(e_idx, s_idx + 32))
+        if ws != -1:
+            s_idx = ws + 1
+    if e_idx < len(text):
+        ws = text.rfind(" ", max(s_idx, e_idx - 32), e_idx)
+        if ws != -1:
+            e_idx = ws
+    return text[s_idx:e_idx].strip()
+
+
+def _excerpt_section_snippet(text: str, max_chars: int) -> str:
+    """긴 서술형 섹션을 앞 도입부 + 리스크 키워드 밀집 구간 1~2개 윈도우로 발췌한다.
+
+    동일 문자 상한(`max_chars`)을 유지하면서 CD&A 후반부의 일회성 보상·주주 관여·세금 대납 등
+    핵심 근거가 앞부분 단순 절단으로 유실되는 문제를 줄인다.
+    """
+    if max_chars <= 0 or len(text) <= max_chars:
+        return text
+    if max_chars < 1000:
+        return _truncate_snippet(text, max_chars)
+    head_chars = min(800, max_chars // 3)
+    tail = text[head_chars:]
+    matches = [
+        (m.start(), m.end(), re.sub(r"[- ]+", " ", m.group(0).lower()))
+        for m in _SECTION_SIGNAL_RE.finditer(tail)
+    ]
+    if not matches:
+        return _truncate_snippet(text, max_chars)
+
+    rem = max_chars - head_chars - 2 * len(_EXCERPT_SEP)
+    if rem < 400:
+        return _truncate_snippet(text, max_chars)
+    win_len = rem // 2
+    max_start = max(0, len(tail) - win_len)
+
+    # 매칭 시작점 기반 후보 윈도우(인접 100자 이내 중복 제거)
+    cand_starts: list[int] = []
+    for ms, _, _ in matches:
+        ws = max(0, min(ms - win_len // 4, max_start))
+        if not cand_starts or ws - cand_starts[-1] >= 100:
+            cand_starts.append(ws)
+
+    def _window_stats(ws: int, length: int) -> tuple[set[str], int]:
+        we = ws + length
+        terms: set[str] = set()
+        cnt = 0
+        for ms, me, term in matches:
+            if me > ws and ms < we:
+                terms.add(term)
+                cnt += 1
+        return terms, cnt
+
+    best1 = max(
+        cand_starts,
+        key=lambda ws: (len(_window_stats(ws, win_len)[0]), _window_stats(ws, win_len)[1], -ws),
+    )
+    covered1, _ = _window_stats(best1, win_len)
+    w1 = (best1, min(len(tail), best1 + win_len))
+
+    non_overlap = [ws for ws in cand_starts if (ws + win_len <= w1[0] or ws >= w1[1])]
+    picked = [w1]
+    if non_overlap:
+        best2 = max(
+            non_overlap,
+            key=lambda ws: (
+                len(_window_stats(ws, win_len)[0] - covered1),
+                len(_window_stats(ws, win_len)[0]),
+                _window_stats(ws, win_len)[1],
+                -ws,
+            ),
+        )
+        terms2, cnt2 = _window_stats(best2, win_len)
+        if cnt2 > 0 and (terms2 - covered1 or len(tail) > win_len):
+            picked.append((best2, min(len(tail), best2 + win_len)))
+
+    if len(picked) == 1:
+        single_len = min(len(tail), max_chars - head_chars - len(_EXCERPT_SEP))
+        ws = max(0, min(w1[0] - (single_len - win_len) // 4, len(tail) - single_len))
+        picked = [(ws, min(len(tail), ws + single_len))]
+    else:
+        picked.sort()
+
+    head = _snap_slice(text, 0, head_chars)
+    parts = [head]
+    for idx, (ws, we) in enumerate(picked):
+        if idx == 0 and ws <= 20:
+            parts[0] = _snap_slice(text, 0, head_chars + we)
+        else:
+            chunk = _snap_slice(tail, ws, we)
+            if chunk:
+                parts.append(chunk)
+    out = _EXCERPT_SEP.join(parts)
+    return out if len(out) <= max_chars else _truncate_snippet(out, max_chars)
 
 
 def _non_empty_evidences(evidences: list[s.EvidenceItem]) -> list[s.EvidenceItem]:
@@ -95,9 +213,10 @@ def _wrap_evidences(
             "content": wrap_untrusted_document(
                 e.doc_id,
                 e.section,
-                _truncate_snippet(
-                    e.snippet,
-                    table_limit if e.kind in ("table", "footnote") else max_snippet_chars,
+                (
+                    _truncate_snippet(e.snippet, table_limit)
+                    if e.kind in ("table", "footnote")
+                    else _excerpt_section_snippet(e.snippet, max_snippet_chars)
                 ),
             ),
         }
@@ -413,15 +532,58 @@ class RealAgentLLMClient:
     ) -> _M:
         base_sp = system_prompt or f"Return valid JSON only conforming to {schema.__name__} schema."
         sp = base_sp + _schema_instruction(schema)
+        up = json.dumps(payload, ensure_ascii=False, default=str, separators=(",", ":"))
+        model = self.models[role]
+        key = rt.ResponseCache.make_key(model, sp, up, temperature, 2048)
+
+        if self.cache is not None and (hit := self.cache.get(key)) is not None:
+            t0 = time.perf_counter()
+            try:
+                parsed = schema.model_validate_json(rt.strip_json_fence(hit.text))
+            except ValidationError:
+                logging.getLogger(__name__).warning(
+                    "%s 캐시 응답 스키마 검증 실패 — 오염 캐시 무시 후 재호출", op
+                )
+            else:
+                self._finish(role, op, sp, up, hit, t0, metadata)
+                return parsed
+
         resp = self.complete(
-            role,
-            sp,
-            json.dumps(payload, ensure_ascii=False, default=str, separators=(",", ":")),
-            operation=op,
-            temperature=temperature,
-            metadata=metadata,
+            role, sp, up, operation=op, temperature=temperature, use_cache=False, metadata=metadata
         )
-        return schema.model_validate_json(rt.strip_json_fence(resp.text))
+        try:
+            parsed = schema.model_validate_json(rt.strip_json_fence(resp.text))
+            if self.cache is not None:
+                self.cache.set(key, resp, operation=op)
+            return parsed
+        except ValidationError as exc:
+            errs = [
+                {"loc": list(e.get("loc", ())), "msg": str(e.get("msg", ""))}
+                for e in exc.errors()[:5]
+            ]
+            repair_sp = _SCHEMA_REPAIR_SYSTEM_PROMPT + _schema_instruction(schema)
+            repair_up = json.dumps(
+                {
+                    "schema": schema.__name__,
+                    "validation_errors": errs,
+                    "raw_output": _truncate_snippet(resp.text, 4000),
+                },
+                ensure_ascii=False,
+                separators=(",", ":"),
+            )
+            repaired = self.complete(
+                role,
+                repair_sp,
+                repair_up,
+                operation=f"{op}_schema_repair",
+                temperature=0.0,
+                use_cache=False,
+                metadata=metadata,
+            )
+            parsed = schema.model_validate_json(rt.strip_json_fence(repaired.text))
+            if self.cache is not None:
+                self.cache.set(key, repaired, operation=op)
+            return parsed
 
     # --- AgentLLMClient Protocol 구현 (#20~#23 도메인 프롬프트·가드 연동) ---
 
