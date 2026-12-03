@@ -31,6 +31,7 @@ import run_real_meeting as rrm
 from demo_cache import save_cache
 
 from kic_proxy_agent.ingest.edgar_client import DEFAULT_CACHE_DIR, EdgarError
+from kic_proxy_agent.ingest.kic_context import KicContext, load_kic_context
 from kic_proxy_agent.llm.claude_cli import ClaudeCLIQuotaError
 from kic_proxy_agent.schemas import MeetingBundle
 from kic_proxy_agent.tools.sec_ingest import EdgarSecProvider
@@ -83,10 +84,13 @@ def run_company(
     out_dir: Path,
     demo_dir: Path | None,
     llm: Any | None = None,
+    kic: KicContext | None = None,
 ) -> CompanyRun:
     run = CompanyRun(ticker=row.get("ticker", ""), cik=str(int(row["cik"])))
     try:
-        provider = EdgarSecProvider(rrm.make_client(cache_dir, offline=True))
+        provider = EdgarSecProvider(
+            rrm.make_client(cache_dir, offline=True), **(kic.provider_kwargs() if kic else {})
+        )
         bundle = load_bundle(provider, row, batch_dir)
         with tempfile.TemporaryDirectory() as mem:
             res = rrm.run_meeting(
@@ -168,6 +172,13 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="실행할 티커 쉼표 구분 필터 (예: TMO,AMD,AAPL)",
     )
+    ap.add_argument(
+        "--kic-dir",
+        type=Path,
+        default=ROOT / "data" / "cache" / "kic",
+        help="13F·N-PX·8-K 5.07 캐시 (사전 Tier 입력, 없으면 연결 안 함)",
+    )
+    ap.add_argument("--no-kic", action="store_true", help="KIC 캐시를 연결하지 않음")
     args = ap.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="replace")
@@ -180,6 +191,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.limit is not None:
         rows = rows[: max(0, args.limit)]
     dirs = {"cache_dir": args.cache_dir, "batch_dir": args.batch_dir, "out_dir": args.out_dir}
+    kic = load_kic_context(None if args.no_kic else args.kic_dir)
+    print(kic.describe(), flush=True)
     runs, costs = [], []
     quota_err: ClaudeCLIQuotaError | None = None
     for row in rows:
@@ -189,7 +202,7 @@ def main(argv: list[str] | None = None) -> int:
 
             llm = RealAgentLLMClient()  # 회사마다 새 CostTracker -> 회사별 비용
         try:
-            runs.append(run_company(row, **dirs, demo_dir=args.demo_cache, llm=llm))
+            runs.append(run_company(row, **dirs, demo_dir=args.demo_cache, llm=llm, kic=kic))
         except ClaudeCLIQuotaError as exc:
             quota_err = exc
             print(
