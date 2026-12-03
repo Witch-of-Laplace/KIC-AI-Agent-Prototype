@@ -82,9 +82,16 @@ def test_case_a_budget_slimming_cache_op_and_role_effort(
         mapped_rule_ids=["L1-COMP-01"],
         budget=bgt,
     )
-    ev = s.EvidenceItem(doc_id="D1", section="SCT", page=1, kind="table", snippet="x" * 4000)
-    cli.draft_votes(ag, plan, [ev], [], [], [{"rule_id": "L1-COMP-01"}])
-    assert len(json.loads(seen[0])["evidences"][0]["content"]) < 2700
+    evs = [
+        s.EvidenceItem(doc_id="D1", section="SCT", page=1, kind="table", snippet="t" * 3600),
+        s.EvidenceItem(
+            doc_id="D2", section="Narrative", page=2, kind="section", snippet="x" * 4000
+        ),
+    ]
+    cli.draft_votes(ag, plan, evs, [], [], [{"rule_id": "L1-COMP-01"}])
+    wrapped = json.loads(seen[0])["evidences"]
+    assert len(wrapped[0]["content"]) > 3500  # 핵심 표(<=4000c)는 끝줄 절단 없이 보존
+    assert len(wrapped[1]["content"]) < 2700  # 긴 서술 섹션은 2500c 상한 적용
     cf = list(tmp_path.rglob("*.json"))
     assert len(cf) == 1 and json.loads(cf[0].read_text("utf-8"))["operation"] == "draft_votes"
 
@@ -170,3 +177,38 @@ def test_short_circuit_and_redraft_preserves_split(tmp_path: Path) -> None:
     assert r2.audit.confidence <= 0.50
     fin = [e for e in mem2.list_audit_logs(m2.meeting_id) if e.event == "tier_finalized"][-1]
     assert fin.detail["claims_count"] == 1 and fin.detail["min_sample_agreement"] == 0.5
+
+
+def test_investigator_keeps_search_hits_when_source_docs_exceed_cap(tmp_path: Path) -> None:
+    """Tier 2 안건의 기본 source_doc_ids가 7건이어도 추가 검색 근거(각주)를 잘라내지 않는다."""
+    base = SampleSecProvider().fetch_meeting("acorp")
+    src_docs = [
+        s.DocumentChunk(doc_id=f"SRC-{i}", section=f"S{i}", page=i, kind="section", text="base")
+        for i in range(1, 8)
+    ]
+    fn_doc = s.DocumentChunk(
+        doc_id="FN-SCT-RETENTION",
+        section="SCT Footnote",
+        page=9,
+        kind="footnote",
+        text="Footnote 4 guaranteed retention floor payout acceleration",
+    )
+    ag = s.AgendaItem(
+        agenda_id="AG-T2-MANY",
+        proposal_number="2",
+        title="Shareholder Proposal",
+        agenda_type=s.AgendaType.SHAREHOLDER_PROPOSAL,
+        source_doc_ids=[d.doc_id for d in src_docs],
+    )
+    mtg = base.model_copy(update={"documents": [*src_docs, fn_doc], "agendas": [ag]})
+
+    class _QueryFnLLM(MockAgentLLMClient):
+        def plan_investigation(self, *a: Any, **kw: Any) -> s.InvestigationPlan:
+            p = super().plan_investigation(*a, **kw)
+            return p.model_copy(update={"planned_queries": ["Footnote 4 retention floor"]})
+
+    res = build_agenda_graph(
+        rule_engine=RuleEngine(), llm=_QueryFnLLM(), memory=LocalJsonMemoryStore(tmp_path)
+    ).invoke({"meeting": mtg, "agenda": ag, "quality_gate": run_quality_gate(mtg)})["result"]
+    ev_ids = {e.doc_id for e in res.evidences}
+    assert {d.doc_id for d in src_docs} <= ev_ids and "FN-SCT-RETENTION" in ev_ids
