@@ -353,3 +353,15 @@ def test_run_real_15_cli_live_agenda_types_validation_and_wrapping(
     assert r15.main([*base, "--live-agenda-types", all_types]) == 0
     assert isinstance(captured[-1], RealAgentLLMClient)
     assert "LLM=Real\n" in capsys.readouterr().out
+
+
+def test_selective_llm_delegates_max_retries() -> None:
+    """래퍼가 실 클라이언트의 max_retries를 노출해 그래프 바깥 재시도(3x3=9회)를 막는다 (#150)."""
+    from kic_proxy_agent.schemas import AgendaType
+
+    class _Live:
+        max_retries = 3
+
+    wrapped = r15._SelectiveAgendaLLM(_Live(), frozenset({AgendaType.SAY_ON_PAY}))
+    assert wrapped.max_retries == 3
+    assert r15._SelectiveAgendaLLM(object(), frozenset({AgendaType.SAY_ON_PAY})).max_retries == 0

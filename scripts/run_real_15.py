@@ -86,6 +86,12 @@ class _SelectiveAgendaLLM:
     def cost_tracker(self) -> Any:
         return getattr(self.live, "cost_tracker", None)
 
+    @property
+    def max_retries(self) -> int:
+        # 그래프(_call_llm)는 max_retries > 1인 클라이언트에 바깥 재시도를 붙이지 않는다.
+        # 위임하지 않으면 실 클라이언트 자체 재시도 3회 x 그래프 재시도 3회 = 최대 9회 실호출이 된다.
+        return int(getattr(self.live, "max_retries", 0) or 0)
+
     def _client_for(self, agenda: AgendaItem) -> Any:
         return self.live if agenda.agenda_type in self.live_types else self.mock
 
