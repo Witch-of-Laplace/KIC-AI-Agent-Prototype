@@ -52,7 +52,7 @@ def test_case_a_budget_slimming_cache_op_and_role_effort(
     """Case A: 1/2/1 예산, sct.extraction·중복 sources 제거, compact JSON, B2 120k, op, 역할 effort."""
     eng = RuleEngine()
     assert [eng.get_search_budget(t).draft_samples for t in (1, 2, 3)] == [1, 2, 1]
-    assert (rc.DEFAULT_MAX_SNIPPET_CHARS, rc.DEFAULT_MAX_WHOLE_PROXY_CHARS) == (2500, 120_000)
+    assert (rc.DEFAULT_MAX_SNIPPET_CHARS, rc.DEFAULT_MAX_WHOLE_PROXY_CHARS) == (2500, 350_000)
     facts = {
         "ceo_pay_curr_usd": 20e6,
         "ceo_pay_sources": [{"doc_id": "D1"}],

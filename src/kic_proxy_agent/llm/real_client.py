@@ -34,7 +34,7 @@ from kic_proxy_agent.llm.runtime import ModelRole, ProviderCaller, RawLLMRespons
 _M = TypeVar("_M", bound=BaseModel)
 DEFAULT_MAX_SNIPPET_CHARS = 2500
 DEFAULT_MAX_TABLE_SNIPPET_CHARS = 4000
-DEFAULT_MAX_WHOLE_PROXY_CHARS = 120_000
+DEFAULT_MAX_WHOLE_PROXY_CHARS = 350_000
 _TRUNC_SUFFIX = "\n...[truncated]"
 _COMP_RED_FLAG_IDS = tuple(f"RF-COMP-0{i}" for i in range(1, 7))
 _INTERNAL_FACT_KEYS = frozenset({"fact_sources", "tsr_sources", "ceo_pay_sources"})
