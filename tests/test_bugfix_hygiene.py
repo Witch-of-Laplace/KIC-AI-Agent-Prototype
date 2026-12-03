@@ -566,6 +566,7 @@ def test_self_consistency_caps_overconfident_split_draft_and_audit(tmp_path: Pat
 
     # 그래프 실행에서도 2:1 분열 시 과신 GPT Auditor(0.95)가 0.6667로 보정되어 judgment_deferred=True
     mtg, eng = SampleSecProvider().fetch_meeting("acorp"), RuleEngine()
+    eng.config["search_budget_by_tier"][1]["draft_samples"] = 3
     ag, qg = mtg.agendas[2], run_quality_gate(mtg)
     votes = {1: VoteChoice.FOR, 2: VoteChoice.AGAINST, 3: VoteChoice.AGAINST}
 

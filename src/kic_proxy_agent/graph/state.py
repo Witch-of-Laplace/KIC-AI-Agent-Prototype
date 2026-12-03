@@ -41,9 +41,13 @@ class AgendaGraphState(TypedDict, total=False):
     plan: InvestigationPlan
     # Block 7
     evidences: list[EvidenceItem]
+    evidences_added_on_replan: int
     # Block 8
     draft_samples: list[VoteDraft]
     selected_draft: VoteDraft
+    min_sample_agreement: float
+    had_sample_disagreement: bool
+    had_against_sample: bool
     # Block 9 & 수치 재계산
     audit: AuditResult
     recalculated_metrics: dict[str, float]

@@ -18,7 +18,7 @@ from typing import Any, Literal
 
 from langgraph.graph import END, START, StateGraph
 
-from kic_proxy_agent.engine.tier_engine import RuleEngine
+from kic_proxy_agent.engine.tier_engine import RuleEngine, escalate_tier
 from kic_proxy_agent.graph.state import AgendaGraphState
 from kic_proxy_agent.llm.client import AgentLLMClient, retry_with_backoff
 from kic_proxy_agent.schemas import (
@@ -33,11 +33,20 @@ from kic_proxy_agent.schemas import (
     PrecedentStatus,
     RepairAction,
     SearchBudget,
+    Tier,
+    VoteChoice,
     VoteDraft,
     normalize_cik,
 )
 from kic_proxy_agent.tools.memory import MemoryStore
 from kic_proxy_agent.tools.retrieval import ReadOnlyToolkit
+
+# 재계획 누적 시 컨텍스트 팽창 방지 상한 (#150: 기본 연결 표는 항상 보존)
+_MAX_EVIDENCES_BY_TIER: dict[Tier, int] = {
+    Tier.TIER_1: 10,
+    Tier.TIER_2: 6,
+    Tier.TIER_3: 4,
+}
 
 
 def _safe_cik(cik: str) -> str:
@@ -170,7 +179,11 @@ def build_agenda_graph(
             "max_replan": state.get("max_replan", 2),
             "max_redraft": state.get("max_redraft", 2),
             "evidences": state.get("evidences", []),
+            "evidences_added_on_replan": 0,
             "recalculated_metrics": state.get("recalculated_metrics", {}),
+            "min_sample_agreement": state.get("min_sample_agreement", 1.0),
+            "had_sample_disagreement": state.get("had_sample_disagreement", False),
+            "had_against_sample": state.get("had_against_sample", False),
         }
 
     def node_planner(state: AgendaGraphState) -> dict:
@@ -278,34 +291,51 @@ def build_agenda_graph(
         )
         budget = _effective_budget(state["pre_tier"].pre_tier, force_investigate=force_inv)
 
-        existing_map = {e.doc_id: e for e in state.get("evidences", [])}
+        prev_evs = list(state.get("evidences", []))
+        prev_ids = {e.doc_id for e in prev_evs}
         docs_by_id = {d.doc_id: d for d in meeting.documents}
 
-        # 1. 기본 연결 표/섹션 우선 로드 (불필요한 전체 BM25·3-gram 재인덱싱 생략)
+        # 1. 기본 연결 표/섹션 우선 로드 (항상 보존)
+        src_docs: list[EvidenceItem] = []
+        src_ids: set[str] = set()
         for doc_id in agenda.source_doc_ids:
-            if (doc := docs_by_id.get(doc_id)) is not None:
-                existing_map.setdefault(
-                    doc.doc_id,
+            if doc_id not in src_ids and (doc := docs_by_id.get(doc_id)) is not None:
+                src_ids.add(doc.doc_id)
+                src_docs.append(
                     EvidenceItem(
                         doc_id=doc.doc_id,
                         section=doc.section,
                         page=doc.page,
                         kind=doc.kind,
                         snippet=doc.text,
-                    ),
+                    )
                 )
 
         # 2. 탐색 예산과 쿼리가 있을 때만 하이브리드 인덱스 구축 및 검색 실행 (예산 초과 0건 보장, #20)
         search_turns_used = 0
+        new_hits: list[EvidenceItem] = []
+        seen_new: set[str] = set()
         if not budget.skip_investigation and plan.planned_queries:
             toolkit = ReadOnlyToolkit(meeting, rule_engine)
             for query in plan.planned_queries[: max(0, budget.max_search_turns)]:
                 search_turns_used += 1
-                hits = toolkit.search_sections_and_footnotes(query, prefer_footnotes=True, top_k=2)
-                for hit in hits:
-                    existing_map.setdefault(hit.doc_id, hit)
+                for hit in toolkit.search_sections_and_footnotes(
+                    query, prefer_footnotes=True, top_k=2
+                ):
+                    if (
+                        hit.doc_id not in src_ids
+                        and hit.doc_id not in prev_ids
+                        and hit.doc_id not in seen_new
+                    ):
+                        seen_new.add(hit.doc_id)
+                        new_hits.append(hit)
 
-        evidences = list(existing_map.values())
+        # 3. 기본 연결 문서 + 이번 패스 신규 근거 우선 유지 후 Tier별 총량 상한 적용 (#150)
+        cap = max(_MAX_EVIDENCES_BY_TIER.get(state["pre_tier"].pre_tier, 8), len(src_docs))
+        prev_non_src = [e for e in prev_evs if e.doc_id not in src_ids]
+        evidences = (src_docs + new_hits + prev_non_src)[:cap]
+        added_count = sum(1 for e in evidences if e.doc_id not in prev_ids)
+
         memory.append_audit_log(
             AuditLogEntry(
                 meeting_id=meeting.meeting_id,
@@ -314,12 +344,29 @@ def build_agenda_graph(
                 event="investigated",
                 detail={
                     "doc_ids": [e.doc_id for e in evidences],
+                    "added_doc_count": added_count,
                     "search_turns_used": search_turns_used,
                     "budget_max_search_turns": budget.max_search_turns,
                 },
             )
         )
-        return {"evidences": evidences}
+        return {"evidences": evidences, "evidences_added_on_replan": added_count}
+
+    def route_after_investigate(
+        state: AgendaGraphState,
+    ) -> Literal["drafter", "finalize_tier"]:
+        # 재계획 탐색에서 신규 문서가 0건이면 동일 근거로 Drafter/Auditor 재호출을 생략하고 보류 확정 (#150)
+        if (
+            state.get("replan_count", 0) > 0
+            and state.get("evidences_added_on_replan", 0) == 0
+            and state.get("audit") is not None
+            and state.get("selected_draft") is not None
+            and not state.get("human_instruction")
+            and not state.get("human_question_answer")
+            and not state.get("additional_filing_note")
+        ):
+            return "finalize_tier"
+        return "drafter"
 
     def node_drafter(state: AgendaGraphState) -> dict:
         meeting = state["meeting"]
@@ -347,10 +394,19 @@ def build_agenda_graph(
                 parts.append(f"invalid_ids={','.join(audit.invalid_ids)}")
             audit_feedback = " | ".join(p for p in parts if p)
 
+        # REDRAFT·RECALCULATE 재작성은 1샘플만 생성하되 이전 패스의 불일치/반대 신호는 단조 유지 (#150)
+        effective_samples = 1 if state.get("redraft_count", 0) > 0 else max(1, budget.draft_samples)
+        effective_plan = (
+            plan.model_copy(
+                update={"budget": budget.model_copy(update={"draft_samples": effective_samples})}
+            )
+            if effective_samples != plan.budget.draft_samples
+            else plan
+        )
         drafts = _call_llm(
             lambda: llm.draft_votes(
                 agenda=agenda,
-                plan=plan,
+                plan=effective_plan,
                 evidences=evidences,
                 precedents=precedents,
                 peer_precedents=peer_precedents,
@@ -361,9 +417,16 @@ def build_agenda_graph(
                 audit_feedback=audit_feedback,
             )
         )
-        drafts = drafts[: max(1, budget.draft_samples)]
+        drafts = drafts[:effective_samples]
         selected = _select_majority_draft(drafts)
         agreement = _sample_agreement(drafts)
+        min_agreement = min(float(state.get("min_sample_agreement", 1.0)), agreement)
+        had_disagreement = bool(state.get("had_sample_disagreement")) or (
+            len({d.recommended_vote for d in drafts}) > 1
+        )
+        had_against = bool(state.get("had_against_sample")) or any(
+            d.recommended_vote == VoteChoice.AGAINST for d in drafts
+        )
         drafts = [selected, *[d for d in drafts if d.sample_index != selected.sample_index]]
         memory.append_audit_log(
             AuditLogEntry(
@@ -373,8 +436,9 @@ def build_agenda_graph(
                 event="drafted",
                 detail={
                     "samples": len(drafts),
-                    "budget_draft_samples": budget.draft_samples,
+                    "budget_draft_samples": effective_samples,
                     "sample_agreement": agreement,
+                    "min_sample_agreement": min_agreement,
                     "vote": selected.recommended_vote.value,
                     "engagement_flag": selected.engagement_flag,
                     "confidence": selected.confidence,
@@ -382,7 +446,13 @@ def build_agenda_graph(
                 },
             )
         )
-        return {"draft_samples": drafts, "selected_draft": selected}
+        return {
+            "draft_samples": drafts,
+            "selected_draft": selected,
+            "min_sample_agreement": min_agreement,
+            "had_sample_disagreement": had_disagreement,
+            "had_against_sample": had_against,
+        }
 
     def node_recalculate(state: AgendaGraphState) -> dict:
         """Block 9 자기 수리: 수치 오류 시 결정론적 코드로 재계산 후 Block 8 재작성."""
@@ -444,8 +514,11 @@ def build_agenda_graph(
                 synthesis_feedback=state.get("synthesis_feedback"),
             )
         )
-        # Self-consistency 확신도 보정: Drafter 다중 샘플 의견 분열 시 Auditor 과신 상한 제한
-        agreement = _sample_agreement(state.get("draft_samples", []))
+        # Self-consistency 확신도 보정: 현재·이전 패스 다중 샘플 분열 시 Auditor 과신 상한 제한
+        agreement = min(
+            _sample_agreement(state.get("draft_samples", [])),
+            float(state.get("min_sample_agreement", 1.0)),
+        )
         if agreement < 1.0 and audit.confidence > agreement:
             audit = audit.model_copy(update={"confidence": agreement})
 
@@ -541,6 +614,27 @@ def build_agenda_graph(
             max_replan=state.get("max_replan", 2),
             prior_precedents=precedents,
         )
+        final_tier = out.final_tier
+        reasons = list(out.escalation_reasons)
+        judgment_deferred = out.judgment_deferred
+
+        # REDRAFT 1샘플 재작성 후에도 이전 패스의 반대·불일치 신호를 단조 상향으로 유지 (#150)
+        if state.get("had_against_sample") and final_tier == Tier.TIER_3:
+            final_tier = escalate_tier(final_tier, Tier.TIER_2)
+            reasons.append("이전 초안 패스에서 반대(AGAINST) 의견 관측 -> 최소 Tier 2 유지")
+        if state.get("had_sample_disagreement") and final_tier != Tier.TIER_1:
+            final_tier = escalate_tier(final_tier, Tier.TIER_1)
+            reasons.append("이전 초안 패스에서 찬반 불일치 관측 -> Tier 1 상향 유지")
+        if float(state.get("min_sample_agreement", 1.0)) < 0.70 and not judgment_deferred:
+            final_tier = escalate_tier(final_tier, Tier.TIER_1)
+            judgment_deferred = True
+            reasons.append("이전 초안 패스 합의도 낮음(<0.70) -> 판단 보류 및 Tier 1 유지")
+        if (
+            state.get("replan_count", 0) > 0
+            and state.get("evidences_added_on_replan", 0) == 0
+            and not state["audit"].passed
+        ):
+            reasons.append("재탐색 신규 근거 0건 -> 동일 근거 재작성 생략 후 보류 확정")
 
         result = AgendaAnalysisResult(
             agenda=agenda,
@@ -550,17 +644,18 @@ def build_agenda_graph(
             draft_samples=state["draft_samples"],
             selected_draft=state["selected_draft"],
             audit=state["audit"],
-            final_tier=out.final_tier,
-            tier_escalation_reasons=out.escalation_reasons,
+            final_tier=final_tier,
+            tier_escalation_reasons=reasons,
             replan_count=state.get("replan_count", 0),
             recalculated_metrics=state.get("recalculated_metrics", {}),
-            judgment_deferred=out.judgment_deferred,
+            judgment_deferred=judgment_deferred,
             differs_from_agency=out.differs_from_agency,
             agency_rec_diff=out.agency_rec_diff,
             tier3_audit_sampled=out.tier3_audit_sampled,
             needs_human_question=state["plan"].question_for_human,
             human_question_answer=state.get("human_question_answer"),
         )
+        claims = state["selected_draft"].claims
         memory.append_audit_log(
             AuditLogEntry(
                 meeting_id=meeting.meeting_id,
@@ -569,17 +664,23 @@ def build_agenda_graph(
                 event="tier_finalized",
                 detail={
                     "pre_tier": int(state["pre_tier"].pre_tier),
-                    "final_tier": int(out.final_tier),
-                    "judgment_deferred": out.judgment_deferred,
+                    "final_tier": int(final_tier),
+                    "judgment_deferred": judgment_deferred,
+                    "replan_count": state.get("replan_count", 0),
+                    "sample_agreement": _sample_agreement(state["draft_samples"]),
+                    "min_sample_agreement": float(state.get("min_sample_agreement", 1.0)),
+                    "claims_count": len(claims),
+                    "evidence_id_count": sum(len(c.evidence_ids) for c in claims),
+                    "rule_id_count": sum(len(c.rule_ids) for c in claims),
                     "differs_from_agency": out.differs_from_agency,
                     "tier3_audit_sampled": out.tier3_audit_sampled,
-                    "escalation_reasons": out.escalation_reasons,
+                    "escalation_reasons": reasons,
                 },
             )
         )
         return {
-            "final_tier": out.final_tier,
-            "tier_escalation_reasons": out.escalation_reasons,
+            "final_tier": final_tier,
+            "tier_escalation_reasons": reasons,
             "result": result,
         }
 
@@ -603,7 +704,11 @@ def build_agenda_graph(
     )
     graph.add_edge("pre_classify", "planner")
     graph.add_edge("planner", "investigator")
-    graph.add_edge("investigator", "drafter")
+    graph.add_conditional_edges(
+        "investigator",
+        route_after_investigate,
+        {"drafter": "drafter", "finalize_tier": "finalize_tier"},
+    )
     graph.add_edge("drafter", "auditor")
     graph.add_edge("recalculate", "drafter")
     graph.add_conditional_edges(

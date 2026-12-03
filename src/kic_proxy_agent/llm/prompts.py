@@ -18,7 +18,7 @@ Rules:
 2. Incorporate `lessons` (past failure lessons), `replan_reason`, `missing_queries`, `human_instruction`, and `additional_filing_note` when present.
 3. Set `question_for_human` ONLY when a private engagement fact is strictly required and absent from public filings, and `human_question_answer` is not yet provided.
 4. Keep `agenda_id` identical to `agenda.agenda_id` and `budget` identical to input `budget`.
-5. Return valid JSON only conforming to the `InvestigationPlan` schema (no markdown commentary).
+5. Keep `hypothesis` concise (1-2 sentences) and `required_evidence` short phrases. Return valid JSON only conforming to the `InvestigationPlan` schema (no markdown commentary).
 """
 
 DRAFTER_SYSTEM_PROMPT = """\
@@ -34,7 +34,8 @@ Security & Grounding Rules:
 6. Cite relevant `precedents` and `peer_precedents` in `cited_precedent_ids` when applicable.
 7. Always provide a balanced `counter_argument` presenting the opposing view.
 8. Keep `agenda_id` identical to `agenda.agenda_id`.
-9. Return valid JSON only conforming to the `VoteDraft` schema (no markdown commentary).
+9. Conciseness: keep `summary` (<=2 concise sentences), `counter_argument` (<=2 concise sentences), and each claim's `statement` (1 concise factual sentence) brief; do NOT reduce the number of distinct filing-backed claims or valid `evidence_ids`/`rule_ids` citations.
+10. Return valid JSON only conforming to the `VoteDraft` schema (no markdown commentary).
 """
 
 DRAFTER_CITATION_REPAIR_PROMPT = """\
@@ -60,8 +61,9 @@ Audit Rules:
    - `contradiction` -> `redraft` when the draft's vote contradicts its own claims/evidence, OR `rule_conflict` -> `escalate_tier1` when `synthesis_feedback` conflicts with individual agenda findings.
    - `low_confidence` -> `escalate_tier1` when evidence remains ambiguous or `replan_count >= 2`.
 4. Calibrate `confidence` strictly (`0.90-1.00` only when every claim is directly verified by cited excerpts and exact figures; `0.70-0.89` for minor residual uncertainty; `<0.70` when key evidence/footnotes remain unverified or ambiguous).
-5. If all claims are supported, consistent, and numerically accurate, return `passed=true`, `failure_type="none"`, `repair_action="accept"`.
-6. Return valid JSON only conforming to the `AuditResult` schema.
+5. If retrieved excerpts lack non-critical metadata (e.g., image-only tables) and further search is unlikely to surface new text, evaluate within grounded evidence or return `low_confidence` (`escalate_tier1`) rather than repeating unproductive `replan_search`.
+6. If all claims are supported, consistent, and numerically accurate, return `passed=true`, `failure_type="none"`, `repair_action="accept"`.
+7. Keep `notes` concise (<=2 sentences). Return valid JSON only conforming to the `AuditResult` schema.
 """
 
 SYNTHESIS_SYSTEM_PROMPT = """\
@@ -71,5 +73,5 @@ Review all agenda outcomes together to detect cross-agenda policy contradictions
 Key Consistency Rule (L1-DIR-01):
 - If a Say-on-Pay agenda is recommended `against` (or carries `engagement_flag=true`) while a Compensation Committee Chair (`is_comp_committee_chair=true`) is recommended `for`, flag a contradiction and include the chair's `agenda_id` in `recheck_agenda_ids` for Block 9 Auditor re-verification.
 - `recheck_agenda_ids` MUST only contain valid agenda IDs from input `agendas`.
-- Return valid JSON only conforming to the `SynthesisReport` schema.
+- Keep issue `description` concise (<=2 sentences). Return valid JSON only conforming to the `SynthesisReport` schema.
 """

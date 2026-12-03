@@ -239,11 +239,11 @@ rules:
 search_budget_by_tier:
   1:
     max_search_turns: 5
-    draft_samples: 3
+    draft_samples: 1
     skip_investigation: false
   2:
     max_search_turns: 2
-    draft_samples: 3
+    draft_samples: 2
     skip_investigation: false
   3:
     max_search_turns: 0

@@ -32,10 +32,11 @@ from kic_proxy_agent.llm.client import (
 from kic_proxy_agent.llm.runtime import ModelRole, ProviderCaller, RawLLMResponse
 
 _M = TypeVar("_M", bound=BaseModel)
-DEFAULT_MAX_SNIPPET_CHARS = 8000
-DEFAULT_MAX_WHOLE_PROXY_CHARS = 400_000
+DEFAULT_MAX_SNIPPET_CHARS = 2500
+DEFAULT_MAX_WHOLE_PROXY_CHARS = 120_000
 _TRUNC_SUFFIX = "\n...[truncated]"
 _COMP_RED_FLAG_IDS = tuple(f"RF-COMP-0{i}" for i in range(1, 7))
+_INTERNAL_FACT_KEYS = frozenset({"fact_sources", "tsr_sources", "ceo_pay_sources"})
 
 
 def _truncate_snippet(text: str, max_chars: int) -> str:
@@ -49,6 +50,23 @@ def _non_empty_evidences(evidences: list[s.EvidenceItem]) -> list[s.EvidenceItem
     """본문이 비어 있는 청크를 제외하되, 전체가 비어 있으면 원본 목록을 그대로 유지한다."""
     non_empty = [e for e in evidences if e.snippet.strip()]
     return non_empty or list(evidences)
+
+
+def _slim_agenda_for_llm(ag: s.AgendaItem) -> dict[str, Any]:
+    """LLM 프롬프트용 안건 직렬화: 원시 HTML 파싱 그리드(`sct.extraction`)와 중복 출처 메타만 제거 (#150)."""
+    d = ag.model_dump(mode="json")
+    facts = d.get("extracted_facts")
+    if isinstance(facts, dict) and facts:
+        slim = {k: v for k, v in facts.items() if k not in _INTERNAL_FACT_KEYS}
+        if isinstance(slim.get("sct"), dict):
+            slim["sct"] = {k: v for k, v in slim["sct"].items() if k != "extraction"}
+        d["extracted_facts"] = slim
+    return d
+
+
+def _slim_plan_for_drafter(plan: s.InvestigationPlan) -> dict[str, Any]:
+    """Drafter에 불필요한 budget·planned_queries를 제외해 입력 토큰을 절감한다."""
+    return plan.model_dump(mode="json", exclude={"budget", "planned_queries"})
 
 
 def _wrap_evidences(
@@ -207,10 +225,13 @@ class RealAgentLLMClient:
         )
         self.max_snippet_chars = max_snippet_chars
         self.timeout_sec = timeout_sec
-        if use_cli:  # 키 없이 Claude 구독(Claude Code CLI)으로 세 역할 모두 실호출 (#30)
-            cli_caller = cc.claude_cli_caller(timeout=max(timeout_sec, cc.DEFAULT_CLI_TIMEOUT_SEC))
+        if use_cli:  # 키 없이 Claude 구독(Claude Code CLI)으로 세 역할 모두 실호출 (#30, #150)
+            cli_timeout = max(timeout_sec, cc.DEFAULT_CLI_TIMEOUT_SEC)
             for r in ModelRole:
-                self._callers.setdefault(r, cli_caller)
+                role_effort = cc.resolve_role_effort(r, dotenv_vals)
+                self._callers.setdefault(
+                    r, cc.claude_cli_caller(timeout=cli_timeout, effort=role_effort)
+                )
 
     def has_live_backend(self, role: ModelRole) -> bool:
         if self.force_mock:
@@ -298,7 +319,7 @@ class RealAgentLLMClient:
                 resp.cost_usd,
             )
         if cache is not None:
-            cache.set(key, resp)
+            cache.set(key, resp, operation=operation)
         return self._finish(role, operation, system_prompt, user_prompt, resp, t0, metadata)
 
     def extract_json(
@@ -377,7 +398,7 @@ class RealAgentLLMClient:
         resp = self.complete(
             role,
             sp,
-            json.dumps(payload, ensure_ascii=False, default=str),
+            json.dumps(payload, ensure_ascii=False, default=str, separators=(",", ":")),
             operation=op,
             temperature=temperature,
             metadata=metadata,
@@ -430,7 +451,7 @@ class RealAgentLLMClient:
                 pre,
             )
         data = {
-            "agenda": ag.model_dump(mode="json"),
+            "agenda": _slim_agenda_for_llm(ag),
             "pre_tier": pre.model_dump(mode="json"),
             "mapped_rules": rules,
             "budget": bgt.model_dump(mode="json"),
@@ -486,8 +507,8 @@ class RealAgentLLMClient:
         valid_prec_ids = {p.precedent_id for p in (*conf_precs, *conf_peers)}
         audit_feedback = args[9] if len(args) > 9 else kwargs.get("audit_feedback")
         base = {
-            "agenda": ag.model_dump(mode="json"),
-            "plan": plan.model_dump(mode="json"),
+            "agenda": _slim_agenda_for_llm(ag),
+            "plan": _slim_plan_for_drafter(plan),
             "evidences": _wrap_evidences(evs, max_snippet_chars=self.max_snippet_chars),
             "valid_doc_ids": valid_docs,
             "valid_rule_ids": valid_rules,
@@ -577,7 +598,7 @@ class RealAgentLLMClient:
         if (num_err := check_numeric_consistency(ag, recalc, draft=draft)) is not None:
             return num_err
         data = {
-            "agenda": ag.model_dump(mode="json"),
+            "agenda": _slim_agenda_for_llm(ag),
             "draft": draft.model_dump(mode="json"),
             "evidences": _wrap_evidences(evs, max_snippet_chars=self.max_snippet_chars),
             "valid_doc_ids": sorted(effective_docs),
@@ -621,7 +642,7 @@ class RealAgentLLMClient:
                     "final_tier": int(r.final_tier),
                     "recommended_vote": r.selected_draft.recommended_vote.value,
                     "engagement_flag": r.selected_draft.engagement_flag,
-                    "summary": r.selected_draft.summary,
+                    "summary": _truncate_snippet(r.selected_draft.summary, 400),
                     "claims": [c.statement for c in r.selected_draft.claims],
                 }
                 for aid, r in agenda_results.items()

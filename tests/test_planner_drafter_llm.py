@@ -204,8 +204,8 @@ def test_drafter_citation_repair_guarantees_100pct_valid_citations(
     llm = RealAgentLLMClient(use_cache=False, callers={ModelRole.CLAUDE: flaky_citation_claude})
     drafts = llm.draft_votes(agenda, plan, evidences, [], [], rules)
 
-    assert len(drafts) == budget.draft_samples == 3
-    assert repair_calls == 3
+    assert len(drafts) == budget.draft_samples == 1
+    assert repair_calls == 1
     valid_doc_ids = toolkit.get_valid_doc_ids()
     valid_rule_ids = engine.get_valid_rule_ids()
     for idx, draft in enumerate(drafts, start=1):

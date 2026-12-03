@@ -160,6 +160,7 @@ def test_majority_draft_and_no_double_retry(
     assert _select_majority_draft([_draft(s.VoteChoice.FOR, 0.6, 1), pair[1]]).sample_index == 2
 
     mtg, eng = SampleSecProvider().fetch_meeting("acorp"), RuleEngine()
+    eng.config["search_budget_by_tier"][1]["draft_samples"] = 3
     ag, qg = mtg.agendas[2], run_quality_gate(mtg)
     votes = {1: s.VoteChoice.FOR, 2: s.VoteChoice.AGAINST, 3: s.VoteChoice.AGAINST}
 

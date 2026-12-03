@@ -18,6 +18,7 @@ import math
 import re
 import sys
 import tempfile
+from collections import Counter
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
@@ -846,6 +847,12 @@ def run_agenda_eval(
                     )
                 )
                 if details_out is not None:
+                    sample_votes = Counter(d.recommended_vote for d in res.draft_samples)
+                    s_agree = (
+                        round(sample_votes.most_common(1)[0][1] / len(res.draft_samples), 4)
+                        if res.draft_samples
+                        else 1.0
+                    )
                     details_out.append(
                         {
                             "case_id": cid,
@@ -856,6 +863,15 @@ def run_agenda_eval(
                             "predicted_tier": int(res.final_tier),
                             "confidence": conf,
                             "replan_count": res.replan_count,
+                            "sample_agreement": s_agree,
+                            "tier_escalation_reasons": list(res.tier_escalation_reasons),
+                            "claims_count": len(res.selected_draft.claims),
+                            "evidence_id_count": sum(
+                                len(c.evidence_ids) for c in res.selected_draft.claims
+                            ),
+                            "rule_id_count": sum(
+                                len(c.rule_ids) for c in res.selected_draft.claims
+                            ),
                             "judgment_deferred": res.judgment_deferred,
                             "quality_gate_passed": qg.passed,
                             "claims": [
