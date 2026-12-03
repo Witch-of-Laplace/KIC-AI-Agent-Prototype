@@ -31,6 +31,17 @@ CLAUDE_CLI_DEFAULT_MODELS: dict[ModelRole, str] = {
     ModelRole.GPT: "opus",
     ModelRole.MINI: "haiku",
 }
+# Case A (#150): Planner·Drafter·Extractor는 low effort, Auditor(Opus)는 기본값 유지
+CLAUDE_CLI_DEFAULT_EFFORTS: dict[ModelRole, str | None] = {
+    ModelRole.CLAUDE: "low",
+    ModelRole.GPT: None,
+    ModelRole.MINI: "low",
+}
+CLAUDE_CLI_EFFORT_ENV_VARS: dict[ModelRole, str] = {
+    ModelRole.CLAUDE: "CLAUDE_CLI_AGENT_EFFORT",
+    ModelRole.GPT: "CLAUDE_CLI_AUDITOR_EFFORT",
+    ModelRole.MINI: "CLAUDE_CLI_EXTRACTOR_EFFORT",
+}
 _CLAUDE_MODEL_HINTS = ("claude", "sonnet", "opus", "haiku", "fable")
 
 Runner = Callable[..., Any]
@@ -68,6 +79,22 @@ def is_quota_limit_message(text: str) -> bool:
 
 def is_claude_model(model: str) -> bool:
     return any(h in model.lower() for h in _CLAUDE_MODEL_HINTS)
+
+
+def resolve_role_effort(role: ModelRole, dotenv_vals: dict[str, str] | None = None) -> str | None:
+    """역할별 `--effort` 값 결정 (역할 전용 env > 전역 CLAUDE_CLI_EFFORT > Case A 기본값)."""
+    dv = dotenv_vals or {}
+    role_var = CLAUDE_CLI_EFFORT_ENV_VARS[role]
+    raw = (
+        os.environ.get(role_var)
+        or dv.get(role_var)
+        or os.environ.get("CLAUDE_CLI_EFFORT")
+        or dv.get("CLAUDE_CLI_EFFORT")
+    )
+    if raw is not None:
+        cleaned = raw.strip().lower()
+        return None if cleaned in ("", "none", "default") else cleaned
+    return CLAUDE_CLI_DEFAULT_EFFORTS[role]
 
 
 def resolve_claude_executable(explicit: str | None = None) -> list[str]:
@@ -140,16 +167,23 @@ def parse_cli_output(stdout: str, model: str) -> RawLLMResponse:
     )
 
 
+_EFFORT_UNSET = object()
+
+
 def claude_cli_caller(
     *,
     timeout: float = DEFAULT_CLI_TIMEOUT_SEC,
     executable: str | None = None,
-    effort: str | None = None,
+    effort: str | None | object = _EFFORT_UNSET,
     runner: Runner | None = None,
 ) -> ProviderCaller:
     """`claude -p` 헤드리스 호출 caller (runner 주입으로 단위 테스트에서 실제 CLI를 띄우지 않음)."""
     run = runner or subprocess.run
-    effort = effort or os.environ.get("CLAUDE_CLI_EFFORT") or None
+    resolved_effort: str | None = (
+        (os.environ.get("CLAUDE_CLI_EFFORT") or None)
+        if effort is _EFFORT_UNSET
+        else (str(effort) if effort else None)
+    )
 
     def _call(model: str, system: str, user: str, temp: float, max_tok: int) -> RawLLMResponse:
         del temp, max_tok  # CLI 미지원
@@ -159,7 +193,7 @@ def claude_cli_caller(
             sys_file.write_text(system, encoding="utf-8")
             try:
                 proc = run(
-                    cmd + build_args(model, sys_file, effort=effort),
+                    cmd + build_args(model, sys_file, effort=resolved_effort),
                     input=user.encode("utf-8"),
                     capture_output=True,
                     cwd=tmp,

@@ -228,7 +228,7 @@ class ResponseCache:
             except (OSError, ValueError, KeyError, TypeError):
                 return None
 
-    def set(self, key: str, resp: RawLLMResponse) -> None:
+    def set(self, key: str, resp: RawLLMResponse, *, operation: str | None = None) -> None:
         path = self._path(key)
         data: dict[str, Any] = {
             k: getattr(resp, k)
@@ -236,6 +236,8 @@ class ResponseCache:
         }
         if resp.cost_usd is not None:
             data["cost_usd"] = resp.cost_usd
+        if operation:
+            data["operation"] = operation
         with self._lock:
             path.parent.mkdir(parents=True, exist_ok=True)
             tmp = path.with_suffix(f".{os.getpid()}.{threading.get_ident()}.tmp")

@@ -90,8 +90,10 @@ def test_candidate_precedent_tier1_and_majority_draft_order(tmp_path: Path) -> N
                 x.model_copy(update={"recommended_vote": v}) for x, v in zip(d, flips, strict=True)
             ]
 
+    eng2 = RuleEngine()
+    eng2.config["search_budget_by_tier"][2]["draft_samples"] = 3
     g2 = build_agenda_graph(
-        rule_engine=RuleEngine(),
+        rule_engine=eng2,
         llm=SplitMock(),
         memory=LocalJsonMemoryStore(base_dir=tmp_path / "m2"),
     )
