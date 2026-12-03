@@ -10,20 +10,26 @@ Top-down 설계:
 
 from __future__ import annotations
 
+import html
 import json
+import re
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 
 from kic_proxy_agent.engine.precedent_lookup import prior_votes_for_bundle
-from kic_proxy_agent.engine.pretier_inputs import PreTierInputsReport, connect_pretier_inputs
+from kic_proxy_agent.engine.pretier_inputs import (
+    CONTEST_FORMS,
+    PreTierInputsReport,
+    connect_pretier_inputs,
+)
 from kic_proxy_agent.engine.quality_gate import reconcile_xbrl
 from kic_proxy_agent.ingest.additional_filings import build_additional_filing_event
 from kic_proxy_agent.ingest.agenda_builder import build_agendas
 from kic_proxy_agent.ingest.comp_extract import CompExtraction, CompFallback, extract_sct
 from kic_proxy_agent.ingest.def14a_parser import ParsedDef14A, parse_def14a
 from kic_proxy_agent.ingest.director_extract import DirectorExtraction, extract_directors
-from kic_proxy_agent.ingest.edgar_client import EdgarClient, sha256_hex
+from kic_proxy_agent.ingest.edgar_client import EdgarClient, EdgarError, sha256_hex
 from kic_proxy_agent.ingest.edgar_filings import (
     CompanyFilings,
     additional_filings_after,
@@ -75,6 +81,59 @@ def _pick_near(candidates: list[str], anchor: str | None) -> tuple[str | None, l
     ok = [c for c in candidates if gap[c] <= MEETING_DATE_TOLERANCE_DAYS]
     best = min(ok, key=lambda c: (gap[c], c)) if ok else None
     return best, [c for c in candidates if c not in ok]
+
+
+_BLOCK_TAG = re.compile(r"<\s*(?:br|/p|/div|/td|/tr|/h\d|/center)[^>]*>", re.IGNORECASE)
+_REGISTRANT_LABEL = re.compile(r"\(?\s*Name of Registrant as Specified", re.IGNORECASE)
+_NAME_NOISE = frozenset(
+    [
+        "the",
+        "and",
+        "inc",
+        "incorporated",
+        "corp",
+        "corporation",
+        "co",
+        "company",
+        "plc",
+        "ltd",
+        "limited",
+        "llc",
+        "lp",
+        "sa",
+        "nv",
+        "ag",
+        "holdings",
+        "group",
+    ]
+)
+
+
+def contest_registrant(body: bytes) -> str | None:
+    """Schedule 14A 표지의 '(Name of Registrant as Specified in its Charter)' 바로 앞 이름."""
+    text = _BLOCK_TAG.sub("\n", body.decode("utf-8", "replace"))
+    lines = [
+        re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", ln))).strip()
+        for ln in text.split("\n")
+    ]
+    lines = [ln for ln in lines if ln]
+    for i, ln in enumerate(lines):
+        if m := _REGISTRANT_LABEL.search(ln):
+            head = ln[: m.start()].strip(" (")
+            if head:
+                return head
+            return lines[i - 1] if i else None
+    return None
+
+
+def _name_tokens(name: str) -> set[str]:
+    return {w for w in re.findall(r"[a-z0-9]+", name.lower()) if w not in _NAME_NOISE}
+
+
+def same_company(a: str, b: str) -> bool:
+    """회사명 비교: 법인 접미사를 뺀 단어가 한쪽이 다른 쪽에 포함되면 같은 회사로 본다."""
+    ta, tb = _name_tokens(a), _name_tokens(b)
+    return bool(ta and tb) and (ta <= tb or tb <= ta)
 
 
 def _year_before(iso_date: str) -> str:
@@ -186,6 +245,37 @@ class EdgarSecProvider:
             company, meeting_id, body, filing=def14a, meeting_date=meeting_date
         )
 
+    def _own_contest_submissions(
+        self, company: CompanyFilings, meeting_id: str
+    ) -> dict[str, Any] | None:
+        """위임장 경쟁 서식 중 표지 Registrant가 다른 회사인 공시(이 회사가 남의 주총에 낸
+        DFAN14A 등, 예: LLY → Centessa 인수)를 뺀 submissions. 원문을 못 읽으면 남긴다."""
+        subs = company.submissions
+        cols = (subs or {}).get("filings", {}).get("recent", {})
+        forms = cols.get("form", [])
+        if not any(f in CONTEST_FORMS for f in forms):
+            return subs or None
+        keep = []
+        for i, form in enumerate(forms):
+            if form in CONTEST_FORMS:
+                acc = cols["accessionNumber"][i]
+                url = (
+                    f"https://www.sec.gov/Archives/edgar/data/{int(company.cik)}/"
+                    f"{acc.replace('-', '')}/{cols['primaryDocument'][i]}"
+                )
+                try:
+                    reg = contest_registrant(self.client.get(url))
+                except (EdgarError, OSError, KeyError, IndexError):
+                    reg = None  # 확인 못 하면 위험 쪽(경쟁 유지)
+                if reg and not same_company(reg, company.name):
+                    self.agenda_warnings.setdefault(meeting_id, []).append(
+                        f"{form} {acc}: 표지 Registrant '{reg}' ≠ {company.name} — 위임장 경쟁에서 제외"
+                    )
+                    continue
+            keep.append(i)
+        recent = {k: [v[i] for i in keep] if isinstance(v, list) else v for k, v in cols.items()}
+        return {**subs, "filings": {**subs["filings"], "recent": recent}}
+
     def fetch_cached_def14a(
         self,
         cik: str,
@@ -283,7 +373,7 @@ class EdgarSecProvider:
             bundle,
             holdings=self.holdings,
             vote_results=self.vote_results,
-            submissions=company.submissions or None,
+            submissions=self._own_contest_submissions(company, meeting_id),
             # 주총일을 못 찾으면 DEF 14A 접수일 기준 1년 안의 경쟁 서식만 본다
             contest_since=(
                 None if bundle.meeting_date or filing is None else _year_before(filing.filing_date)
