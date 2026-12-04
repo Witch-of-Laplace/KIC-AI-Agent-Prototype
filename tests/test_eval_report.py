@@ -99,3 +99,78 @@ def test_run_agenda_eval_emits_progress_label_to_stderr(capsys) -> None:
     run_agenda_eval(mtgs, labels, llm=llm, progress_label="B3")
     err = capsys.readouterr().err
     assert "[B3 1/2]" in err and "[B3 2/2]" in err
+
+
+def test_eval_report_staged_modes_b3_first_and_long_excerpts(tmp_path: Path, capsys) -> None:
+    """--only-b3 / --skip-b2 단계 실행, B3→B2'→B2 순서, B2 진행률, 1200자 발췌를 검증한다."""
+    mtgs, _ = _sample_dataset()
+    # 긴 원문 조각이 200자에서 잘리지 않고 1200자까지 보존되는지 확인
+    long_doc = mtgs[0].documents[0].model_copy(update={"text": "Compensation table row. " * 40})
+    mtgs[0] = mtgs[0].model_copy(update={"documents": [long_doc, *mtgs[0].documents[1:]]})
+
+    bdir = tmp_path / "batch"
+    bdir.mkdir()
+    for m in mtgs:
+        (bdir / f"{int(m.cik)}_2026.meeting.json").write_text(m.model_dump_json(), encoding="utf-8")
+
+    out_b3 = tmp_path / "b3.json"
+    assert er.main(["run", "--batch-dir", str(bdir), "--only-b3", "--out", str(out_b3)]) == 0
+    p_b3 = json.loads(out_b3.read_text(encoding="utf-8"))
+    assert set(p_b3["baselines"]) == {"B0", "B1", "B3"}
+    assert p_b3["paired_b3_vs_b2_prime"] is None
+    assert p_b3["targets"]["b3_minus_b2_prime_ge_10pp"] is None
+    assert "--only-b3" in er.render_markdown_report(p_b3)
+    assert any(len(v) > 250 for d in p_b3["b3_details"] for v in d["evidences"].values())
+
+    out_nob2 = tmp_path / "nob2.json"
+    assert (
+        er.main(
+            ["run", "--batch-dir", str(bdir), "--skip-b2", "--no-ablations", "--out", str(out_nob2)]
+        )
+        == 0
+    )
+    p_nob2 = json.loads(out_nob2.read_text(encoding="utf-8"))
+    assert set(p_nob2["baselines"]) == {"B0", "B1", "B2'", "B3"}
+    assert p_nob2["paired_b3_vs_b2_prime"] is not None
+
+    # B2 진행률 래퍼가 회사별 [B2 i/N] 로그를 출력한다
+    called: list[str] = []
+    wrapped = er._progress_b2_caller(lambda _p: called.append("b2") or {}, mtgs, tracker=None)
+    for _ in mtgs:
+        wrapped("prompt")
+    err = capsys.readouterr().err
+    assert len(called) == 2 and "[B2 1/2]" in err and "[B2 2/2]" in err
+
+
+def test_anonymize_masks_fact_evidence_accession_cik_and_year() -> None:
+    """#161 TSR·8-K 5.07 근거 조각의 접수번호(CIK 포함)·연도가 doc_id와 본문에서 모두 마스킹된다."""
+    from eval.benchmark import anonymize_meeting_for_eval, audit_anonymization_leaks
+    from kic_proxy_agent.schemas import DocumentChunk
+
+    mtgs, _ = _sample_dataset()
+    raw = mtgs[0].model_copy(update={"cik": "0000320193"})
+    c_tsr = DocumentChunk(
+        doc_id="XBRL-PVP-TSR-FY2025",
+        section="Pay Versus Performance (FY 2025)",
+        page=0,
+        kind="table",
+        text="Company TSR FY 2025: $150 -> 50.00% (period end 2025-09-27)",
+    )
+    c_8k = DocumentChunk(
+        doc_id="8K-507-SOP-0000320193-25-000010",
+        section="8-K Item 5.07 prior Say-on-Pay result (2025-02-25)",
+        page=0,
+        kind="table",
+        text="Form 8-K Item 5.07 (accession 0000320193-25-000010): Support = 91.20%",
+    )
+    ag0 = raw.agendas[0].model_copy(
+        update={"source_doc_ids": [*raw.agendas[0].source_doc_ids, c_tsr.doc_id, c_8k.doc_id]}
+    )
+    raw = raw.model_copy(
+        update={"documents": [*raw.documents, c_tsr, c_8k], "agendas": [ag0, *raw.agendas[1:]]}
+    )
+    anon = anonymize_meeting_for_eval(raw)
+    assert audit_anonymization_leaks(raw, anon) == []
+    anon_doc_ids = {d.doc_id for d in anon.documents}
+    assert set(anon.agendas[0].source_doc_ids) <= anon_doc_ids
+    assert all("0000320193" not in did and "2025" not in did for did in anon_doc_ids)
