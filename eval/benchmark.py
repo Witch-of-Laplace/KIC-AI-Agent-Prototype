@@ -35,14 +35,16 @@ class AblationConfig:
     enable_auditor_repair: bool = True
     enable_lesson_memory: bool = True
     enable_pre_tier_skip: bool = True
+    single_draft_sample: bool = False
 
 
-# 기획서 p.9 5대 기준선 + 소거 실험 프리셋
+# 기획서 p.9 기준선(+ B1+ 확장 규칙 기준선) + 소거 실험 프리셋
 BASELINES: dict[str, str] = {
     "B0": "경영진 권고 그대로 (포착 0%)",
     "B1": "규칙 엔진만 (LLM 없음)",
+    "B1+": "규칙 엔진 + 추출 피처 종합 (TSR·지지율·레드플래그·작년 선례, LLM 없음)",
     "B2": "설명서 통째 입력 단일 LLM 호출",
-    "B2'": "같은 검색·규칙·검증, 계획·루프 없음 (고정 파이프라인)",
+    "B2'": "같은 검색·규칙·검증, 계획·루프 없음 (고정 파이프라인, 1샘플 완화안)",
     "B3": "본 Agent (Planner + Investigator + Drafter + Auditor + Memory)",
 }
 
@@ -52,6 +54,7 @@ B2_PRIME_CONFIG = AblationConfig(
     enable_auditor_repair=False,
     enable_lesson_memory=False,
     enable_pre_tier_skip=False,
+    single_draft_sample=True,
 )
 
 ABLATION_PRESETS: list[AblationConfig] = [
@@ -952,6 +955,92 @@ def run_agenda_eval(
     return compute_metrics(cfg.name, cases), cases
 
 
+def stratified_meeting_subset(
+    meetings: list[MeetingBundle],
+    labels: dict[str, VoteChoice],
+    limit: int | None,
+    *,
+    seed: int = 42,
+) -> list[MeetingBundle]:
+    """실제 반대/찬성 비율을 균형 있게 유지하며 결정론적 층화 표본을 뽑는다 (#150)."""
+    if limit is None or limit >= len(meetings):
+        return list(meetings)
+    if limit <= 0:
+        return []
+    import random
+
+    rng = random.Random(seed)
+    against_mtgs, other_mtgs = [], []
+    for m in sorted(meetings, key=lambda x: x.meeting_id):
+        has_ag = any(
+            labels.get(f"{m.meeting_id}:{a.agenda_id}") == VoteChoice.AGAINST for a in m.agendas
+        )
+        (against_mtgs if has_ag else other_mtgs).append(m)
+    rng.shuffle(against_mtgs)
+    rng.shuffle(other_mtgs)
+    n_ag = min(len(against_mtgs), limit // 2)
+    n_ot = min(len(other_mtgs), limit - n_ag)
+    picked = against_mtgs[:n_ag] + other_mtgs[:n_ot]
+    if len(picked) < limit:
+        rem = against_mtgs[n_ag:] + other_mtgs[n_ot:]
+        picked.extend(rem[: limit - len(picked)])
+    picked_ids = {m.meeting_id for m in picked}
+    return [m for m in meetings if m.meeting_id in picked_ids]
+
+
+def run_b1_plus(
+    meetings: list[MeetingBundle],
+    labels: dict[str, VoteChoice],
+    *,
+    rule_engine: Any | None = None,
+) -> tuple[EvalMetrics, list[EvalCase]]:
+    """B1+(LLM 0회): 규칙 엔진 + 추출 피처(TSR·전년 저지지율·레드플래그 6종·작년 KIC 반대 선례) 종합 (#150)."""
+    from kic_proxy_agent.engine.quality_gate import run_quality_gate
+    from kic_proxy_agent.engine.tier_engine import RuleEngine
+
+    eng = rule_engine or RuleEngine()
+    against_rules = {
+        r["rule_id"] for r in eng.config.get("rules", []) if r.get("default") == "against"
+    }
+    cases: list[EvalCase] = []
+    for m in meetings:
+        qg = run_quality_gate(m)
+        for a in m.agendas:
+            cid = f"{m.meeting_id}:{a.agenda_id}"
+            if cid not in labels:
+                continue
+            pre = eng.evaluate_pre_tier(m, a, qg)
+            has_rule = bool(
+                set(pre.triggered_rule_ids) & against_rules
+            ) or eng.non_audit_fee_exceeded(a)
+            has_rf = bool(a.detected_red_flags)
+            has_low_sup = (
+                a.prior_year_support_pct is not None
+                and a.prior_year_support_pct < eng.thresholds.say_on_pay_tier1_below_pct
+            )
+            has_prior_ag = any(
+                p.agenda_type == a.agenda_type and p.vote == VoteChoice.AGAINST
+                for p in m.prior_kic_votes
+            )
+            vote = (
+                VoteChoice.AGAINST
+                if (has_rule or has_rf or has_low_sup or has_prior_ag)
+                else VoteChoice.FOR
+            )
+            cases.append(
+                EvalCase(
+                    case_id=cid,
+                    ground_truth_kic_vote=labels[cid],
+                    predicted_tier=pre.pre_tier,
+                    predicted_vote=vote,
+                    supported_claims=0,
+                    total_claims=0,
+                    llm_calls=0,
+                )
+            )
+    return compute_metrics("B1+", cases), cases
+
+
 def run_b2_prime(
     meetings: list[MeetingBundle],
     labels: dict[str, VoteChoice],
@@ -961,7 +1050,7 @@ def run_b2_prime(
     rule_engine: Any | None = None,
     progress_label: str | None = None,
 ) -> tuple[EvalMetrics, list[EvalCase]]:
-    """기준선 B2'(같은 검색·규칙·검증, 계획·루프 없음) 실행 (#29)."""
+    """기준선 B2'(같은 검색·규칙·검증, 계획·루프 없음, 1샘플 완화안) 실행 (#29, #150)."""
     return run_agenda_eval(
         meetings,
         labels,

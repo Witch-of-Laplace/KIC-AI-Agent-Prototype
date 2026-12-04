@@ -113,6 +113,9 @@ def build_agenda_graph(
     enable_auditor_repair = True if ablation is None else bool(ablation.enable_auditor_repair)
     enable_lesson_memory = True if ablation is None else bool(ablation.enable_lesson_memory)
     enable_pre_tier_skip = True if ablation is None else bool(ablation.enable_pre_tier_skip)
+    single_draft_sample = (
+        False if ablation is None else bool(getattr(ablation, "single_draft_sample", False))
+    )
 
     def _call_llm(fn: Callable[[], Any]) -> Any:
         # 자체 재시도(max_retries > 1)를 수행하는 RealAgentLLMClient의 이중 재시도(3x3=9회)를 방지한다
@@ -122,11 +125,20 @@ def build_agenda_graph(
 
     def _effective_budget(tier, *, force_investigate: bool = False) -> SearchBudget:
         bgt = rule_engine.get_search_budget(tier)
-        if (not enable_pre_tier_skip or force_investigate) and bgt.skip_investigation:
+        skip = bgt.skip_investigation
+        turns = bgt.max_search_turns
+        samples = 1 if single_draft_sample else bgt.draft_samples
+        if (not enable_pre_tier_skip or force_investigate) and skip:
+            skip, turns = False, max(1, turns)
+        if (
+            skip != bgt.skip_investigation
+            or turns != bgt.max_search_turns
+            or samples != bgt.draft_samples
+        ):
             return SearchBudget(
-                max_search_turns=max(1, bgt.max_search_turns),
-                draft_samples=bgt.draft_samples,
-                skip_investigation=False,
+                max_search_turns=turns,
+                draft_samples=samples,
+                skip_investigation=skip,
             )
         return bgt
 

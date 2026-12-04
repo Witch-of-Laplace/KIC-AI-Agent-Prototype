@@ -132,6 +132,8 @@ def run_eval_report(
     include_b2: bool = True,
     include_b2_prime: bool = True,
     include_ablations: bool = True,
+    b2_limit: int | None = None,
+    ablation_limit: int | None = None,
     perturb_limit: int = 0,
     delta_yoy_pct: float = 35.0,
 ) -> dict[str, Any]:
@@ -150,8 +152,9 @@ def run_eval_report(
     ]
     is_live = _llm_mode(llm) != "mock"
     kw = {"llm": llm, "anonymize": anonymize, "rule_engine": rule_engine}
-    # 1. 결정론적 기준선(B0·B1)은 LLM 호출 0회로 즉시 산출
+    # 1. 결정론적 기준선(B0·B1·B1+)은 LLM 호출 0회로 즉시 산출
     baselines = run_baselines(mtgs, labels, llm=None, engine=rule_engine)
+    baselines["B1+"], _ = bm.run_b1_plus(mtgs, labels, rule_engine=rule_engine)
     # 2. B3를 가장 먼저 실행해 핵심 지표와 #33 50건 표본 추출을 우선 확보 (#150, #31)
     b0 = len(tracker.records()) if tracker is not None else 0
     b3_details: list[dict[str, Any]] = []
@@ -166,7 +169,7 @@ def run_eval_report(
     b1 = len(tracker.records()) if tracker is not None else 0
     baselines["B3"] = m_b3
 
-    # 3. B2' 짝 비교 (선택 생략 가능)
+    # 3. B2' 짝 비교 (선택 생략 가능, 완화안: 1샘플 + Opus 감사 유지)
     paired: bm.PairedComparisonReport | None = None
     if include_b2_prime:
         m_b2p, cases_b2p = bm.run_b2_prime(
@@ -175,21 +178,31 @@ def run_eval_report(
         baselines["B2'"] = m_b2p
         paired = compute_paired_from_cases(m_b2p, cases_b2p, m_b3, cases_b3)
 
-    # 4. B2 통째 입력 기준선 (350k자 비용이 가장 커 마지막에 실행·선택 생략 가능)
+    # 4. B2 통째 입력 기준선 (층화 표본 축소 가능, 예: --b2-limit 30)
+    b2_mtgs = bm.stratified_meeting_subset(mtgs, labels, b2_limit) if include_b2 else []
     if include_b2:
         b2_caller = whole_proxy_llm or getattr(llm, "call_whole_proxy", None) or MockWholeProxyLLM()
         if is_live:
-            b2_caller = _progress_b2_caller(b2_caller, mtgs, tracker)
+            b2_caller = _progress_b2_caller(b2_caller, b2_mtgs, tracker)
         baselines["B2"] = bm.compute_metrics(
-            "B2", to_eval_cases(predict_b2(mtgs, b2_caller), labels)
+            "B2", to_eval_cases(predict_b2(b2_mtgs, b2_caller), labels)
         )
 
+    # 5. 소거 실험 (층화 표본 지정 시 B3_full 기준도 동일 부분표본에서 0비용 재집계해 짝 비교 유지)
+    ab_mtgs = (
+        bm.stratified_meeting_subset(mtgs, labels, ablation_limit) if include_ablations else []
+    )
+    if include_ablations and len(ab_mtgs) < len(mtgs):
+        ab_ids = {f"{m.meeting_id}:{a.agenda_id}" for m in ab_mtgs for a in m.agendas}
+        ab_b3_m = bm.compute_metrics("B3_full", [c for c in cases_b3 if c.case_id in ab_ids])
+    else:
+        ab_b3_m = m_b3
     ablations: dict[str, dict[str, Any]] = {
-        "B3_full": {**asdict(m_b3), "delta_recall_pp": 0.0, "delta_review_pp": 0.0}
+        "B3_full": {**asdict(ab_b3_m), "delta_recall_pp": 0.0, "delta_review_pp": 0.0}
     }
     for cfg in bm.ABLATION_PRESETS[1:] if include_ablations else ():
         am, _ = bm.run_agenda_eval(
-            mtgs,
+            ab_mtgs,
             labels,
             ablation=cfg,
             progress_label=(f"ablation:{cfg.name}" if is_live else None),
@@ -197,16 +210,14 @@ def run_eval_report(
         )
         ablations[cfg.name] = {
             **asdict(am),
-            "delta_recall_pp": round(am.against_recall_pct - m_b3.against_recall_pct, 2),
-            "delta_review_pp": round(am.human_review_rate_pct - m_b3.human_review_rate_pct, 2),
+            "delta_recall_pp": round(am.against_recall_pct - ab_b3_m.against_recall_pct, 2),
+            "delta_review_pp": round(am.human_review_rate_pct - ab_b3_m.human_review_rate_pct, 2),
         }
 
     pert_summary: dict[str, Any] | None = None
     if perturb_limit > 0 and mtgs:
-        p_mtgs = [
-            bm.perturb_compensation_yoy(m, delta_yoy_pct=delta_yoy_pct)
-            for m in mtgs[:perturb_limit]
-        ]
+        p_src = bm.stratified_meeting_subset(mtgs, labels, perturb_limit)
+        p_mtgs = [bm.perturb_compensation_yoy(m, delta_yoy_pct=delta_yoy_pct) for m in p_src]
         pert_m, pert_cases = bm.run_agenda_eval(
             p_mtgs, labels, progress_label=("perturb" if is_live else None), **kw
         )
@@ -241,8 +252,10 @@ def run_eval_report(
             "labeled_cases": len(cases_b3),
             "stages": {
                 "b2": include_b2,
+                "b2_meetings": len(b2_mtgs),
                 "b2_prime": include_b2_prime,
                 "ablations": include_ablations,
+                "ablation_meetings": len(ab_mtgs),
             },
         },
         "targets": {
@@ -280,11 +293,23 @@ def render_markdown_report(payload: dict[str, Any]) -> str:
     """#31·#32 평가 결과 JSON을 한글 마크다운 리포트로 렌더링한다."""
     meta, tgt, paired = payload["meta"], payload["targets"], payload.get("paired_b3_vs_b2_prime")
     cal, err = payload["calibration"], payload["error_analysis"]
+    stages = meta.get("stages") or {}
     b3_cost, pf = payload["cost_summary"]["b3_only"], {True: "PASS", False: "FAIL", None: "SKIP"}
     paired_line = (
         f"- 포착률 격차: **{paired['recall_gain_pp']:+.2f}%p** (McNemar `p = {paired['mcnemar_p_value']}`) · 호출 절감률: **{paired['cost_reduction_pct']}%** · B3 단독 `{len(paired['b3_only_caught'])}`건 · B2′ 단독 `{len(paired['b2_prime_only_caught'])}`건"
         if paired is not None
         else "- B2′ 짝 비교: 생략됨 (`--only-b3` 모드)"
+    )
+    b2_n, ab_n = stages.get("b2_meetings"), stages.get("ablation_meetings")
+    b2_note = (
+        [f"- *참고*: `B2`는 350k자 통째 입력 비용 제약상 층화 표본 `{b2_n}`곳에서 측정"]
+        if b2_n and b2_n < meta["meetings"]
+        else []
+    )
+    ab_hdr = (
+        f"## 3. 소거 실험 (층화 {ab_n}곳 기준, #32)"
+        if ab_n and ab_n < meta["meetings"]
+        else "## 3. 소거 실험 (#32)"
     )
     lines = [
         "# KIC 의결권 Agent 평가 리포트 (#31 · #32)",
@@ -296,16 +321,17 @@ def render_markdown_report(payload: dict[str, Any]) -> str:
         "|---|---:|---:|---:|---:|---:|---:|---:|",
         *(
             f"| {n} | {m['total_cases']} | {m['actual_against_count']} | {m['against_recall_pct']} | {m['human_review_rate_pct']} | {m['tier1_rate_pct']} | {m['avg_llm_calls']} | {m['avg_cost_krw']} |"
-            for n in ("B0", "B1", "B2", "B2'", "B3")
+            for n in ("B0", "B1", "B1+", "B2", "B2'", "B3")
             if (m := payload["baselines"].get(n))
         ),
+        *b2_note,
         "",
         "## 2. B3 vs B2′ 짝 비교 · 오류 · 비용 (#31 · #33)",
         paired_line,
         f"- 오류 요약: 반대 미포착 `{err['missed_against_count']}`건 · 찬성 과잉 검토 `{err['over_reviewed_for_count']}`건 · 재계획 `{err['replan_triggered_count']}`건 · 판단 보류 `{err['deferred_count']}`건",
         f"- B3 단독 비용: 호출 `{b3_cost['calls']}`회 · 비캐시 환산 `{b3_cost['uncached_krw']}`원 (주총당 평균 `{b3_cost['avg_per_meeting_krw']}`원)",
         "",
-        "## 3. 소거 실험 (#32)",
+        ab_hdr,
         "| 구성 | 포착률(%) | Δ포착(%p) | 사람 검토(%) | Δ검토(%p) | 평균 호출 |",
         "|---|---:|---:|---:|---:|---:|",
         *(
@@ -357,8 +383,12 @@ def main(argv: list[str] | None = None) -> int:
         pr.add_argument(flag, type=Path, required=(flag == "--batch-dir"), default=None)
     pr.add_argument("--limit", type=int, default=None)
     pr.add_argument("--live", action="store_true")
-    pr.add_argument("--only-b3", action="store_true", help="B0·B1·B3만 실행 (B2·B2'·소거 생략)")
+    pr.add_argument("--only-b3", action="store_true", help="B0·B1·B1+·B3만 실행 (B2·B2'·소거 생략)")
     pr.add_argument("--skip-b2", action="store_true", help="B2 통째 입력 기준선 생략")
+    pr.add_argument("--b2-limit", type=int, default=None, help="B2 통째 입력 층화 표본 수 (예: 30)")
+    pr.add_argument(
+        "--ablation-limit", type=int, default=None, help="소거 실험 4종 층화 표본 수 (예: 40)"
+    )
     pr.add_argument("--no-ablations", action="store_true")
     pr.add_argument("--perturb-limit", type=int, default=0)
     pr.add_argument("--delta-yoy", type=float, default=35.0)
@@ -383,6 +413,8 @@ def main(argv: list[str] | None = None) -> int:
                 include_b2=not (args.skip_b2 or args.only_b3),
                 include_b2_prime=not args.only_b3,
                 include_ablations=not (args.no_ablations or args.only_b3),
+                b2_limit=args.b2_limit,
+                ablation_limit=args.ablation_limit,
                 perturb_limit=args.perturb_limit,
                 delta_yoy_pct=args.delta_yoy,
             )

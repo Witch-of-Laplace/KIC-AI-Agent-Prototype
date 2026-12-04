@@ -30,7 +30,7 @@ def test_run_eval_report_single_pass_ablation_perturbation_and_markdown() -> Non
     payload = er.run_eval_report(mtgs, labels, llm=llm, include_ablations=True, perturb_limit=2)
 
     assert payload["meta"]["llm_mode"] == "mock" and payload["meta"]["labeled_cases"] == 2
-    assert set(payload["baselines"]) == {"B0", "B1", "B2", "B2'", "B3"}
+    assert set(payload["baselines"]) == {"B0", "B1", "B1+", "B2", "B2'", "B3"}
     assert (
         len(payload["ablations"]) == 5 and payload["ablations"]["B3_full"]["delta_recall_pp"] == 0.0
     )
@@ -116,7 +116,7 @@ def test_eval_report_staged_modes_b3_first_and_long_excerpts(tmp_path: Path, cap
     out_b3 = tmp_path / "b3.json"
     assert er.main(["run", "--batch-dir", str(bdir), "--only-b3", "--out", str(out_b3)]) == 0
     p_b3 = json.loads(out_b3.read_text(encoding="utf-8"))
-    assert set(p_b3["baselines"]) == {"B0", "B1", "B3"}
+    assert set(p_b3["baselines"]) == {"B0", "B1", "B1+", "B3"}
     assert p_b3["paired_b3_vs_b2_prime"] is None
     assert p_b3["targets"]["b3_minus_b2_prime_ge_10pp"] is None
     assert "--only-b3" in er.render_markdown_report(p_b3)
@@ -130,7 +130,7 @@ def test_eval_report_staged_modes_b3_first_and_long_excerpts(tmp_path: Path, cap
         == 0
     )
     p_nob2 = json.loads(out_nob2.read_text(encoding="utf-8"))
-    assert set(p_nob2["baselines"]) == {"B0", "B1", "B2'", "B3"}
+    assert set(p_nob2["baselines"]) == {"B0", "B1", "B1+", "B2'", "B3"}
     assert p_nob2["paired_b3_vs_b2_prime"] is not None
 
     # B2 진행률 래퍼가 회사별 [B2 i/N] 로그를 출력한다
@@ -174,3 +174,80 @@ def test_anonymize_masks_fact_evidence_accession_cik_and_year() -> None:
     anon_doc_ids = {d.doc_id for d in anon.documents}
     assert set(anon.agendas[0].source_doc_ids) <= anon_doc_ids
     assert all("0000320193" not in did and "2025" not in did for did in anon_doc_ids)
+
+
+def test_baseline_efficiency_b1_plus_b2_prime_single_sample_and_stratified_limits(
+    tmp_path: Path,
+) -> None:
+    """#150 합의: B1+(0원), B2' 1샘플 완화안(Opus 감사 유지), B2·소거 층화 표본을 검증한다."""
+    from eval import benchmark as bm
+    from kic_proxy_agent.engine.quality_gate import run_quality_gate
+    from kic_proxy_agent.engine.tier_engine import RuleEngine
+    from kic_proxy_agent.graph.agenda_graph import build_agenda_graph
+    from kic_proxy_agent.llm.client import MockAgentLLMClient
+    from kic_proxy_agent.tools.memory import LocalJsonMemoryStore
+
+    base_mtgs, _ = _sample_dataset()
+    # 4개 주총(반대 2 + 찬성 2)으로 층화 표본 균형 검증
+    mtgs: list[MeetingBundle] = []
+    labels: dict[str, VoteChoice] = {}
+    for i, v in enumerate(
+        (VoteChoice.AGAINST, VoteChoice.FOR, VoteChoice.AGAINST, VoteChoice.FOR), start=1
+    ):
+        src = base_mtgs[0 if v == VoteChoice.AGAINST else 1]
+        m = src.model_copy(update={"meeting_id": f"MTG-S{i}", "cik": f"000000000{i}"})
+        mtgs.append(m)
+        sop = next(a for a in m.agendas if a.agenda_type == AgendaType.SAY_ON_PAY)
+        labels[f"{m.meeting_id}:{sop.agenda_id}"] = v
+
+    sub = bm.stratified_meeting_subset(mtgs, labels, 2, seed=42)
+    assert len(sub) == 2
+    sub_votes = [
+        labels[
+            f"{m.meeting_id}:{next(a for a in m.agendas if a.agenda_type == AgendaType.SAY_ON_PAY).agenda_id}"
+        ]
+        for m in sub
+    ]
+    assert sub_votes.count(VoteChoice.AGAINST) == 1 and sub_votes.count(VoteChoice.FOR) == 1
+    assert [m.meeting_id for m in sub] == [
+        m.meeting_id for m in bm.stratified_meeting_subset(mtgs, labels, 2, seed=42)
+    ]
+
+    # B2' 완화안: Tier 2 안건에서 draft_samples=1로 호출하되 Auditor 1회는 유지
+    seen_samples: list[int] = []
+    aud_calls = 0
+
+    class _SpyB2P(MockAgentLLMClient):
+        def draft_votes(self, *args, **kwargs):
+            plan = args[1] if len(args) > 1 else kwargs["plan"]
+            seen_samples.append(plan.budget.draft_samples)
+            return super().draft_votes(*args, **kwargs)
+
+        def audit_draft(self, *args, **kwargs):
+            nonlocal aud_calls
+            aud_calls += 1
+            return super().audit_draft(*args, **kwargs)
+
+    t2_ag = next(a for a in base_mtgs[1].agendas if a.agenda_type == AgendaType.SAY_ON_PAY)
+    t2_ag = t2_ag.model_copy(update={"prior_year_support_pct": 75.0})  # 사전 Tier 2
+    t2_m = base_mtgs[1].model_copy(update={"agendas": [t2_ag]})
+    build_agenda_graph(
+        rule_engine=RuleEngine(),
+        llm=_SpyB2P(),
+        memory=LocalJsonMemoryStore(tmp_path / "b2p"),
+        ablation=bm.B2_PRIME_CONFIG,
+    ).invoke({"meeting": t2_m, "agenda": t2_ag, "quality_gate": run_quality_gate(t2_m)})
+    assert seen_samples == [1] and aud_calls == 1
+
+    # B1+(0원) + --b2-limit 2 + --ablation-limit 2 통합 리포트 확인
+    llm = RealAgentLLMClient(force_mock=True, use_cache=False)
+    payload = er.run_eval_report(
+        mtgs, labels, llm=llm, b2_limit=2, ablation_limit=2, perturb_limit=2
+    )
+    assert payload["baselines"]["B1+"]["avg_llm_calls"] == 0.0
+    assert payload["baselines"]["B2"]["total_cases"] == 2
+    assert payload["ablations"]["B3_full"]["total_cases"] == 2
+    assert payload["meta"]["stages"]["b2_meetings"] == 2
+    assert payload["meta"]["stages"]["ablation_meetings"] == 2
+    md = er.render_markdown_report(payload)
+    assert "| B1+ |" in md and "층화 표본 `2`곳" in md and "층화 2곳 기준" in md
