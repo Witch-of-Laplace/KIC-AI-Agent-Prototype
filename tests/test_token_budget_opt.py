@@ -285,3 +285,46 @@ def test_model_call_schema_auto_repair_and_cache_poisoning_guard(tmp_path: Path)
     with pytest.raises(ValidationError):
         cli_bad.plan_investigation(ag, pre, [{"rule_id": "L1-COMP-01"}], bgt, [], [])
     assert list((tmp_path / "c2").rglob("*.json")) == []
+
+
+def test_gate_failed_pre_tier1_caps_max_replan_at_one(tmp_path: Path) -> None:
+    """품질 게이트 실패 사전 Tier 1 안건은 max_replan=1, 게이트 통과 사전 Tier 1은 2회를 유지한다."""
+    base = SampleSecProvider().fetch_meeting("acorp")
+    docs = [
+        s.DocumentChunk(doc_id="D1", section="S1", page=1, kind="section", text="base sct"),
+        s.DocumentChunk(doc_id="D2", section="FN1", page=2, kind="footnote", text="alpha_extra"),
+        s.DocumentChunk(doc_id="D3", section="FN2", page=3, kind="footnote", text="beta_extra"),
+    ]
+    ag = _ag("AG-GF", s.AgendaType.SAY_ON_PAY)
+    ag = ag.model_copy(update={"prior_year_support_pct": 55.0})  # 사전 Tier 1(RISK-002)
+    mtg = base.model_copy(update={"documents": docs, "agendas": [ag]})
+
+    class _AlwaysReplan(MockAgentLLMClient):
+        def __init__(self) -> None:
+            self.n = 0
+
+        def audit_draft(self, *a: Any, **kw: Any) -> s.AuditResult:
+            self.n += 1
+            q = "alpha_extra" if self.n == 1 else "beta_extra"
+            return s.AuditResult(
+                passed=False,
+                failure_type=s.AuditFailureType.MISSING_EVIDENCE,
+                repair_action=s.RepairAction.REPLAN_SEARCH,
+                confidence=0.50,
+                notes="추가 확인",
+                missing_queries=[q],
+            )
+
+    qg_fail = s.QualityGateResult(
+        passed=False, reasons=["xbrl missing"], forced_tier1_agenda_ids=["AG-GF"]
+    )
+    r_fail = build_agenda_graph(
+        rule_engine=RuleEngine(), llm=_AlwaysReplan(), memory=LocalJsonMemoryStore(tmp_path / "f")
+    ).invoke({"meeting": mtg, "agenda": ag, "quality_gate": qg_fail})["result"]
+    assert r_fail.replan_count == 1 and r_fail.final_tier == s.Tier.TIER_1
+
+    qg_ok = s.QualityGateResult(passed=True)
+    r_ok = build_agenda_graph(
+        rule_engine=RuleEngine(), llm=_AlwaysReplan(), memory=LocalJsonMemoryStore(tmp_path / "ok")
+    ).invoke({"meeting": mtg, "agenda": ag, "quality_gate": qg_ok})["result"]
+    assert r_ok.replan_count == 2 and r_ok.final_tier == s.Tier.TIER_1

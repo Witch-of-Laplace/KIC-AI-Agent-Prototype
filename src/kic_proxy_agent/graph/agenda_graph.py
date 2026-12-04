@@ -172,11 +172,16 @@ def build_agenda_graph(
                 },
             )
         )
+        gate_forced_t1 = (
+            not qg.passed
+            and pre_tier.pre_tier == Tier.TIER_1
+            and (not qg.forced_tier1_agenda_ids or agenda.agenda_id in qg.forced_tier1_agenda_ids)
+        )
         return {
             "pre_tier": pre_tier,
             "replan_count": state.get("replan_count", 0),
             "redraft_count": state.get("redraft_count", 0),
-            "max_replan": state.get("max_replan", 2),
+            "max_replan": state.get("max_replan", 1 if gate_forced_t1 else 2),
             "max_redraft": state.get("max_redraft", 2),
             "evidences": state.get("evidences", []),
             "evidences_added_on_replan": 0,

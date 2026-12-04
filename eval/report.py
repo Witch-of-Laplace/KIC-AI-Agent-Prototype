@@ -92,6 +92,35 @@ def compute_paired_from_cases(
     )
 
 
+def _progress_b2_caller(caller: Any, meetings: list[MeetingBundle], tracker: Any | None) -> Any:
+    """B2 통째 입력 실행 시 회사별 진행률·누적 비용을 stderr에 출력하는 래퍼."""
+    total, idx = len(meetings), 0
+
+    def _wrapped(prompt: str) -> dict[str, str]:
+        nonlocal idx
+        m = meetings[idx] if idx < total else None
+        idx += 1
+        rec_start = len(tracker.records()) if tracker is not None else 0
+        out = caller(prompt)
+        tag = (m.ticker or m.cik) if m is not None else f"#{idx}"
+        if tracker is not None:
+            recs = tracker.records()[rec_start:]
+            live_n = sum(1 for r in recs if not r.cached and r.provider != "mock")
+            cache_n = sum(1 for r in recs if r.cached)
+            cum_usd = tracker.summary()["total_cost_usd"]
+            print(
+                f"[B2 {idx}/{total}] {tag} | calls={len(recs)} (live={live_n}, cache={cache_n}) "
+                f"| cum=${cum_usd:.4f}",
+                file=sys.stderr,
+                flush=True,
+            )
+        else:
+            print(f"[B2 {idx}/{total}] {tag}", file=sys.stderr, flush=True)
+        return out
+
+    return _wrapped
+
+
 def run_eval_report(
     meetings: list[MeetingBundle],
     labels: dict[str, VoteChoice],
@@ -100,12 +129,19 @@ def run_eval_report(
     whole_proxy_llm: Any | None = None,
     anonymize: bool = True,
     rule_engine: Any | None = None,
+    include_b2: bool = True,
+    include_b2_prime: bool = True,
     include_ablations: bool = True,
     perturb_limit: int = 0,
     delta_yoy_pct: float = 35.0,
 ) -> dict[str, Any]:
-    """#31·#32 전 항목을 단일 패스로 실행·집계한다 (B3 1회 실행 결과를 전 지표에 재사용)."""
-    from kic_proxy_agent.engine.baselines import MockWholeProxyLLM, run_baselines
+    """#31·#32 전 항목을 B3→B2'→B2 순으로 단일 패스 실행·집계한다 (B3 결과를 전 지표에 재사용)."""
+    from kic_proxy_agent.engine.baselines import (
+        MockWholeProxyLLM,
+        predict_b2,
+        run_baselines,
+        to_eval_cases,
+    )
 
     tracker = getattr(llm, "cost_tracker", None)
     r0 = len(tracker.records()) if tracker is not None else 0
@@ -114,13 +150,9 @@ def run_eval_report(
     ]
     is_live = _llm_mode(llm) != "mock"
     kw = {"llm": llm, "anonymize": anonymize, "rule_engine": rule_engine}
-    b2_caller = whole_proxy_llm or getattr(llm, "call_whole_proxy", None) or MockWholeProxyLLM()
-    if is_live:
-        print(f"[B0~B2] {len(mtgs)}곳 기준선 실행 시작...", file=sys.stderr, flush=True)
-    baselines = run_baselines(mtgs, labels, llm=b2_caller, engine=rule_engine)
-    m_b2p, cases_b2p = bm.run_b2_prime(
-        mtgs, labels, progress_label=("B2'" if is_live else None), **kw
-    )
+    # 1. 결정론적 기준선(B0·B1)은 LLM 호출 0회로 즉시 산출
+    baselines = run_baselines(mtgs, labels, llm=None, engine=rule_engine)
+    # 2. B3를 가장 먼저 실행해 핵심 지표와 #33 50건 표본 추출을 우선 확보 (#150, #31)
     b0 = len(tracker.records()) if tracker is not None else 0
     b3_details: list[dict[str, Any]] = []
     m_b3, cases_b3 = bm.run_agenda_eval(
@@ -132,8 +164,25 @@ def run_eval_report(
         **kw,
     )
     b1 = len(tracker.records()) if tracker is not None else 0
-    baselines["B2'"], baselines["B3"] = m_b2p, m_b3
-    paired = compute_paired_from_cases(m_b2p, cases_b2p, m_b3, cases_b3)
+    baselines["B3"] = m_b3
+
+    # 3. B2' 짝 비교 (선택 생략 가능)
+    paired: bm.PairedComparisonReport | None = None
+    if include_b2_prime:
+        m_b2p, cases_b2p = bm.run_b2_prime(
+            mtgs, labels, progress_label=("B2'" if is_live else None), **kw
+        )
+        baselines["B2'"] = m_b2p
+        paired = compute_paired_from_cases(m_b2p, cases_b2p, m_b3, cases_b3)
+
+    # 4. B2 통째 입력 기준선 (350k자 비용이 가장 커 마지막에 실행·선택 생략 가능)
+    if include_b2:
+        b2_caller = whole_proxy_llm or getattr(llm, "call_whole_proxy", None) or MockWholeProxyLLM()
+        if is_live:
+            b2_caller = _progress_b2_caller(b2_caller, mtgs, tracker)
+        baselines["B2"] = bm.compute_metrics(
+            "B2", to_eval_cases(predict_b2(mtgs, b2_caller), labels)
+        )
 
     ablations: dict[str, dict[str, Any]] = {
         "B3_full": {**asdict(m_b3), "delta_recall_pp": 0.0, "delta_review_pp": 0.0}
@@ -190,15 +239,22 @@ def run_eval_report(
             "anonymize": anonymize,
             "meetings": len(mtgs),
             "labeled_cases": len(cases_b3),
+            "stages": {
+                "b2": include_b2,
+                "b2_prime": include_b2_prime,
+                "ablations": include_ablations,
+            },
         },
         "targets": {
             "against_recall_ge_90": m_b3.against_recall_pct >= 90.0,
-            "b3_minus_b2_prime_ge_10pp": paired.recall_gain_pp >= 10.0,
+            "b3_minus_b2_prime_ge_10pp": (
+                paired.recall_gain_pp >= 10.0 if paired is not None else None
+            ),
             "human_review_le_60": m_b3.human_review_rate_pct <= 60.0,
             "tier1_le_20": m_b3.tier1_rate_pct <= 20.0,
         },
         "baselines": {k: asdict(v) for k, v in baselines.items()},
-        "paired_b3_vs_b2_prime": asdict(paired),
+        "paired_b3_vs_b2_prime": asdict(paired) if paired is not None else None,
         "ablations": ablations,
         "calibration": asdict(bm.compute_confidence_calibration(cases_b3)),
         "review_recall_curve": [asdict(p) for p in bm.compute_review_recall_curve(cases_b3)],
@@ -222,9 +278,14 @@ def run_eval_report(
 
 def render_markdown_report(payload: dict[str, Any]) -> str:
     """#31·#32 평가 결과 JSON을 한글 마크다운 리포트로 렌더링한다."""
-    meta, tgt, paired = payload["meta"], payload["targets"], payload["paired_b3_vs_b2_prime"]
+    meta, tgt, paired = payload["meta"], payload["targets"], payload.get("paired_b3_vs_b2_prime")
     cal, err = payload["calibration"], payload["error_analysis"]
-    b3_cost, pf = payload["cost_summary"]["b3_only"], {True: "PASS", False: "FAIL"}
+    b3_cost, pf = payload["cost_summary"]["b3_only"], {True: "PASS", False: "FAIL", None: "SKIP"}
+    paired_line = (
+        f"- 포착률 격차: **{paired['recall_gain_pp']:+.2f}%p** (McNemar `p = {paired['mcnemar_p_value']}`) · 호출 절감률: **{paired['cost_reduction_pct']}%** · B3 단독 `{len(paired['b3_only_caught'])}`건 · B2′ 단독 `{len(paired['b2_prime_only_caught'])}`건"
+        if paired is not None
+        else "- B2′ 짝 비교: 생략됨 (`--only-b3` 모드)"
+    )
     lines = [
         "# KIC 의결권 Agent 평가 리포트 (#31 · #32)",
         f"- 실행 모드: `{meta['llm_mode']}` · 익명화: `{meta['anonymize']}` · 주총 `{meta['meetings']}`건 · 보수 안건 `{meta['labeled_cases']}`건",
@@ -240,7 +301,7 @@ def render_markdown_report(payload: dict[str, Any]) -> str:
         ),
         "",
         "## 2. B3 vs B2′ 짝 비교 · 오류 · 비용 (#31 · #33)",
-        f"- 포착률 격차: **{paired['recall_gain_pp']:+.2f}%p** (McNemar `p = {paired['mcnemar_p_value']}`) · 호출 절감률: **{paired['cost_reduction_pct']}%** · B3 단독 `{len(paired['b3_only_caught'])}`건 · B2′ 단독 `{len(paired['b2_prime_only_caught'])}`건",
+        paired_line,
         f"- 오류 요약: 반대 미포착 `{err['missed_against_count']}`건 · 찬성 과잉 검토 `{err['over_reviewed_for_count']}`건 · 재계획 `{err['replan_triggered_count']}`건 · 판단 보류 `{err['deferred_count']}`건",
         f"- B3 단독 비용: 호출 `{b3_cost['calls']}`회 · 비캐시 환산 `{b3_cost['uncached_krw']}`원 (주총당 평균 `{b3_cost['avg_per_meeting_krw']}`원)",
         "",
@@ -296,6 +357,8 @@ def main(argv: list[str] | None = None) -> int:
         pr.add_argument(flag, type=Path, required=(flag == "--batch-dir"), default=None)
     pr.add_argument("--limit", type=int, default=None)
     pr.add_argument("--live", action="store_true")
+    pr.add_argument("--only-b3", action="store_true", help="B0·B1·B3만 실행 (B2·B2'·소거 생략)")
+    pr.add_argument("--skip-b2", action="store_true", help="B2 통째 입력 기준선 생략")
     pr.add_argument("--no-ablations", action="store_true")
     pr.add_argument("--perturb-limit", type=int, default=0)
     pr.add_argument("--delta-yoy", type=float, default=35.0)
@@ -317,7 +380,9 @@ def main(argv: list[str] | None = None) -> int:
                 mtgs,
                 labels,
                 llm=llm,
-                include_ablations=not args.no_ablations,
+                include_b2=not (args.skip_b2 or args.only_b3),
+                include_b2_prime=not args.only_b3,
+                include_ablations=not (args.no_ablations or args.only_b3),
                 perturb_limit=args.perturb_limit,
                 delta_yoy_pct=args.delta_yoy,
             )

@@ -342,6 +342,7 @@ _URL_RE = re.compile(
     re.IGNORECASE,
 )
 _EMAIL_RE = re.compile(r"\b[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}\b")
+_ACCESSION_RE = re.compile(r"\b\d{10}-\d{2}-\d{6}\b")
 _YEAR_202X_RE = re.compile(r"(?<!\d)20(2[0-9])(?!\d)")
 _PROTECTED_FACT_KEYS = frozenset(
     [
@@ -469,6 +470,8 @@ def anonymize_meeting_for_eval(
     )
     ticker_spec = _compile_ticker_regex(meeting.ticker)
     people_re = _compile_people_regex(_extract_executive_names(meeting)) if mask_people else None
+    cik_digits = "".join(ch for ch in meeting.cik if ch.isdigit())
+    cik_re = re.compile(rf"(?<!\d){re.escape(cik_digits.zfill(10))}(?!\d)") if cik_digits else None
 
     def _mask(text: str) -> str:
         out = text
@@ -476,6 +479,10 @@ def anonymize_meeting_for_eval(
             out = _URL_RE.sub("[URL_MASKED]", out)
         if "@" in out:
             out = _EMAIL_RE.sub("[EMAIL_MASKED]", out)
+        if "-" in out:
+            out = _ACCESSION_RE.sub("[ACCESSION_MASKED]", out)
+        if cik_re is not None:
+            out = cik_re.sub("[CIK_MASKED]", out)
         if company_re is not None:
             out = company_re.sub(masked_name, out)
         if ticker_spec is not None:
@@ -496,14 +503,41 @@ def anonymize_meeting_for_eval(
             return {k: _mask_val(val, k) for k, val in v.items()}
         return v
 
+    # #161 근거 조각의 접수번호(CIK 포함)·연도가 doc_id에 남지 않도록 doc_id·source_doc_ids를 함께 마스킹
+    doc_id_map: dict[str, str] = {}
+    used_doc_ids: set[str] = set()
+    acc_seq = 0
+    for d in meeting.documents:
+        did = d.doc_id
+        if _ACCESSION_RE.search(did):
+            acc_seq += 1
+            did = _ACCESSION_RE.sub(str(acc_seq), did)
+        if cik_re is not None:
+            did = cik_re.sub("CIK", did)
+        if "202" in did:
+            did = _YEAR_202X_RE.sub("20XX", did)
+        cand, n = did, 2
+        while cand in used_doc_ids:
+            cand, n = f"{did}-{n}", n + 1
+        used_doc_ids.add(cand)
+        if cand != d.doc_id:
+            doc_id_map[d.doc_id] = cand
+
     new_docs = [
-        d.model_copy(update={"text": _mask(d.text), "section": _mask(d.section)})
+        d.model_copy(
+            update={
+                "doc_id": doc_id_map.get(d.doc_id, d.doc_id),
+                "text": _mask(d.text),
+                "section": _mask(d.section),
+            }
+        )
         for d in meeting.documents
     ]
     new_agendas = [
         a.model_copy(
             update={
                 "title": _mask(a.title),
+                "source_doc_ids": [doc_id_map.get(did, did) for did in a.source_doc_ids],
                 "extracted_facts": {k: _mask_val(v, k) for k, v in a.extracted_facts.items()},
             }
         )
@@ -570,8 +604,15 @@ def audit_anonymization_leaks(
     parts += [d.section for d in anon.documents] + [a.title for a in anon.agendas]
     parts += [p.name for p in anon.xbrl_reconciliation.peo_reconciliations if p.name]
     corpus = "\n".join(parts)
-    if "202" in corpus and _YEAR_202X_RE.search(corpus):
+    id_corpus = "\n".join(d.doc_id for d in anon.documents)
+    id_and_text = f"{corpus}\n{id_corpus}"
+    if "202" in id_and_text and _YEAR_202X_RE.search(id_and_text):
         leaks.append("year_202x_leak")
+    if "-" in id_and_text and _ACCESSION_RE.search(id_and_text):
+        leaks.append("accession_leak")
+    cik_digits = "".join(ch for ch in raw.cik if ch.isdigit())
+    if cik_digits and re.search(rf"(?<!\d){re.escape(cik_digits.zfill(10))}(?!\d)", id_and_text):
+        leaks.append("cik_leak")
     if alias := next(
         (
             a
@@ -789,6 +830,7 @@ def run_agenda_eval(
     from kic_proxy_agent.engine.tier_engine import RuleEngine
     from kic_proxy_agent.graph.agenda_graph import build_agenda_graph
     from kic_proxy_agent.llm.client import validate_citations_deterministic
+    from kic_proxy_agent.llm.real_client import _excerpt_section_snippet
     from kic_proxy_agent.tools.memory import LocalJsonMemoryStore
 
     cfg = ablation or ABLATION_PRESETS[0]
@@ -877,7 +919,14 @@ def run_agenda_eval(
                             "claims": [
                                 c.model_dump(mode="json") for c in res.selected_draft.claims
                             ],
-                            "evidences": {e.doc_id: e.snippet[:200] for e in res.evidences},
+                            "evidences": {
+                                e.doc_id: (
+                                    _excerpt_section_snippet(e.snippet, 1200)
+                                    if e.kind == "section"
+                                    else e.snippet[:1200]
+                                )
+                                for e in res.evidences
+                            },
                         }
                     )
             if progress_label:
