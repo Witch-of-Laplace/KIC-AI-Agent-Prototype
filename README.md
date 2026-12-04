@@ -96,7 +96,7 @@ uv run python -m eval.report run --batch-dir data/cache/batch_eval --targets dat
 - **Claude Code (Anthropic)**: 김영건 주 사용. 이슈 단위 구현·테스트·PR 작성, 실원문 대조 디버깅. 커밋의 `Co-Authored-By: Claude …`·`Claude-Session` 줄로 기록이 남아 있습니다.
 - **Antigravity (agy)**: 박승호 주 사용. 같은 규칙 파일(`AGENTS.md`)을 읽고 구현·리뷰·실데이터 점검에 사용했습니다.
 - **Claude 리뷰봇 (GitHub Action)**: `.github/workflows/claude-review.yml`. PR을 Ready for review로 바꿀 때와 댓글에 `@claude`를 쓸 때만 돌며, 버그·원문에 없는 값·완료 기준 테스트 누락만 지적합니다.
-- **서비스 안의 LLM**: Agent 본체(Block 6~9·11)는 Claude·GPT를 역할별로 호출합니다(§1). 이는 개발 도구와 별개인 제품 기능입니다.
+- **서비스 안의 LLM**: Agent 본체(Block 6~9·11)는 역할별로 Claude를 호출합니다(계획·초안·종합 Sonnet, 감사 Opus, 추출 Haiku. 실험은 구독 CLI `LLM_BACKEND=claude_cli`로 실행, §1). 처음 계획한 GPT 감사는 Claude Opus로 바꿨고 이유는 `docs/decisions.md`에 있습니다. 이는 개발 도구와 별개인 제품 기능입니다.
 
 **활용 범위**
 - 13개 블록 Walking Skeleton 초안, EDGAR 수집·DEF 14A 파서·추출기, 평가 CLI 구현과 테스트 작성
