@@ -682,12 +682,6 @@ def build_agenda_graph(
         ):
             reasons.append("재탐색 신규 근거 0건 -> 동일 근거 재작성 생략 후 보류 확정")
 
-        # 재검증·재조사·추가공시 재실행에서도 이전 라운드 확정 Tier 하향을 원천 차단 (단조 상향 불변식)
-        prior_final = state.get("prior_final_tier")
-        if prior_final is not None and int(final_tier) > int(prior_final):
-            final_tier = escalate_tier(final_tier, prior_final)
-            reasons.append(f"이전 라운드 확정 Tier {int(prior_final)} 단조 유지 (Agent 하향 불가)")
-
         result = AgendaAnalysisResult(
             agenda=agenda,
             pre_tier=state["pre_tier"],

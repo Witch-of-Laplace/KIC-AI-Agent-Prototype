@@ -56,7 +56,6 @@ class AgendaGraphState(TypedDict, total=False):
     max_replan: int
     max_redraft: int
     # Block 10
-    prior_final_tier: Tier | None
     created_lesson_ids: list[str]
     final_tier: Tier
     tier_escalation_reasons: list[str]

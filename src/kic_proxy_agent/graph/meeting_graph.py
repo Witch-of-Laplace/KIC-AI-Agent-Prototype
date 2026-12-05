@@ -160,7 +160,6 @@ def build_meeting_graph(
             }
             if prev is not None:
                 payload["pre_tier"] = prev.pre_tier
-                payload["prior_final_tier"] = prev.final_tier
                 payload["plan"] = prev.plan
                 payload["draft_samples"] = prev.draft_samples
                 payload["selected_draft"] = prev.selected_draft

@@ -25,10 +25,17 @@ from kic_proxy_agent.tools.sec_ingest import SampleSecProvider
 from scripts import diagnose_pretier as dp
 
 
-def test_meeting_rerun_preserves_prior_final_tier_monotonically(tmp_path: Path) -> None:
-    """Block 11 Synthesis 상향(Tier 3 -> Tier 2) 후 재검증 통과 시에도 Agent가 하향할 수 없다."""
+def test_synthesis_recheck_allows_tier_resolution_while_keeping_unresolved_tier2(
+    tmp_path: Path,
+) -> None:
+    """재검증에서 모순이 해소되면 pre_tier 기준으로 재산정되고, 미해소 시 Round 2에서 Tier 2 확정된다."""
 
     class _PassRecheckMock(MockAgentLLMClient):
+        def __init__(self, resolve_on_second: bool) -> None:
+            super().__init__()
+            self._resolve_on_second = resolve_on_second
+            self._syn_calls = 0
+
         def audit_draft(self, *args, **kwargs):
             syn_fb = args[7] if len(args) > 7 else kwargs.get("synthesis_feedback")
             if syn_fb:
@@ -36,6 +43,15 @@ def test_meeting_rerun_preserves_prior_final_tier_monotonically(tmp_path: Path) 
                     passed=True, repair_action=RepairAction.ACCEPT, confidence=0.95, notes="통과"
                 )
             return super().audit_draft(*args, **kwargs)
+
+        def check_meeting_synthesis(self, *args, **kwargs):
+            self._syn_calls += 1
+            rep = super().check_meeting_synthesis(*args, **kwargs)
+            if self._resolve_on_second and self._syn_calls >= 2:
+                return rep.model_copy(
+                    update={"has_contradiction": False, "issues": [], "recheck_agenda_ids": []}
+                )
+            return rep
 
     class _LowWeightSec(SampleSecProvider):
         def fetch_meeting(self, meeting_ref: str = "acorp"):
@@ -45,16 +61,33 @@ def test_meeting_rerun_preserves_prior_final_tier_monotonically(tmp_path: Path) 
                 .model_copy(update={"kic_holding_weight_bps": 5.0})
             )
 
-    g = build_meeting_graph(
+    # 1) 모순이 2라운드까지 미해소 -> 여전히 Tier 2 확정
+    g_persist = build_meeting_graph(
         sec_provider=_LowWeightSec(),
         rule_engine=RuleEngine(),
-        llm=_PassRecheckMock(),
-        memory=LocalJsonMemoryStore(tmp_path / "mem"),
+        llm=_PassRecheckMock(resolve_on_second=False),
+        memory=LocalJsonMemoryStore(tmp_path / "mem1"),
     )
-    cfg = {"configurable": {"thread_id": "mono-check"}}
-    st = g.invoke({"meeting_ref": "acorp", "user_goal": "단조 상향 검증"}, config=cfg)
-    ag01 = st["agenda_results"]["AG-01"]
-    assert ag01.pre_tier.pre_tier == Tier.TIER_3 and ag01.final_tier == Tier.TIER_2
+    st1 = g_persist.invoke(
+        {"meeting_ref": "acorp", "user_goal": "미해소 모순 검증"},
+        config={"configurable": {"thread_id": "syn-persist"}},
+    )
+    assert st1["agenda_results"]["AG-01"].pre_tier.pre_tier == Tier.TIER_3
+    assert st1["agenda_results"]["AG-01"].final_tier == Tier.TIER_2
+
+    # 2) 재검증으로 모순이 해소 -> pre_tier(Tier 3)로 불필요한 상향 없이 복원
+    g_resolve = build_meeting_graph(
+        sec_provider=_LowWeightSec(),
+        rule_engine=RuleEngine(),
+        llm=_PassRecheckMock(resolve_on_second=True),
+        memory=LocalJsonMemoryStore(tmp_path / "mem2"),
+    )
+    st2 = g_resolve.invoke(
+        {"meeting_ref": "acorp", "user_goal": "모순 해소 재산정 검증"},
+        config={"configurable": {"thread_id": "syn-resolve"}},
+    )
+    assert st2["agenda_results"]["AG-01"].pre_tier.pre_tier == Tier.TIER_3
+    assert st2["agenda_results"]["AG-01"].final_tier == Tier.TIER_3
 
 
 def test_synthesis_guards_double_retry_and_quota_error(tmp_path: Path) -> None:
