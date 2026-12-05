@@ -140,8 +140,8 @@ def run_eval_report(
     """#31·#32 전 항목을 B3→B2'→B2 순으로 단일 패스 실행·집계한다 (B3 결과를 전 지표에 재사용)."""
     from kic_proxy_agent.engine.baselines import (
         MockWholeProxyLLM,
+        predict_all,
         predict_b2,
-        run_baselines,
         to_eval_cases,
     )
 
@@ -153,8 +153,12 @@ def run_eval_report(
     is_live = _llm_mode(llm) != "mock"
     kw = {"llm": llm, "anonymize": anonymize, "rule_engine": rule_engine}
     # 1. 결정론적 기준선(B0·B1·B1+)은 LLM 호출 0회로 즉시 산출
-    baselines = run_baselines(mtgs, labels, llm=None, engine=rule_engine)
-    baselines["B1+"], _ = bm.run_b1_plus(mtgs, labels, rule_engine=rule_engine)
+    base_preds = predict_all(mtgs, llm=None, engine=rule_engine)
+    baseline_cases: dict[str, list[bm.EvalCase]] = {
+        name: to_eval_cases(preds, labels) for name, preds in base_preds.items()
+    }
+    baselines = {name: bm.compute_metrics(name, cs) for name, cs in baseline_cases.items()}
+    baselines["B1+"], baseline_cases["B1+"] = bm.run_b1_plus(mtgs, labels, rule_engine=rule_engine)
     # 2. B3를 가장 먼저 실행해 핵심 지표와 #33 50건 표본 추출을 우선 확보 (#150, #31)
     b0 = len(tracker.records()) if tracker is not None else 0
     b3_details: list[dict[str, Any]] = []
@@ -168,6 +172,7 @@ def run_eval_report(
     )
     b1 = len(tracker.records()) if tracker is not None else 0
     baselines["B3"] = m_b3
+    baseline_cases["B3"] = cases_b3
 
     # 3. B2' 짝 비교 (선택 생략 가능, 완화안: 1샘플 + Opus 감사 유지)
     paired: bm.PairedComparisonReport | None = None
@@ -176,17 +181,26 @@ def run_eval_report(
             mtgs, labels, progress_label=("B2'" if is_live else None), **kw
         )
         baselines["B2'"] = m_b2p
+        baseline_cases["B2'"] = cases_b2p
         paired = compute_paired_from_cases(m_b2p, cases_b2p, m_b3, cases_b3)
 
-    # 4. B2 통째 입력 기준선 (층화 표본 축소 가능, 예: --b2-limit 30)
+    # 4. B2 통째 입력 기준선 (층화 표본 축소 가능, 예: --b2-limit 30; 동일 표본 B3도 0비용 병기)
     b2_mtgs = bm.stratified_meeting_subset(mtgs, labels, b2_limit) if include_b2 else []
+    b3_on_b2_subset: dict[str, Any] | None = None
     if include_b2:
         b2_caller = whole_proxy_llm or getattr(llm, "call_whole_proxy", None) or MockWholeProxyLLM()
         if is_live:
             b2_caller = _progress_b2_caller(b2_caller, b2_mtgs, tracker)
-        baselines["B2"] = bm.compute_metrics(
-            "B2", to_eval_cases(predict_b2(b2_mtgs, b2_caller), labels)
-        )
+        cases_b2 = to_eval_cases(predict_b2(b2_mtgs, b2_caller), labels)
+        baselines["B2"] = bm.compute_metrics("B2", cases_b2)
+        baseline_cases["B2"] = cases_b2
+        if 0 < len(b2_mtgs) < len(mtgs):
+            b2_ids = {f"{m.meeting_id}:{a.agenda_id}" for m in b2_mtgs for a in m.agendas}
+            sub_b3 = [c for c in cases_b3 if c.case_id in b2_ids]
+            b3_on_b2_subset = {
+                **asdict(bm.compute_metrics("B3 (B2 표본)", sub_b3)),
+                **bm.compute_vote_metrics(sub_b3),
+            }
 
     # 5. 소거 실험 (층화 표본 지정 시 B3_full 기준도 동일 부분표본에서 0비용 재집계해 짝 비교 유지)
     ab_mtgs = (
@@ -217,7 +231,17 @@ def run_eval_report(
     pert_summary: dict[str, Any] | None = None
     if perturb_limit > 0 and mtgs:
         p_src = bm.stratified_meeting_subset(mtgs, labels, perturb_limit)
-        p_mtgs = [bm.perturb_compensation_yoy(m, delta_yoy_pct=delta_yoy_pct) for m in p_src]
+        mag = abs(delta_yoy_pct)
+        p_mtgs: list[MeetingBundle] = []
+        n_up, n_down = 0, 0
+        for m in p_src:
+            has_ag = any(
+                labels.get(f"{m.meeting_id}:{a.agenda_id}") == VoteChoice.AGAINST for a in m.agendas
+            )
+            step = -mag if has_ag else mag
+            n_down += int(has_ag)
+            n_up += int(not has_ag)
+            p_mtgs.append(bm.perturb_compensation_yoy(m, delta_yoy_pct=step))
         pert_m, pert_cases = bm.run_agenda_eval(
             p_mtgs, labels, progress_label=("perturb" if is_live else None), **kw
         )
@@ -225,6 +249,8 @@ def run_eval_report(
         n_pt = len(pert_cases)
         pert_summary = {
             "delta_yoy_pct": delta_yoy_pct,
+            "bidirectional": True,
+            "directions": {"up": n_up, "down": n_down},
             "tested_cases": n_pt,
             "changed_cases": len(chg),
             "change_rate_pct": round(len(chg) / n_pt * 100.0, 2) if n_pt else 0.0,
@@ -244,6 +270,14 @@ def run_eval_report(
         if c.ground_truth_kic_vote == VoteChoice.FOR
         and c.predicted_tier in (Tier.TIER_1, Tier.TIER_2)
     ]
+    vote_metrics = {name: bm.compute_vote_metrics(cs) for name, cs in baseline_cases.items()}
+    paired_dict = asdict(paired) if paired is not None else None
+    if paired_dict is not None and "B2'" in vote_metrics and "B3" in vote_metrics:
+        paired_dict["vote_recall_gain_pp"] = round(
+            vote_metrics["B3"]["vote_against_recall_pct"]
+            - vote_metrics["B2'"]["vote_against_recall_pct"],
+            2,
+        )
     return {
         "meta": {
             "llm_mode": _llm_mode(llm),
@@ -267,7 +301,10 @@ def run_eval_report(
             "tier1_le_20": m_b3.tier1_rate_pct <= 20.0,
         },
         "baselines": {k: asdict(v) for k, v in baselines.items()},
-        "paired_b3_vs_b2_prime": asdict(paired) if paired is not None else None,
+        "baseline_vote_metrics": vote_metrics,
+        "b3_on_b2_subset": b3_on_b2_subset,
+        "base_rate_adjusted_b3": bm.compute_base_rate_adjusted_metrics(cases_b3),
+        "paired_b3_vs_b2_prime": paired_dict,
         "ablations": ablations,
         "calibration": asdict(bm.compute_confidence_calibration(cases_b3)),
         "review_recall_curve": [asdict(p) for p in bm.compute_review_recall_curve(cases_b3)],
@@ -295,15 +332,34 @@ def render_markdown_report(payload: dict[str, Any]) -> str:
     cal, err = payload["calibration"], payload["error_analysis"]
     stages = meta.get("stages") or {}
     b3_cost, pf = payload["cost_summary"]["b3_only"], {True: "PASS", False: "FAIL", None: "SKIP"}
+    vote_m = payload.get("baseline_vote_metrics") or {}
+    vote_gap = (
+        f" · 순수 투표 격차: **{paired['vote_recall_gain_pp']:+.2f}%p**"
+        if paired is not None and paired.get("vote_recall_gain_pp") is not None
+        else ""
+    )
     paired_line = (
-        f"- 포착률 격차: **{paired['recall_gain_pp']:+.2f}%p** (McNemar `p = {paired['mcnemar_p_value']}`) · 호출 절감률: **{paired['cost_reduction_pct']}%** · B3 단독 `{len(paired['b3_only_caught'])}`건 · B2′ 단독 `{len(paired['b2_prime_only_caught'])}`건"
+        f"- 포착률 격차: **{paired['recall_gain_pp']:+.2f}%p** (McNemar `p = {paired['mcnemar_p_value']}`){vote_gap} · 호출 절감률: **{paired['cost_reduction_pct']}%** · B3 단독 `{len(paired['b3_only_caught'])}`건 · B2′ 단독 `{len(paired['b2_prime_only_caught'])}`건"
         if paired is not None
         else "- B2′ 짝 비교: 생략됨 (`--only-b3` 모드)"
     )
     b2_n, ab_n = stages.get("b2_meetings"), stages.get("ablation_meetings")
-    b2_note = (
-        [f"- *참고*: `B2`는 350k자 통째 입력 비용 제약상 층화 표본 `{b2_n}`곳에서 측정"]
-        if b2_n and b2_n < meta["meetings"]
+    b3_b2_sub = payload.get("b3_on_b2_subset")
+    b2_note: list[str] = []
+    if b2_n and b2_n < meta["meetings"]:
+        b2_note.append(
+            f"- *참고*: `B2`는 350k자 통째 입력 비용 제약상 층화 표본 `{b2_n}`곳에서 측정"
+        )
+        if b3_b2_sub:
+            b2_note.append(
+                f"- *동일 {b2_n}곳 짝 비교*: `B3 (B2 표본)` 포착 `{b3_b2_sub['against_recall_pct']}%` · 투표 포착 `{b3_b2_sub['vote_against_recall_pct']}%` · 투표 F1 `{b3_b2_sub['vote_against_f1_pct']}%` · 검토 `{b3_b2_sub['human_review_rate_pct']}%`"
+            )
+    br = payload.get("base_rate_adjusted_b3") or {}
+    br_note = (
+        [
+            f"- 2026 KIC 실제 보수 반대 기저율(`{br['base_rate_pct']}%`) 가중 환산: 사람 검토 **{br['expected_human_review_rate_pct']}%** (찬성 `{br['for_review_rate_pct']}%` / 반대 `{br['against_review_rate_pct']}%`) · Tier 1 **{br['expected_tier1_rate_pct']}%**"
+        ]
+        if br.get("base_rate_pct")
         else []
     )
     ab_hdr = (
@@ -311,16 +367,23 @@ def render_markdown_report(payload: dict[str, Any]) -> str:
         if ab_n and ab_n < meta["meetings"]
         else "## 3. 소거 실험 (#32)"
     )
+
+    def _base_row(n: str, m: dict[str, Any]) -> str:
+        vm = vote_m.get(n) or {}
+        v_rec = vm.get("vote_against_recall_pct", "-")
+        v_f1 = vm.get("vote_against_f1_pct", "-")
+        return f"| {n} | {m['total_cases']} | {m['actual_against_count']} | {m['against_recall_pct']} | {v_rec} | {v_f1} | {m['human_review_rate_pct']} | {m['tier1_rate_pct']} | {m['avg_llm_calls']} | {m['avg_cost_krw']} |"
+
     lines = [
         "# KIC 의결권 Agent 평가 리포트 (#31 · #32)",
         f"- 실행 모드: `{meta['llm_mode']}` · 익명화: `{meta['anonymize']}` · 주총 `{meta['meetings']}`건 · 보수 안건 `{meta['labeled_cases']}`건",
         f"- 목표 점검: 포착 ≥90% **{pf[tgt['against_recall_ge_90']]}** · B3−B2′ ≥+10%p **{pf[tgt['b3_minus_b2_prime_ge_10pp']]}** · 검토 ≤60% **{pf[tgt['human_review_le_60']]}** · Tier 1 ≤20% **{pf[tgt['tier1_le_20']]}**",
         "",
         "## 1. 5대 기준선 비교 (#31)",
-        "| 기준선 | 사례 | 실제 반대 | 포착률(%) | 사람 검토(%) | Tier 1(%) | 평균 호출 | 평균 비용(원) |",
-        "|---|---:|---:|---:|---:|---:|---:|---:|",
+        "| 기준선 | 사례 | 실제 반대 | 포착률(%) | 투표 포착(%) | 투표 F1(%) | 사람 검토(%) | Tier 1(%) | 평균 호출 | 평균 비용(원) |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
         *(
-            f"| {n} | {m['total_cases']} | {m['actual_against_count']} | {m['against_recall_pct']} | {m['human_review_rate_pct']} | {m['tier1_rate_pct']} | {m['avg_llm_calls']} | {m['avg_cost_krw']} |"
+            _base_row(n, m)
             for n in ("B0", "B1", "B1+", "B2", "B2'", "B3")
             if (m := payload["baselines"].get(n))
         ),
@@ -328,6 +391,7 @@ def render_markdown_report(payload: dict[str, Any]) -> str:
         "",
         "## 2. B3 vs B2′ 짝 비교 · 오류 · 비용 (#31 · #33)",
         paired_line,
+        *br_note,
         f"- 오류 요약: 반대 미포착 `{err['missed_against_count']}`건 · 찬성 과잉 검토 `{err['over_reviewed_for_count']}`건 · 재계획 `{err['replan_triggered_count']}`건 · 판단 보류 `{err['deferred_count']}`건",
         f"- B3 단독 비용: 호출 `{b3_cost['calls']}`회 · 비캐시 환산 `{b3_cost['uncached_krw']}`원 (주총당 평균 `{b3_cost['avg_per_meeting_krw']}`원)",
         "",
@@ -356,9 +420,14 @@ def render_markdown_report(payload: dict[str, Any]) -> str:
         ),
     ]
     if ps := payload.get("perturbation_sensitivity"):
+        ps_hdr = (
+            f"## 6. 수치 교란 민감도 (양방향 ΔYoY=±{abs(ps['delta_yoy_pct']):.1f}%p)"
+            if ps.get("bidirectional")
+            else f"## 6. 수치 교란 민감도 (ΔYoY={ps['delta_yoy_pct']:+.1f}%p)"
+        )
         lines += [
             "",
-            f"## 6. 수치 교란 민감도 (ΔYoY={ps['delta_yoy_pct']:+.1f}%p)",
+            ps_hdr,
             f"- 검증 `{ps['tested_cases']}`건 중 판정·Tier 변화 `{ps['changed_cases']}`건 (`{ps['change_rate_pct']}%`)",
         ]
     return "\n".join(lines) + "\n"

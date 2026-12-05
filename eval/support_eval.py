@@ -102,12 +102,14 @@ def score_citation_support_csv(csv_path: Path) -> dict[str, Any]:
             "meets_target_90pct": False,
             "agreement_pct": 0.0,
             "cohens_kappa": 0.0,
+            "pabak": 0.0,
         }
     yy, yn = sum(a and b for a, b in pairs), sum(a and not b for a, b in pairs)
     ny, nn = sum(not a and b for a, b in pairs), sum(not a and not b for a, b in pairs)
     po = (yy + nn) / n
     pe = ((yy + yn) * (yy + ny) + (ny + nn) * (yn + nn)) / (n * n)
     kappa = (1.0 if po == 1.0 else 0.0) if pe >= 1.0 else (po - pe) / (1.0 - pe)
+    pabak = 2.0 * po - 1.0
     rate = round(yy / n * 100.0, 2)
     return {
         "labeled_claims": n,
@@ -117,6 +119,7 @@ def score_citation_support_csv(csv_path: Path) -> dict[str, Any]:
         "meets_target_90pct": rate >= 90.0,
         "agreement_pct": round(po * 100.0, 2),
         "cohens_kappa": round(kappa, 4),
+        "pabak": round(pabak, 4),
     }
 
 
