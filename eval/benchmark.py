@@ -137,6 +137,62 @@ def compute_metrics(baseline_name: str, cases: list[EvalCase]) -> EvalMetrics:
     )
 
 
+def compute_vote_metrics(cases: list[EvalCase]) -> dict[str, Any]:
+    """Tier 상향의 공짜 포착 효과를 배제한 순수 투표(predicted_vote == AGAINST) Recall·Precision·F1."""
+    total = len(cases)
+    tp = sum(
+        c.ground_truth_kic_vote == VoteChoice.AGAINST and c.predicted_vote == VoteChoice.AGAINST
+        for c in cases
+    )
+    actual_ag = sum(c.ground_truth_kic_vote == VoteChoice.AGAINST for c in cases)
+    pred_ag = sum(c.predicted_vote == VoteChoice.AGAINST for c in cases)
+    correct = sum(c.predicted_vote == c.ground_truth_kic_vote for c in cases)
+    rec = (tp / actual_ag * 100.0) if actual_ag else 0.0
+    prec = (tp / pred_ag * 100.0) if pred_ag else 0.0
+    f1 = (2.0 * rec * prec / (rec + prec)) if (rec + prec) > 0 else 0.0
+    return {
+        "vote_against_recall_pct": round(rec, 2),
+        "vote_against_precision_pct": round(prec, 2),
+        "vote_against_f1_pct": round(f1, 2),
+        "vote_accuracy_pct": round(correct / total * 100.0, 2) if total else 0.0,
+        "predicted_against_count": pred_ag,
+    }
+
+
+def compute_base_rate_adjusted_metrics(
+    cases: list[EvalCase], *, actual_against_base_rate: float = 0.0969
+) -> dict[str, Any]:
+    """50:50 층화 표본 결과를 실제 KIC 2026 보수 반대 기저율(9.69%)로 가중 환산한다."""
+    ag = [c for c in cases if c.ground_truth_kic_vote == VoteChoice.AGAINST]
+    fo = [c for c in cases if c.ground_truth_kic_vote != VoteChoice.AGAINST]
+    p = min(1.0, max(0.0, float(actual_against_base_rate)))
+    ag_rev = (
+        sum(c.predicted_tier in (Tier.TIER_1, Tier.TIER_2) for c in ag) / len(ag) * 100.0
+        if ag
+        else 0.0
+    )
+    fo_rev = (
+        sum(c.predicted_tier in (Tier.TIER_1, Tier.TIER_2) for c in fo) / len(fo) * 100.0
+        if fo
+        else 0.0
+    )
+    ag_t1 = sum(c.predicted_tier == Tier.TIER_1 for c in ag) / len(ag) * 100.0 if ag else 0.0
+    fo_t1 = sum(c.predicted_tier == Tier.TIER_1 for c in fo) / len(fo) * 100.0 if fo else 0.0
+    exp_rev = round(p * ag_rev + (1.0 - p) * fo_rev, 2) if (ag and fo) else 0.0
+    exp_t1 = round(p * ag_t1 + (1.0 - p) * fo_t1, 2) if (ag and fo) else 0.0
+    return {
+        "base_rate_pct": round(p * 100.0, 2),
+        "against_review_rate_pct": round(ag_rev, 2),
+        "for_review_rate_pct": round(fo_rev, 2),
+        "against_tier1_rate_pct": round(ag_t1, 2),
+        "for_tier1_rate_pct": round(fo_t1, 2),
+        "expected_human_review_rate_pct": exp_rev,
+        "expected_tier1_rate_pct": exp_t1,
+        "meets_review_le_60": bool(ag and fo and exp_rev <= 60.0),
+        "meets_tier1_le_20": bool(ag and fo and exp_t1 <= 20.0),
+    }
+
+
 @dataclass(frozen=True)
 class CalibrationBin:
     """확신도 구간별 보정 통계 (기획서 p.9, #32)."""
@@ -475,6 +531,12 @@ def anonymize_meeting_for_eval(
     people_re = _compile_people_regex(_extract_executive_names(meeting)) if mask_people else None
     cik_digits = "".join(ch for ch in meeting.cik if ch.isdigit())
     cik_re = re.compile(rf"(?<!\d){re.escape(cik_digits.zfill(10))}(?!\d)") if cik_digits else None
+    cik_short = cik_digits.lstrip("0")
+    cik_ctx_re = (
+        re.compile(rf"(?i)(\bCIK\s*[:#]?\s*|/data/)0*{re.escape(cik_short)}(?!\d)")
+        if cik_short
+        else None
+    )
 
     def _mask(text: str) -> str:
         out = text
@@ -486,6 +548,8 @@ def anonymize_meeting_for_eval(
             out = _ACCESSION_RE.sub("[ACCESSION_MASKED]", out)
         if cik_re is not None:
             out = cik_re.sub("[CIK_MASKED]", out)
+        if cik_ctx_re is not None:
+            out = cik_ctx_re.sub(r"\1[CIK_MASKED]", out)
         if company_re is not None:
             out = company_re.sub(masked_name, out)
         if ticker_spec is not None:
@@ -494,17 +558,6 @@ def anonymize_meeting_for_eval(
         if people_re is not None:
             out = people_re.sub("[EXEC_MASKED]", out)
         return _YEAR_202X_RE.sub("20XX", out) if "202" in out else out
-
-    def _mask_val(v: Any, key: str = "") -> Any:
-        if key in _PROTECTED_FACT_KEYS:
-            return v
-        if isinstance(v, str):
-            return _mask(v)
-        if isinstance(v, list):
-            return [_mask_val(x) for x in v]
-        if isinstance(v, dict):
-            return {k: _mask_val(val, k) for k, val in v.items()}
-        return v
 
     # #161 근거 조각의 접수번호(CIK 포함)·연도가 doc_id에 남지 않도록 doc_id·source_doc_ids를 함께 마스킹
     doc_id_map: dict[str, str] = {}
@@ -525,6 +578,26 @@ def anonymize_meeting_for_eval(
         used_doc_ids.add(cand)
         if cand != d.doc_id:
             doc_id_map[d.doc_id] = cand
+
+    def _remap_doc_ids(val: Any) -> Any:
+        if isinstance(val, str):
+            return doc_id_map.get(val, val)
+        if isinstance(val, list):
+            return [_remap_doc_ids(x) for x in val]
+        if isinstance(val, dict):
+            return {k: _remap_doc_ids(v) for k, v in val.items()}
+        return val
+
+    def _mask_val(v: Any, key: str = "") -> Any:
+        if key in _PROTECTED_FACT_KEYS:
+            return _remap_doc_ids(v) if doc_id_map else v
+        if isinstance(v, str):
+            return _mask(v)
+        if isinstance(v, list):
+            return [_mask_val(x) for x in v]
+        if isinstance(v, dict):
+            return {k: _mask_val(val, k) for k, val in v.items()}
+        return v
 
     new_docs = [
         d.model_copy(
@@ -614,7 +687,14 @@ def audit_anonymization_leaks(
     if "-" in id_and_text and _ACCESSION_RE.search(id_and_text):
         leaks.append("accession_leak")
     cik_digits = "".join(ch for ch in raw.cik if ch.isdigit())
-    if cik_digits and re.search(rf"(?<!\d){re.escape(cik_digits.zfill(10))}(?!\d)", id_and_text):
+    cik_short = cik_digits.lstrip("0")
+    if cik_digits and (
+        re.search(rf"(?<!\d){re.escape(cik_digits.zfill(10))}(?!\d)", id_and_text)
+        or (
+            cik_short
+            and re.search(rf"(?i)(?:\bCIK\s*[:#]?\s*|/data/)0*{re.escape(cik_short)}(?!\d)", corpus)
+        )
+    ):
         leaks.append("cik_leak")
     if alias := next(
         (
@@ -833,7 +913,12 @@ def run_agenda_eval(
     from kic_proxy_agent.engine.tier_engine import RuleEngine
     from kic_proxy_agent.graph.agenda_graph import build_agenda_graph
     from kic_proxy_agent.llm.client import validate_citations_deterministic
-    from kic_proxy_agent.llm.real_client import _excerpt_section_snippet
+    from kic_proxy_agent.llm.real_client import (
+        DEFAULT_MAX_SNIPPET_CHARS,
+        DEFAULT_MAX_TABLE_SNIPPET_CHARS,
+        _excerpt_section_snippet,
+        _truncate_snippet,
+    )
     from kic_proxy_agent.tools.memory import LocalJsonMemoryStore
 
     cfg = ablation or ABLATION_PRESETS[0]
@@ -873,8 +958,9 @@ def run_agenda_eval(
                         + res.replan_count * 2
                     )
                     case_cost = 0.0
+                ev_docs = {e.doc_id for e in res.evidences if e.snippet.strip()}
                 ok, _ = validate_citations_deterministic(
-                    res.selected_draft, valid_docs, valid_rules
+                    res.selected_draft, ev_docs or valid_docs, valid_rules
                 )
                 total_c = max(1, len(res.selected_draft.claims))
                 conf = min(1.0, max(0.0, float(res.audit.confidence)))
@@ -924,9 +1010,11 @@ def run_agenda_eval(
                             ],
                             "evidences": {
                                 e.doc_id: (
-                                    _excerpt_section_snippet(e.snippet, 1200)
-                                    if e.kind == "section"
-                                    else e.snippet[:1200]
+                                    _truncate_snippet(e.snippet, DEFAULT_MAX_TABLE_SNIPPET_CHARS)
+                                    if e.kind in ("table", "footnote")
+                                    else _excerpt_section_snippet(
+                                        e.snippet, DEFAULT_MAX_SNIPPET_CHARS
+                                    )
                                 )
                                 for e in res.evidences
                             },
@@ -1000,7 +1088,7 @@ def run_b1_plus(
 
     eng = rule_engine or RuleEngine()
     against_rules = {
-        r["rule_id"] for r in eng.config.get("rules", []) if r.get("default") == "against"
+        r["rule_id"] for r in eng.config.get("rules", []) if r.get("default_action") == "against"
     }
     cases: list[EvalCase] = []
     for m in meetings:

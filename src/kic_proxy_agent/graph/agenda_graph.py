@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import threading
 from collections import Counter
 from collections.abc import Callable
 from typing import Any, Literal
@@ -116,6 +117,19 @@ def build_agenda_graph(
     single_draft_sample = (
         False if ablation is None else bool(getattr(ablation, "single_draft_sample", False))
     )
+    toolkit_cache: dict[tuple[str, int, int], ReadOnlyToolkit] = {}
+    toolkit_lock = threading.Lock()
+
+    def _get_toolkit(meeting: MeetingBundle) -> ReadOnlyToolkit:
+        key = (meeting.meeting_id, id(meeting), len(meeting.documents))
+        with toolkit_lock:
+            tk = toolkit_cache.get(key)
+            if tk is None:
+                if len(toolkit_cache) >= 2:
+                    toolkit_cache.clear()
+                tk = ReadOnlyToolkit(meeting, rule_engine)
+                toolkit_cache[key] = tk
+            return tk
 
     def _call_llm(fn: Callable[[], Any]) -> Any:
         # 자체 재시도(max_retries > 1)를 수행하는 RealAgentLLMClient의 이중 재시도(3x3=9회)를 방지한다
@@ -231,7 +245,11 @@ def build_agenda_graph(
         mapped_rules = rule_engine.map_rules_for_agenda(agenda.agenda_type)
         budget = _effective_budget(pre_tier.pre_tier, force_investigate=force_inv)
         precedents = _prior_company_votes(meeting, agenda.agenda_type, memory)
-        lessons = memory.query_lessons(agenda.agenda_type) if enable_lesson_memory else []
+        lessons = (
+            memory.query_lessons(agenda.agenda_type, only_confirmed=True)
+            if enable_lesson_memory
+            else []
+        )
 
         if enable_planner:
             plan = _call_llm(
@@ -260,7 +278,12 @@ def build_agenda_graph(
                 mapped_rule_ids=list(dict.fromkeys([*base_rules, *pre_tier.triggered_rule_ids])),
                 budget=budget,
             )
-        # Tier 예산 하드 가드: LLM 출력이 예산을 초과하지 못하도록 그래프 레벨에서도 강제 (#20)
+        # Tier 예산·유효 규칙 ID 하드 가드: LLM 출력의 예산 초과·환각 rule_id 차단 (#20)
+        valid_rule_ids = rule_engine.get_valid_rule_ids()
+        base_rule_ids = [str(r["rule_id"]) for r in mapped_rules if r.get("rule_id")]
+        clean_rule_ids = [rid for rid in plan.mapped_rule_ids if rid in valid_rule_ids]
+        if not clean_rule_ids:
+            clean_rule_ids = list(dict.fromkeys([*base_rule_ids, *pre_tier.triggered_rule_ids]))
         clamped_queries = (
             []
             if budget.skip_investigation
@@ -273,6 +296,7 @@ def build_agenda_graph(
                 "agenda_id": agenda.agenda_id,
                 "budget": budget,
                 "planned_queries": clamped_queries,
+                "mapped_rule_ids": clean_rule_ids,
             }
         )
         memory.append_audit_log(
@@ -333,7 +357,7 @@ def build_agenda_graph(
         new_hits: list[EvidenceItem] = []
         seen_new: set[str] = set()
         if not budget.skip_investigation and plan.planned_queries:
-            toolkit = ReadOnlyToolkit(meeting, rule_engine)
+            toolkit = _get_toolkit(meeting)
             for query in plan.planned_queries[: max(0, budget.max_search_turns)]:
                 search_turns_used += 1
                 for hit in toolkit.search_sections_and_footnotes(

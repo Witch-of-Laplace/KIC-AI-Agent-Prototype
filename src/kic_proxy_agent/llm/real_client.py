@@ -248,7 +248,24 @@ def _enforce_plan_budget(
         queries = deduped[: max(0, budget.max_search_turns)]
     default_rules = [str(r["rule_id"]) for r in mapped_rules if r.get("rule_id")] or ["L1-GOV-01"]
     triggered = list(pre_tier.triggered_rule_ids) if pre_tier is not None else []
-    rule_ids = list(dict.fromkeys((plan.mapped_rule_ids or default_rules) + triggered))
+    allowed_rules = (
+        set(default_rules)
+        | set(triggered)
+        | set(agenda.detected_red_flags)
+        | {
+            "GATE-001",
+            "RISK-001",
+            "RISK-002",
+            "RISK-003",
+            "RISK-004",
+            "L1-GOV-01",
+            "L1-GOV-02",
+            "L1-CONTEST-01",
+        }
+        | (set(_COMP_RED_FLAG_IDS) if agenda.agenda_type == s.AgendaType.SAY_ON_PAY else set())
+    )
+    valid_plan_rules = [rid for rid in plan.mapped_rule_ids if rid in allowed_rules]
+    rule_ids = list(dict.fromkeys((valid_plan_rules or default_rules) + triggered))
     return plan.model_copy(
         update={
             "agenda_id": agenda.agenda_id,
