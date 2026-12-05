@@ -22,6 +22,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.types import interrupt
 
 from kic_proxy_agent.engine.approval import (
+    MIN_REASON_LEN,
     cited_ids,
     final_engagement_flag,
     final_vote_and_tier,
@@ -32,6 +33,7 @@ from kic_proxy_agent.engine.tier_engine import RuleEngine, escalate_tier
 from kic_proxy_agent.graph.agenda_graph import build_agenda_graph
 from kic_proxy_agent.graph.state import MeetingGraphState
 from kic_proxy_agent.llm.client import AgentLLMClient, retry_with_backoff
+from kic_proxy_agent.llm.runtime import is_retryable_llm_error
 from kic_proxy_agent.schemas import (
     AdditionalFilingEvent,
     AgendaAnalysisResult,
@@ -135,6 +137,9 @@ def build_meeting_graph(
         add_notes = state.get("additional_filing_notes", {})
         syn_feedback = state.get("synthesis_feedback_by_agenda", {})
         existing_results = dict(state.get("agenda_results", {}))
+        lesson_ids_by_agenda = {
+            aid: list(ids) for aid, ids in state.get("meeting_lesson_ids_by_agenda", {}).items()
+        }
 
         target_agendas = [a for a in meeting.agendas if a.agenda_id in target_ids]
 
@@ -151,9 +156,11 @@ def build_meeting_graph(
                 "is_replan": agenda.agenda_id in replan_ids,
                 "is_synthesis_recheck": agenda.agenda_id in recheck_ids,
                 "evidences": prev.evidences if prev else [],
+                "created_lesson_ids": list(lesson_ids_by_agenda.get(agenda.agenda_id, [])),
             }
             if prev is not None:
                 payload["pre_tier"] = prev.pre_tier
+                payload["prior_final_tier"] = prev.final_tier
                 payload["plan"] = prev.plan
                 payload["draft_samples"] = prev.draft_samples
                 payload["selected_draft"] = prev.selected_draft
@@ -164,11 +171,16 @@ def build_meeting_graph(
                 payload["max_redraft"] = 2
 
             out = agenda_subgraph.invoke(payload)
-            return agenda.agenda_id, out["result"]
+            return agenda.agenda_id, out["result"], list(out.get("created_lesson_ids", []))
 
         with ThreadPoolExecutor(max_workers=min(4, max(1, len(target_agendas)))) as pool:
-            for agenda_id, analysis in pool.map(_invoke_one, target_agendas):
+            for agenda_id, analysis, created_lids in pool.map(_invoke_one, target_agendas):
                 existing_results[agenda_id] = analysis
+                if created_lids:
+                    merged = list(
+                        dict.fromkeys([*lesson_ids_by_agenda.get(agenda_id, []), *created_lids])
+                    )
+                    lesson_ids_by_agenda[agenda_id] = merged
 
         # Block 6·7 담당자 질문 수집 (아직 답변이 없는 질문만)
         pending_questions = {
@@ -179,6 +191,7 @@ def build_meeting_graph(
 
         return {
             "agenda_results": existing_results,
+            "meeting_lesson_ids_by_agenda": lesson_ids_by_agenda,
             "target_agenda_ids": [],
             "replan_agenda_ids": [],
             "synthesis_recheck_ids": [],
@@ -232,7 +245,14 @@ def build_meeting_graph(
         syn_round = state.get("synthesis_round", 0) + 1
         max_rounds = state.get("max_synthesis_rounds", 1)
 
-        report = retry_with_backoff(lambda: llm.check_meeting_synthesis(meeting, results))
+        report = (
+            llm.check_meeting_synthesis(meeting, results)
+            if getattr(llm, "max_retries", 0) > 1
+            else retry_with_backoff(
+                lambda: llm.check_meeting_synthesis(meeting, results),
+                retry_if=is_retryable_llm_error,
+            )
+        )
 
         recheck_ids: list[str] = []
         feedback_map = dict(state.get("synthesis_feedback_by_agenda", {}))
@@ -429,12 +449,19 @@ def build_meeting_graph(
         excluded_precedent_ids: list[str] = []
         confirmed_lesson_ids: list[str] = []
 
+        valid_doc_ids = {d.doc_id for d in meeting.documents}
+        valid_rule_ids = rule_engine.get_valid_rule_ids()
+        lesson_ids_by_agenda = state.get("meeting_lesson_ids_by_agenda", {})
+
         for agenda in meeting.agendas:
             res = results[agenda.agenda_id]
             dec = decisions[agenda.agenda_id]
 
             final_vote, final_tier = final_vote_and_tier(res, dec)
-            evidence_ids, rule_ids = cited_ids(res)
+            raw_ev_ids, raw_rule_ids = cited_ids(res)
+            # Redraft 한도 초과로 미해결된 무효 인용 ID가 Block 13 산출물·선례에 실리지 않도록 차단
+            evidence_ids = [did for did in raw_ev_ids if did in valid_doc_ids]
+            rule_ids = [rid for rid in raw_rule_ids if rid in valid_rule_ids]
 
             rows.append(
                 VotingInstructionRow(
@@ -462,6 +489,8 @@ def build_meeting_graph(
             # 1. 선례 생애주기 관리: 후보(candidate) -> 확정(confirmed) -> 제외(excluded)
             year = meeting_year(meeting.meeting_date)
             prec_id = f"PREC-{year}-{meeting.ticker}-{agenda.agenda_id}"
+            cleaned_rationale = dec.rationale.strip()
+            has_valid_rationale = len(cleaned_rationale) >= MIN_REASON_LEN
             if dec.exclude_from_precedent:
                 memory.save_precedent(
                     Precedent(
@@ -472,14 +501,14 @@ def build_meeting_graph(
                         agenda_type=agenda.agenda_type,
                         vote=final_vote,
                         status=PrecedentStatus.EXCLUDED,
-                        rationale=dec.rationale.strip() or "담당자 제외 지정",
+                        rationale=cleaned_rationale or "담당자 제외 지정",
                         rule_ids=rule_ids,
                         evidence_ids=evidence_ids,
                     )
                 )
                 excluded_precedent_ids.append(prec_id)
-            elif dec.rationale.strip():
-                # 기획서 p.4 불변식: '이유를 쓴 승인만 선례로 확정'
+            elif has_valid_rationale:
+                # 기획서 p.4 불변식: '최소 길이(MIN_REASON_LEN) 이상 이유를 쓴 승인만 선례로 확정'
                 memory.save_precedent(
                     Precedent(
                         precedent_id=prec_id,
@@ -489,14 +518,14 @@ def build_meeting_graph(
                         agenda_type=agenda.agenda_type,
                         vote=final_vote,
                         status=PrecedentStatus.CONFIRMED,
-                        rationale=dec.rationale.strip(),
+                        rationale=cleaned_rationale,
                         rule_ids=rule_ids,
                         evidence_ids=evidence_ids,
                     )
                 )
                 saved_precedent_ids.append(prec_id)
             else:
-                # 사유 미기재 건은 candidate로만 보관 (query_precedents 기본값 only_confirmed=True로 인용 차단)
+                # 사유 미기재·최소 길이 미달 건은 candidate로만 보관 (only_confirmed=True로 인용 차단)
                 memory.save_precedent(
                     Precedent(
                         precedent_id=prec_id,
@@ -513,7 +542,7 @@ def build_meeting_graph(
                 )
                 candidate_precedent_ids.append(prec_id)
 
-            # 2. 교훈 메모리: 담당자 수정(OVERRIDE) 저장 + 사람 확정 (기획서 p.5)
+            # 2. 교훈 메모리: 담당자 수정(OVERRIDE) 저장 + 해당 주총·안건 생성 교훈만 선택 확정 (기획서 p.5)
             if dec.action == HumanAction.OVERRIDE:
                 override_lesson_id = f"LES-OVR-{meeting.ticker}-{agenda.agenda_id}"
                 memory.save_lesson(
@@ -526,15 +555,16 @@ def build_meeting_graph(
                             f"-> 확정 {final_vote.value.upper()}(Tier {int(final_tier)}). 사유: {dec.rationale}"
                         ),
                         recommended_query=None,
-                        confirmed_by_human=bool(dec.rationale.strip()),
+                        confirmed_by_human=has_valid_rationale,
                     )
                 )
-                if dec.rationale.strip():
+                if has_valid_rationale:
                     confirmed_lesson_ids.append(override_lesson_id)
 
             if dec.confirm_lessons:
+                scoped_ids = set(lesson_ids_by_agenda.get(agenda.agenda_id, []))
                 for lesson in memory.query_lessons(agenda.agenda_type, only_confirmed=False):
-                    if not lesson.confirmed_by_human:
+                    if not lesson.confirmed_by_human and lesson.lesson_id in scoped_ids:
                         memory.confirm_lesson(lesson.lesson_id, confirmed=True)
                         confirmed_lesson_ids.append(lesson.lesson_id)
 
