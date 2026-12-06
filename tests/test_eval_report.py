@@ -32,8 +32,13 @@ def test_run_eval_report_single_pass_ablation_perturbation_and_markdown() -> Non
     assert payload["meta"]["llm_mode"] == "mock" and payload["meta"]["labeled_cases"] == 2
     assert set(payload["baselines"]) == {"B0", "B1", "B1+", "B2", "B2'", "B3"}
     assert (
-        len(payload["ablations"]) == 5 and payload["ablations"]["B3_full"]["delta_recall_pp"] == 0.0
+        len(payload["ablations"]) == 4
+        and "B3_no_lessons" not in payload["ablations"]
+        and payload["ablations"]["B3_full"]["delta_recall_pp"] == 0.0
     )
+    assert payload["lesson_ablation_note"] and not payload["meta"]["stages"]["lesson_ablation"]
+    assert "review_rate_diff_pp" in payload["paired_b3_vs_b2_prime"]
+    assert "citation_support_gain_pp" in payload["paired_b3_vs_b2_prime"]
     assert payload["calibration"]["total_cases"] == 2 and len(payload["review_recall_curve"]) == 9
     assert payload["perturbation_sensitivity"]["tested_cases"] == 2
     b3_c, all_c = (
@@ -43,7 +48,12 @@ def test_run_eval_report_single_pass_ablation_perturbation_and_markdown() -> Non
     assert 0 < b3_c < all_c
     md = er.render_markdown_report(payload)
     assert (
-        "5대 기준선 비교 (#31)" in md and "소거 실험 (#32)" in md and "검토량–포착 곡선 (#32)" in md
+        "5대 기준선 비교 (#31)" in md
+        and "소거 실험 (#32)" in md
+        and "검토량–포착 곡선 (#32)" in md
+        and "검토량 차이:" in md
+        and "인용 근거율 차이:" in md
+        and "B3_no_lessons는 단일 시즌" in md
     )
 
 
@@ -251,3 +261,34 @@ def test_baseline_efficiency_b1_plus_b2_prime_single_sample_and_stratified_limit
     assert payload["meta"]["stages"]["ablation_meetings"] == 2
     md = er.render_markdown_report(payload)
     assert "| B1+ |" in md and "층화 표본 `2`곳" in md and "층화 2곳 기준" in md
+
+
+def test_b2_prime_pre_tier_skip_aligned_and_lesson_ablation_opt_in(tmp_path: Path) -> None:
+    """1-A+2-B: B2'는 Tier 3 탐색 생략을 B3와 정렬하고, B3_no_lessons는 opt-in 시에만 실행된다."""
+    from eval import benchmark as bm
+    from kic_proxy_agent.engine.quality_gate import run_quality_gate
+    from kic_proxy_agent.engine.tier_engine import RuleEngine
+    from kic_proxy_agent.graph.agenda_graph import build_agenda_graph
+    from kic_proxy_agent.llm.client import MockAgentLLMClient
+    from kic_proxy_agent.tools.memory import LocalJsonMemoryStore
+
+    assert bm.B2_PRIME_CONFIG.enable_pre_tier_skip is True
+    mtgs, labels = _sample_dataset()
+    t3_m = mtgs[0]
+    t3_ag = next(a for a in t3_m.agendas if a.agenda_type == AgendaType.AUDITOR_RATIFICATION)
+    out = build_agenda_graph(
+        rule_engine=RuleEngine(),
+        llm=MockAgentLLMClient(),
+        memory=LocalJsonMemoryStore(tmp_path / "t3"),
+        ablation=bm.B2_PRIME_CONFIG,
+    ).invoke({"meeting": t3_m, "agenda": t3_ag, "quality_gate": run_quality_gate(t3_m)})
+    assert int(out["result"].pre_tier.pre_tier) == 3
+    assert out["result"].plan.budget.skip_investigation is True
+    assert out["result"].plan.planned_queries == []
+
+    llm = RealAgentLLMClient(force_mock=True, use_cache=False)
+    p_opt = er.run_eval_report(
+        mtgs, labels, llm=llm, include_ablations=True, include_lesson_ablation=True
+    )
+    assert len(p_opt["ablations"]) == 5 and "B3_no_lessons" in p_opt["ablations"]
+    assert p_opt["lesson_ablation_note"] is None and p_opt["meta"]["stages"]["lesson_ablation"]

@@ -132,6 +132,7 @@ def run_eval_report(
     include_b2: bool = True,
     include_b2_prime: bool = True,
     include_ablations: bool = True,
+    include_lesson_ablation: bool = False,
     b2_limit: int | None = None,
     ablation_limit: int | None = None,
     perturb_limit: int = 0,
@@ -214,7 +215,16 @@ def run_eval_report(
     ablations: dict[str, dict[str, Any]] = {
         "B3_full": {**asdict(ab_b3_m), "delta_recall_pp": 0.0, "delta_review_pp": 0.0}
     }
-    for cfg in bm.ABLATION_PRESETS[1:] if include_ablations else ():
+    ab_presets = (
+        [
+            cfg
+            for cfg in bm.ABLATION_PRESETS[1:]
+            if include_lesson_ablation or cfg.name != "B3_no_lessons"
+        ]
+        if include_ablations
+        else []
+    )
+    for cfg in ab_presets:
         am, _ = bm.run_agenda_eval(
             ab_mtgs,
             labels,
@@ -278,6 +288,21 @@ def run_eval_report(
             - vote_metrics["B2'"]["vote_against_recall_pct"],
             2,
         )
+    if paired_dict is not None and "B2'" in baselines and "B3" in baselines:
+        paired_dict["review_rate_diff_pp"] = round(
+            baselines["B3"].human_review_rate_pct - baselines["B2'"].human_review_rate_pct,
+            2,
+        )
+        paired_dict["citation_support_gain_pp"] = round(
+            baselines["B3"].citation_support_rate_pct - baselines["B2'"].citation_support_rate_pct,
+            2,
+        )
+    lesson_ablation_note = (
+        "B3_no_lessons는 단일 시즌 일괄 평가에서 미확정 교훈 자동 주입 차단 불변식(only_confirmed=True) "
+        "준수로 B3_full과 동일(교훈 0건)하므로 배치 소거에서 제외하고 단위·전이 테스트로 분리 검증"
+        if (include_ablations and not include_lesson_ablation)
+        else None
+    )
     return {
         "meta": {
             "llm_mode": _llm_mode(llm),
@@ -289,6 +314,7 @@ def run_eval_report(
                 "b2_meetings": len(b2_mtgs),
                 "b2_prime": include_b2_prime,
                 "ablations": include_ablations,
+                "lesson_ablation": bool(include_ablations and include_lesson_ablation),
                 "ablation_meetings": len(ab_mtgs),
             },
         },
@@ -306,6 +332,7 @@ def run_eval_report(
         "base_rate_adjusted_b3": bm.compute_base_rate_adjusted_metrics(cases_b3),
         "paired_b3_vs_b2_prime": paired_dict,
         "ablations": ablations,
+        "lesson_ablation_note": lesson_ablation_note,
         "calibration": asdict(bm.compute_confidence_calibration(cases_b3)),
         "review_recall_curve": [asdict(p) for p in bm.compute_review_recall_curve(cases_b3)],
         "error_analysis": {
@@ -338,8 +365,18 @@ def render_markdown_report(payload: dict[str, Any]) -> str:
         if paired is not None and paired.get("vote_recall_gain_pp") is not None
         else ""
     )
+    rev_gap = (
+        f" · 검토량 차이: **{paired['review_rate_diff_pp']:+.2f}%p**"
+        if paired is not None and paired.get("review_rate_diff_pp") is not None
+        else ""
+    )
+    cite_gap = (
+        f" · 인용 근거율 차이: **{paired['citation_support_gain_pp']:+.2f}%p**"
+        if paired is not None and paired.get("citation_support_gain_pp") is not None
+        else ""
+    )
     paired_line = (
-        f"- 포착률 격차: **{paired['recall_gain_pp']:+.2f}%p** (McNemar `p = {paired['mcnemar_p_value']}`){vote_gap} · 호출 절감률: **{paired['cost_reduction_pct']}%** · B3 단독 `{len(paired['b3_only_caught'])}`건 · B2′ 단독 `{len(paired['b2_prime_only_caught'])}`건"
+        f"- 포착률 격차: **{paired['recall_gain_pp']:+.2f}%p** (McNemar `p = {paired['mcnemar_p_value']}`){vote_gap}{rev_gap}{cite_gap} · 호출 절감률: **{paired['cost_reduction_pct']}%** · B3 단독 `{len(paired['b3_only_caught'])}`건 · B2′ 단독 `{len(paired['b2_prime_only_caught'])}`건"
         if paired is not None
         else "- B2′ 짝 비교: 생략됨 (`--only-b3` 모드)"
     )
@@ -402,6 +439,11 @@ def render_markdown_report(payload: dict[str, Any]) -> str:
             f"| {n} | {a['against_recall_pct']} | {a['delta_recall_pp']:+.2f} | {a['human_review_rate_pct']} | {a['delta_review_pp']:+.2f} | {a['avg_llm_calls']} |"
             for n, a in payload["ablations"].items()
         ),
+        *(
+            [f"- *참고*: {payload['lesson_ablation_note']}"]
+            if payload.get("lesson_ablation_note")
+            else []
+        ),
         "",
         f"## 4. 확신도 보정 (ECE=`{cal['ece']}`, 평균 확신도=`{cal['mean_confidence']}`, 정확도=`{cal['overall_accuracy']}`) (#32)",
         "| 구간 | 건수 | 평균 확신도 | 실측 정확도 | Gap |",
@@ -456,7 +498,15 @@ def main(argv: list[str] | None = None) -> int:
     pr.add_argument("--skip-b2", action="store_true", help="B2 통째 입력 기준선 생략")
     pr.add_argument("--b2-limit", type=int, default=None, help="B2 통째 입력 층화 표본 수 (예: 30)")
     pr.add_argument(
-        "--ablation-limit", type=int, default=None, help="소거 실험 4종 층화 표본 수 (예: 40)"
+        "--ablation-limit",
+        type=int,
+        default=None,
+        help="소거 실험(기본 3종, -Lessons 제외) 층화 표본 수 (예: 40)",
+    )
+    pr.add_argument(
+        "--include-lesson-ablation",
+        action="store_true",
+        help="단일 시즌 배치에서 B3_no_lessons 소거도 함께 실행 (기본 생략)",
     )
     pr.add_argument("--no-ablations", action="store_true")
     pr.add_argument("--perturb-limit", type=int, default=0)
@@ -482,6 +532,7 @@ def main(argv: list[str] | None = None) -> int:
                 include_b2=not (args.skip_b2 or args.only_b3),
                 include_b2_prime=not args.only_b3,
                 include_ablations=not (args.no_ablations or args.only_b3),
+                include_lesson_ablation=args.include_lesson_ablation,
                 b2_limit=args.b2_limit,
                 ablation_limit=args.ablation_limit,
                 perturb_limit=args.perturb_limit,

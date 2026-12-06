@@ -53,7 +53,7 @@ B2_PRIME_CONFIG = AblationConfig(
     enable_planner=False,
     enable_auditor_repair=False,
     enable_lesson_memory=False,
-    enable_pre_tier_skip=False,
+    enable_pre_tier_skip=True,
     single_draft_sample=True,
 )
 
