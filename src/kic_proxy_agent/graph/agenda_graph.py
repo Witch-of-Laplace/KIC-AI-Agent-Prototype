@@ -22,6 +22,7 @@ from langgraph.graph import END, START, StateGraph
 from kic_proxy_agent.engine.tier_engine import RuleEngine, escalate_tier
 from kic_proxy_agent.graph.state import AgendaGraphState
 from kic_proxy_agent.llm.client import AgentLLMClient, retry_with_backoff
+from kic_proxy_agent.llm.runtime import is_retryable_llm_error
 from kic_proxy_agent.schemas import (
     AgendaAnalysisResult,
     AgendaType,
@@ -135,7 +136,7 @@ def build_agenda_graph(
         # 자체 재시도(max_retries > 1)를 수행하는 RealAgentLLMClient의 이중 재시도(3x3=9회)를 방지한다
         if getattr(llm, "max_retries", 0) > 1:
             return fn()
-        return retry_with_backoff(fn)
+        return retry_with_backoff(fn, retry_if=is_retryable_llm_error)
 
     def _effective_budget(tier, *, force_investigate: bool = False) -> SearchBudget:
         bgt = rule_engine.get_search_budget(tier)
@@ -564,6 +565,7 @@ def build_agenda_graph(
             audit = audit.model_copy(update={"confidence": agreement})
 
         # Auditor 실패 시 교훈 메모리(후보) 기록 (기획서 p.5; enable_lesson_memory=False면 비활성)
+        created_lessons = list(state.get("created_lesson_ids", []))
         if (
             enable_lesson_memory
             and not audit.passed
@@ -585,6 +587,8 @@ def build_agenda_graph(
                     confirmed_by_human=False,
                 )
             )
+            if lesson_id not in created_lessons:
+                created_lessons.append(lesson_id)
         elif not audit.passed and audit.repair_action == RepairAction.REDRAFT:
             redraft_count += 1
 
@@ -608,6 +612,7 @@ def build_agenda_graph(
         return {
             "audit": audit,
             "redraft_count": redraft_count,
+            "created_lesson_ids": created_lessons,
         }
 
     def route_after_audit(

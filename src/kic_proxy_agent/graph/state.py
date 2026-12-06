@@ -56,6 +56,7 @@ class AgendaGraphState(TypedDict, total=False):
     max_replan: int
     max_redraft: int
     # Block 10
+    created_lesson_ids: list[str]
     final_tier: Tier
     tier_escalation_reasons: list[str]
     result: AgendaAnalysisResult
@@ -81,6 +82,7 @@ class MeetingGraphState(TypedDict, total=False):
     human_question_answers: dict[str, str]
     additional_filing_notes: dict[str, str]
     agenda_results: dict[str, AgendaAnalysisResult]
+    meeting_lesson_ids_by_agenda: dict[str, list[str]]
 
     # Block 6·7 담당자 질문 대기
     pending_human_questions: dict[str, str]
