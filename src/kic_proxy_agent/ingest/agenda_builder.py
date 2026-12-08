@@ -140,10 +140,11 @@ _FEE_ROWS = [
 # 단위 표기: "(in thousands)", "$ in millions", "amounts ... are in thousands", "($000)", "(000s)"
 # ("$2 million" 같은 금액 문장은 단위 표기가 아니다)
 _FEE_UNIT = re.compile(
-    r"\bin\s+(?:u\.?s\.?\s+)?(?:dollars?\s+)?(?:(thousands)|(millions))\b"
-    r"|([$(]\s*[$'‘’]?000['’]?s?\b)",
+    r"(?:\bin\s+|\(\s*)(?:u\.?s\.?\s*)?(?:\$\s*|dollars?\s+)?(?:(thousands)|(millions))\b"
+    r"|(?:[$(]\s*|\bin\s+)[$'‘’]?000['’]?s?\b",
     _I,
 )
+_MAX_FEE_USD = 1_000_000_000  # 환산값이 이보다 크면 표 앞 문단의 다른 단위 표기를 읽은 것으로 본다
 _MIN_PLAIN_FEE_USD = 100_000  # 단위 표기 없이 이보다 작은 감사 보수는 달러 금액으로 보지 않는다
 
 
@@ -462,8 +463,8 @@ def audit_fees(tables: list[ParsedTable], warns: list[str]) -> dict[str, Any] | 
             "fact_sources": {"non_audit_fee_ratio": src},
         }
         unit = _fee_unit(t)
-        if unit is None and audit < _MIN_PLAIN_FEE_USD:
-            warns.append(f"감사 보수 표 {t.doc_id} 단위 표기 없음 — 금액 미추출, 비율만 사용")
+        if (unit is None and audit < _MIN_PLAIN_FEE_USD) or audit * (unit or 1) > _MAX_FEE_USD:
+            warns.append(f"감사 보수 표 {t.doc_id} 단위 확인 불가 — 금액 미추출, 비율만 사용")
             return out
         usd = {k: round(v * (unit or 1), 2) for k, v in values.items()}
         out["audit_fees_usd"] = usd["audit_fees_usd"]

@@ -75,3 +75,29 @@ def test_small_fees_without_unit_keep_ratio_but_not_dollar_amounts() -> None:
     assert "fee_components" not in fees
     assert set(fees["fact_sources"]) == {"non_audit_fee_ratio"}
     assert any("단위" in w for w in warns)
+
+
+@pytest.mark.parametrize(
+    ("unit", "scale"),
+    [
+        ("(in $ thousands)", 1_000),
+        ("($ thousands)", 1_000),
+        ("(In US$ thousands)", 1_000),
+        ("(Thousands)", 1_000),
+        ("(in 000s)", 1_000),
+        ("(in $ millions)", 1_000_000),
+        ("($ millions)", 1_000_000),
+    ],
+)
+def test_common_unit_notations_are_recognized(unit: str, scale: int) -> None:
+    fees = audit_fees([_table([[unit, "2025"]], "120", "30")], [])
+    assert fees is not None and fees.get("audit_fees_usd") == 120 * scale
+
+
+def test_unrelated_unit_in_caption_does_not_inflate_dollar_table() -> None:
+    warns: list[str] = []
+    caption = "Our market cap table above is presented in thousands. / Fees billed:"
+    fees = audit_fees([_table([["", "2025"]], "4,000,000", "500,000", caption)], warns)
+    assert fees is not None and fees["non_audit_fee_ratio"] == 0.1111
+    assert "audit_fees_usd" not in fees
+    assert any("단위" in w for w in warns)
