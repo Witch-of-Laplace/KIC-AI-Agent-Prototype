@@ -977,6 +977,76 @@ def _read_comp_report(
                     rec.sources["comp_committee_report"] = src
 
 
+_CHAIR_WORD = r"chair(?:man|person|woman)?"
+# 현재 구성 문장: "the Compensation Committee [of the Board] [currently] consists of … X (Chair)".
+# 이름 목록은 문장 끝이나 다른 'Committee' 언급을 넘지 않는다 (was/were·during 2025는 지난 구성)
+_COMP_NOW = re.compile(
+    r"\b(?:compensation|remuneration)\b[^.,;:\n]{0,40}?\bcommittee"
+    r"(?:\s+of\s+(?:the|our)\s+board(?:\s+of\s+directors)?)?\s+(?:currently\s+)?"
+    r"(?:consists\s+of|(?:is|are)\s+(?:currently\s+)?(?:composed|comprised)\s+of|are)\s+"
+    r"(?P<names>(?:(?!committee|[;\n]|(?<!\bmr)(?<!\bms)(?<!\bmrs)(?<!\bdr)(?<!\bjr)(?<!\bsr)"
+    rf"(?<!\b[a-z])\.\s).){{0,300}}?)\s*\({_CHAIR_WORD}\)",
+    re.IGNORECASE,
+)
+_SIGNED_CHAIR = re.compile(rf"^(?P<name>[^()]{{4,60}}?),?\s*\(?{_CHAIR_WORD}\)?$", re.IGNORECASE)
+# 서명 머리 줄 전체: "[Respectfully] submitted by the [members of the] Compensation Committee [of the Board]:"
+# (의장 서한 문장, "Former members of …", "… during 2024:"는 맞지 않는다)
+_SIGN_HEAD = re.compile(
+    r"^(?:respectfully\s+)?(?:submitted\s+)?(?:by\s+)?(?:(?:the|our)\s+)?"
+    r"(?:members\s+of\s+(?:the|our)\s+)?"
+    r"(?:(?:compensation|remuneration|talent|human|capital|resources|people|culture|leadership|"
+    r"management|development|executive|organization|nominating|governance|corporate|benefits|"
+    r"succession|personnel|and|&),?\s+){1,7}committee"
+    r"(?:\s+of\s+(?:the|our)\s+board(?:\s+of\s+directors)?)?\s*[:.]?$",
+    re.IGNORECASE,
+)
+
+
+def _signed_chair(lines: list[str], i: int, roster: list[DirectorRecord]) -> str | None:
+    """서명 줄 'X (Chair)'·'X, Chair'의 이름. 위쪽 서명자 이름 줄을 건너뛴 첫 줄이 보수위원회일 때만."""
+    m = _SIGNED_CHAIR.match(lines[i])
+    if not m:
+        return None
+    j = i - 1
+    while (
+        j >= 0
+        and len(lines[j]) <= 60
+        and "committee" not in lines[j].lower()
+        and any(full_name_in(r, lines[j]) for r in roster)
+    ):
+        j -= 1
+    head = lines[j] if j >= 0 else ""
+    return m["name"] if _SIGN_HEAD.match(head) and _COMP.search(head) else None
+
+
+def _read_comp_chair_text(parsed: ParsedDef14A, roster: list[DirectorRecord]) -> None:
+    """위원회 표가 그림·아이콘이라 보수위원장을 못 읽은 회사: 본문 문장과 보고서 서명 글 (TSLA, #150).
+
+    표·서명 표에서 이미 위원장을 읽었거나, 글에 서로 다른 위원장이 나오면 아무것도 정하지 않는다.
+    """
+    if any(r.to_extracted_facts().get("is_comp_committee_chair") for r in roster):
+        return
+    found: list[tuple[list[str], DirectorRecord | None, SourceRef]] = []
+    for s in parsed.sections:
+        src = SourceRef(doc_id=s.doc_id, section=s.name)
+        lines = [ln.strip(_INVISIBLE + " ") for ln in s.text.split("\n")]
+        lines = [ln for ln in lines if ln]
+        names = [re.split(r",|:|\band\b", m["names"])[-1] for m in _COMP_NOW.finditer(s.text)]
+        names += [n for i in range(len(lines)) if (n := _signed_chair(lines, i, roster))]
+        for name in names:
+            if words := _parts(name):
+                # _match는 'Mr. X'의 호칭을 떼고, 성만 있으면 로스터에서 유일할 때만 잇는다
+                found.append((words, _match(roster, name), src))
+    # 성이 다르거나, 이름까지 적은 표기끼리 이름이 다르면 다른 사람이다
+    if len({w[-1] for w, *_ in found}) != 1 or len({w[0] for w, *_ in found if len(w) > 1}) > 1:
+        return
+    for _, rec, src in found:
+        if rec:
+            rec.comp_report_chair = True
+            rec.sources["comp_committee_report"] = src
+            return
+
+
 def extract_directors(parsed: ParsedDef14A) -> DirectorExtraction:
     """이사별 독립성·겸직·위원회·출석 + 값마다 doc_id·section. 로스터 밖 이름은 경고."""
     sections = {s.doc_id: s for s in parsed.sections}
@@ -1060,6 +1130,7 @@ def extract_directors(parsed: ParsedDef14A) -> DirectorExtraction:
             rec.comp_committees = hits
             rec.sources["comp_committees"] = comp[hits[0].lower()]
     _read_comp_report(parsed, roster, frozenset(comp))
+    _read_comp_chair_text(parsed, roster)
 
     texts = [(s.text, SourceRef(doc_id=s.doc_id, section=s.name)) for s in parsed.sections]
     texts += [(f.text, SourceRef(doc_id=f.doc_id, section=f.section)) for f in parsed.footnotes]
