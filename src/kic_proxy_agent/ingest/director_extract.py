@@ -989,6 +989,17 @@ _COMP_NOW = re.compile(
     re.IGNORECASE,
 )
 _SIGNED_CHAIR = re.compile(rf"^(?P<name>[^()]{{4,60}}?),?\s*\(?{_CHAIR_WORD}\)?$", re.IGNORECASE)
+# 서명 머리 줄 전체: "[Respectfully] submitted by the [members of the] Compensation Committee [of the Board]:"
+# (의장 서한 문장, "Former members of …", "… during 2024:"는 맞지 않는다)
+_SIGN_HEAD = re.compile(
+    r"^(?:respectfully\s+)?(?:submitted\s+)?(?:by\s+)?(?:(?:the|our)\s+)?"
+    r"(?:members\s+of\s+(?:the|our)\s+)?"
+    r"(?:(?:compensation|remuneration|talent|human|capital|resources|people|culture|leadership|"
+    r"management|development|executive|organization|nominating|governance|corporate|benefits|"
+    r"succession|personnel|and|&),?\s+){1,7}committee"
+    r"(?:\s+of\s+(?:the|our)\s+board(?:\s+of\s+directors)?)?\s*[:.]?$",
+    re.IGNORECASE,
+)
 
 
 def _signed_chair(lines: list[str], i: int, roster: list[DirectorRecord]) -> str | None:
@@ -997,11 +1008,15 @@ def _signed_chair(lines: list[str], i: int, roster: list[DirectorRecord]) -> str
     if not m:
         return None
     j = i - 1
-    while j >= 0 and len(lines[j]) <= 60 and any(full_name_in(r, lines[j]) for r in roster):
+    while (
+        j >= 0
+        and len(lines[j]) <= 60
+        and "committee" not in lines[j].lower()
+        and any(full_name_in(r, lines[j]) for r in roster)
+    ):
         j -= 1
     head = lines[j] if j >= 0 else ""
-    ok = len(head) <= 140 and _COMP.search(head) and re.search(r"committee", head, re.IGNORECASE)
-    return m["name"] if ok and not re.search(r"\baudit\b", head, re.IGNORECASE) else None
+    return m["name"] if _SIGN_HEAD.match(head) and _COMP.search(head) else None
 
 
 def _read_comp_chair_text(parsed: ParsedDef14A, roster: list[DirectorRecord]) -> None:
@@ -1011,7 +1026,7 @@ def _read_comp_chair_text(parsed: ParsedDef14A, roster: list[DirectorRecord]) ->
     """
     if any(r.to_extracted_facts().get("is_comp_committee_chair") for r in roster):
         return
-    found: dict[str, tuple[DirectorRecord | None, SourceRef]] = {}
+    found: list[tuple[list[str], DirectorRecord | None, SourceRef]] = []
     for s in parsed.sections:
         src = SourceRef(doc_id=s.doc_id, section=s.name)
         lines = [ln.strip(_INVISIBLE + " ") for ln in s.text.split("\n")]
@@ -1019,17 +1034,17 @@ def _read_comp_chair_text(parsed: ParsedDef14A, roster: list[DirectorRecord]) ->
         names = [re.split(r",|:|\band\b", m["names"])[-1] for m in _COMP_NOW.finditer(s.text)]
         names += [n for i in range(len(lines)) if (n := _signed_chair(lines, i, roster))]
         for name in names:
-            words = _parts(name)
-            if not words:
-                continue
-            rec = _match(roster, _clean_name(name))
-            found.setdefault(words[-1], (rec, src))
-    if len(found) != 1:
+            if words := _parts(name):
+                # _match는 'Mr. X'의 호칭을 떼고, 성만 있으면 로스터에서 유일할 때만 잇는다
+                found.append((words, _match(roster, name), src))
+    # 성이 다르거나, 이름까지 적은 표기끼리 이름이 다르면 다른 사람이다
+    if len({w[-1] for w, *_ in found}) != 1 or len({w[0] for w, *_ in found if len(w) > 1}) > 1:
         return
-    rec, src = next(iter(found.values()))
-    if rec:
-        rec.comp_report_chair = True
-        rec.sources["comp_committee_report"] = src
+    for _, rec, src in found:
+        if rec:
+            rec.comp_report_chair = True
+            rec.sources["comp_committee_report"] = src
+            return
 
 
 def extract_directors(parsed: ParsedDef14A) -> DirectorExtraction:

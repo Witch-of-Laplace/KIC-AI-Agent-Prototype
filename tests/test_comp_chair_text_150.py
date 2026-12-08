@@ -64,6 +64,19 @@ def test_chair_is_read_from_report_signature_lines(line: str) -> None:
             + "of Ira Ehrenpreis (Chair).",
         ),
         ("Submitted by the Audit Committee", "Ira Ehrenpreis (Chair)", "Joe Gebbia"),
+        # 이사회 의장 서한의 서명
+        ("We thank the Compensation Committee for its work this year.", "Joe Gebbia, Chairman"),
+        # 지난 구성의 서명 줄
+        ("Members of the Compensation Committee during 2024:", "Joe Gebbia (Chair)"),
+        ("Former members of the Compensation Committee", "Joe Gebbia (Chair)"),
+        # 사이에 다른 위원회 줄이 있다
+        ("Compensation Committee", "Audit Committee: Joe Gebbia", "Ira Ehrenpreis (Chair)"),
+        # 성이 같은 다른 사람
+        (
+            "The Compensation Committee consists of Joe Gebbia (Chair).",
+            "Submitted by the Compensation Committee",
+            "Mark Gebbia (Chair)",
+        ),
         # 서로 다른 위원장 둘이면 고르지 않는다
         (TSLA, "The Compensation Committee is composed of Joe Gebbia (Chair)."),
     ],
