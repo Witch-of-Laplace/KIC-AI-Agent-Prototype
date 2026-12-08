@@ -241,7 +241,7 @@ class RuleEngine:
                     f"전년 보수 지지율 {agenda.prior_year_support_pct:.1f}% ({low:g}~{high:g}%) -> 최소 Tier 2"
                 )
 
-        # 2. 범위 밖 안건(주주제안·정관 변경)은 분류만 하되 최소 Tier 2 (기획서 p.8)
+        # 2. 범위 밖 안건(주주제안·정관 변경·기타)은 분류만 하되 최소 Tier 2 (기획서 p.8)
         if agenda.agenda_type == AgendaType.SHAREHOLDER_PROPOSAL:
             tier = escalate_tier(tier, Tier.TIER_2)
             rule_ids.append("L1-GOV-01")
@@ -250,6 +250,10 @@ class RuleEngine:
             tier = escalate_tier(tier, Tier.TIER_2)
             rule_ids.append("L1-GOV-02")
             reasons.append("정관 변경 안건 — MVP 분류 대상(최소 Tier 2)")
+        elif agenda.agenda_type == AgendaType.OTHER:
+            # 주식보상안·CEO 성과보상안·분류 실패 안건이 조사 없이 Tier 3로 지나가지 않게 (#150)
+            tier = escalate_tier(tier, Tier.TIER_2)
+            reasons.append("기타·미분류 안건 — 전용 규칙 없음(최소 Tier 2)")
 
         # 3. 보수 안건 레드 플래그 6종 및 L2 임계값 체크
         if agenda.agenda_type == AgendaType.SAY_ON_PAY:

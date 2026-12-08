@@ -137,6 +137,14 @@ _FEE_ROWS = [
     (re.compile(r"^tax\b", _I), "tax_fees_usd"),
     (re.compile(r"^all other", _I), "all_other_fees_usd"),
 ]
+# 단위 표기: "(in thousands)", "$ in millions", "amounts ... are in thousands", "($000)", "(000s)"
+# ("$2 million" 같은 금액 문장은 단위 표기가 아니다)
+_FEE_UNIT = re.compile(
+    r"\bin\s+(?:u\.?s\.?\s+)?(?:dollars?\s+)?(?:(thousands)|(millions))\b"
+    r"|([$(]\s*[$'‘’]?000['’]?s?\b)",
+    _I,
+)
+_MIN_PLAIN_FEE_USD = 100_000  # 단위 표기 없이 이보다 작은 감사 보수는 달러 금액으로 보지 않는다
 
 
 @dataclass
@@ -403,12 +411,22 @@ def _fee_label(cell: str) -> str:
     return re.sub(r"\(.*?\)|[*†‡§:]|\d+$", "", cell).strip()
 
 
+def _fee_unit(table: ParsedTable) -> int | None:
+    """감사 보수 표의 단위 배수(1,000·1,000,000). 표 안 → 표 바로 앞 문단 순, 표기가 없으면 None."""
+    for text in (" ".join(c for r in table.rows for c in r), table.caption):
+        units = {1_000_000 if m.group(2) else 1_000 for m in _FEE_UNIT.finditer(text)}
+        if units:
+            return units.pop() if len(units) == 1 else None
+    return None
+
+
 def audit_fees(tables: list[ParsedTable], warns: list[str]) -> dict[str, Any] | None:
     """감사 보수 표 → 최근 연도 감사·비감사 보수와 비율. 'Audit Fees' 행이 있는 첫 표만 본다.
 
     비감사 = Audit-Related + Tax + All Other (Audit Fees 외 전부, 위험 쪽으로 넓게).
     칸은 빈 칸·폭 없는 공백을 뺀 순서로 읽는다(첫 칸 = 행 이름). 값이 하나도 없는 행("Tax Fees:")은
     소제목으로 건너뛰고, 같은 항목 아래 세부 행(Tax Compliance·Tax Planning)은 더한다.
+    금액은 원문 단위 표기로 달러 환산한다. 표기가 없는데 달러로 보기엔 작으면 비율만 남긴다 (#150).
     """
     for t in tables:
         rows = [[c for c in r if not _invisible(c)] for r in t.rows]
@@ -438,16 +456,21 @@ def audit_fees(tables: list[ParsedTable], warns: list[str]) -> dict[str, Any] | 
         if audit is None or audit + non_audit <= 0:
             return None
         src = _src(t.doc_id, t.section)
-        return {
-            "audit_fees_usd": audit,
-            "non_audit_fees_usd": non_audit,
+        out: dict[str, Any] = {
             "non_audit_fee_ratio": round(non_audit / (audit + non_audit), 4),
             "fee_year": max(years) if years else None,
-            "fee_components": values,
-            "fact_sources": {
-                k: src for k in ("audit_fees_usd", "non_audit_fees_usd", "non_audit_fee_ratio")
-            },
+            "fact_sources": {"non_audit_fee_ratio": src},
         }
+        unit = _fee_unit(t)
+        if unit is None and audit < _MIN_PLAIN_FEE_USD:
+            warns.append(f"감사 보수 표 {t.doc_id} 단위 표기 없음 — 금액 미추출, 비율만 사용")
+            return out
+        usd = {k: round(v * (unit or 1), 2) for k, v in values.items()}
+        out["audit_fees_usd"] = usd["audit_fees_usd"]
+        out["non_audit_fees_usd"] = round(non_audit * (unit or 1), 2)
+        out["fee_components"] = usd
+        out["fact_sources"] |= {"audit_fees_usd": src, "non_audit_fees_usd": src}
+        return out
     return None
 
 
