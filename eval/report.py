@@ -240,7 +240,8 @@ def run_eval_report(
 
     pert_summary: dict[str, Any] | None = None
     if perturb_limit > 0 and mtgs:
-        p_src = bm.stratified_meeting_subset(mtgs, labels, perturb_limit)
+        pert_pool = [m for m in mtgs if bm.is_perturbable_meeting(m)]
+        p_src = bm.stratified_meeting_subset(pert_pool, labels, perturb_limit)
         mag = abs(delta_yoy_pct)
         p_mtgs: list[MeetingBundle] = []
         n_up, n_down = 0, 0
@@ -261,6 +262,7 @@ def run_eval_report(
             "delta_yoy_pct": delta_yoy_pct,
             "bidirectional": True,
             "directions": {"up": n_up, "down": n_down},
+            "skipped_unperturbable_meetings": len(mtgs) - len(pert_pool),
             "tested_cases": n_pt,
             "changed_cases": len(chg),
             "change_rate_pct": round(len(chg) / n_pt * 100.0, 2) if n_pt else 0.0,
@@ -281,6 +283,15 @@ def run_eval_report(
         and c.predicted_tier in (Tier.TIER_1, Tier.TIER_2)
     ]
     vote_metrics = {name: bm.compute_vote_metrics(cs) for name, cs in baseline_cases.items()}
+    base_rate_adjusted_all = {
+        name: bm.compute_base_rate_adjusted_metrics(cs) for name, cs in baseline_cases.items()
+    }
+    ag_total = m_b3.actual_against_count
+    ag_caught = sum(_caught(c) for c in cases_b3 if c.ground_truth_kic_vote == VoteChoice.AGAINST)
+    base_rate_b3 = {
+        **base_rate_adjusted_all.get("B3", bm.compute_base_rate_adjusted_metrics(cases_b3)),
+        "against_recall_ci95_pct": bm.wilson_ci_pct(ag_caught, ag_total),
+    }
     paired_dict = asdict(paired) if paired is not None else None
     if paired_dict is not None and "B2'" in vote_metrics and "B3" in vote_metrics:
         paired_dict["vote_recall_gain_pp"] = round(
@@ -288,6 +299,27 @@ def run_eval_report(
             - vote_metrics["B2'"]["vote_against_recall_pct"],
             2,
         )
+        by_b2p = {c.case_id: c for c in baseline_cases["B2'"]}
+        v_pairs = [
+            (c, by_b2p[c.case_id])
+            for c in cases_b3
+            if c.case_id in by_b2p and c.ground_truth_kic_vote == VoteChoice.AGAINST
+        ]
+        v_b3_only = [
+            c.case_id
+            for c, p in v_pairs
+            if c.predicted_vote == VoteChoice.AGAINST and p.predicted_vote != VoteChoice.AGAINST
+        ]
+        v_b2p_only = [
+            c.case_id
+            for c, p in v_pairs
+            if c.predicted_vote != VoteChoice.AGAINST and p.predicted_vote == VoteChoice.AGAINST
+        ]
+        paired_dict["vote_mcnemar_p_value"] = bm.mcnemar_exact_p_value(
+            len(v_b3_only), len(v_b2p_only)
+        )
+        paired_dict["vote_b3_only_caught"] = v_b3_only
+        paired_dict["vote_b2_prime_only_caught"] = v_b2p_only
     if paired_dict is not None and "B2'" in baselines and "B3" in baselines:
         paired_dict["review_rate_diff_pp"] = round(
             baselines["B3"].human_review_rate_pct - baselines["B2'"].human_review_rate_pct,
@@ -297,6 +329,14 @@ def run_eval_report(
             baselines["B3"].citation_support_rate_pct - baselines["B2'"].citation_support_rate_pct,
             2,
         )
+    pre_tier_skip_red = (
+        bm.estimate_cost_reduction_pct(
+            ablations["B3_no_pre_tier_skip"]["avg_llm_calls"],
+            ablations["B3_full"]["avg_llm_calls"],
+        )
+        if "B3_no_pre_tier_skip" in ablations
+        else None
+    )
     lesson_ablation_note = (
         "B3_no_lessons는 단일 시즌 일괄 평가에서 미확정 교훈 자동 주입 차단 불변식(only_confirmed=True) "
         "준수로 B3_full과 동일(교훈 0건)하므로 배치 소거에서 제외하고 단위·전이 테스트로 분리 검증"
@@ -328,9 +368,11 @@ def run_eval_report(
         },
         "baselines": {k: asdict(v) for k, v in baselines.items()},
         "baseline_vote_metrics": vote_metrics,
+        "base_rate_adjusted_baselines": base_rate_adjusted_all,
         "b3_on_b2_subset": b3_on_b2_subset,
-        "base_rate_adjusted_b3": bm.compute_base_rate_adjusted_metrics(cases_b3),
+        "base_rate_adjusted_b3": base_rate_b3,
         "paired_b3_vs_b2_prime": paired_dict,
+        "pre_tier_skip_call_reduction_pct": pre_tier_skip_red,
         "ablations": ablations,
         "lesson_ablation_note": lesson_ablation_note,
         "calibration": asdict(bm.compute_confidence_calibration(cases_b3)),

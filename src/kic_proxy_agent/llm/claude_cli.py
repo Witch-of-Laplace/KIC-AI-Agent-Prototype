@@ -51,10 +51,14 @@ _QUOTA_LIMIT_HINTS = (
     "5-hour limit",
     "five-hour limit",
     "hit your limit",
+    "reached your limit",
+    "limit reached",
     "usage limit",
     "session limit",
     "weekly limit",
     "out of extra usage",
+    "spending cap",
+    "credit balance is too low",
 )
 
 
@@ -133,20 +137,32 @@ def build_args(model: str, system_file: Path, *, effort: str | None = None) -> l
     return args
 
 
-def parse_cli_output(stdout: str, model: str) -> RawLLMResponse:
+def _parse_status_code(status: Any) -> int | None:
+    if isinstance(status, int) and not isinstance(status, bool):
+        return status
+    if isinstance(status, str) and status.strip().isdigit():
+        return int(status.strip())
+    return None
+
+
+def parse_cli_output(stdout: str, model: str, *, stderr: str = "") -> RawLLMResponse:
     """`--output-format json` 결과 → RawLLMResponse (입력 토큰은 캐시 생성·읽기 포함 합계)."""
     try:
         d = json.loads(stdout)
     except ValueError as exc:
-        raise ClaudeCLIError(f"claude CLI JSON 파싱 실패: {stdout[:200]!r}") from exc
+        combined = f"{stdout}\n{stderr}".strip()
+        msg = f"claude CLI JSON 파싱 실패: {combined[:240]!r}"
+        if is_quota_limit_message(combined):
+            raise ClaudeCLIQuotaError(msg) from exc
+        raise ClaudeCLIError(msg) from exc
     if not isinstance(d, dict):
         raise ClaudeCLIError("claude CLI 응답이 객체가 아닙니다")
     if d.get("is_error") or d.get("subtype") not in (None, "success"):
         status = d.get("api_error_status")
         raw_res = str(d.get("result") or "")
         msg = f"claude CLI 오류({d.get('subtype')}, status={status}): {raw_res[:300]}"
-        code = int(status) if isinstance(status, int) else None
-        if is_quota_limit_message(raw_res):
+        code = _parse_status_code(status)
+        if is_quota_limit_message(f"{raw_res}\n{stderr}"):
             raise ClaudeCLIQuotaError(msg, status_code=code)
         raise ClaudeCLIError(msg, status_code=code)
     u = d.get("usage") or {}
@@ -202,12 +218,12 @@ def claude_cli_caller(
             except subprocess.TimeoutExpired as exc:
                 raise ClaudeCLIError(f"claude CLI 시간 초과({timeout:.0f}s)") from exc
         out = (proc.stdout or b"").decode("utf-8", errors="replace")
+        err = (proc.stderr or b"").decode("utf-8", errors="replace")
         if proc.returncode != 0 and not out.strip():
-            err = (proc.stderr or b"").decode("utf-8", errors="replace")
             msg = f"claude CLI 종료 코드 {proc.returncode}: {err[:300]}"
             if is_quota_limit_message(err):
                 raise ClaudeCLIQuotaError(msg)
             raise ClaudeCLIError(msg)
-        return parse_cli_output(out, model)
+        return parse_cli_output(out, model, stderr=err)
 
     return _call

@@ -485,13 +485,35 @@ class RealAgentLLMClient:
         operation: str = "extract_json",
         metadata: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        """소형(mini) 폴백 추출·구조화 JSON 파싱 공통 유틸 (Block 3 #13 등에서 재사용)."""
+        """소형(mini) 폴백 추출·구조화 JSON 파싱 공통 유틸 (검증 통과 시에만 캐시 저장)."""
+        model = self.models[role]
+        key = rt.ResponseCache.make_key(model, system_prompt, user_prompt, 0.0, 2048)
+        if self.cache is not None and (hit := self.cache.get(key)) is not None:
+            t0 = time.perf_counter()
+            try:
+                cached_data = json.loads(rt.strip_json_fence(hit.text))
+                if not isinstance(cached_data, dict):
+                    raise TypeError("cached JSON is not a dict")
+            except (ValueError, TypeError):
+                logging.getLogger(__name__).warning(
+                    "%s 캐시 응답 JSON 객체 검증 실패 — 오염 캐시 무시 후 재호출", operation
+                )
+            else:
+                self._finish(role, operation, system_prompt, user_prompt, hit, t0, metadata)
+                return cached_data
         resp = self.complete(
-            role, system_prompt, user_prompt, operation=operation, metadata=metadata
+            role,
+            system_prompt,
+            user_prompt,
+            operation=operation,
+            use_cache=False,
+            metadata=metadata,
         )
         data = json.loads(rt.strip_json_fence(resp.text))
         if not isinstance(data, dict):
             raise TypeError("LLM JSON 응답이 객체(dict)가 아닙니다")
+        if self.cache is not None:
+            self.cache.set(key, resp, operation=operation)
         return data
 
     def call_whole_proxy(

@@ -193,6 +193,17 @@ def compute_base_rate_adjusted_metrics(
     }
 
 
+def wilson_ci_pct(successes: int, total: int, z: float = 1.959964) -> list[float]:
+    """이항 비율의 95% Wilson score 신뢰구간([하한%, 상한%])을 반환한다."""
+    if total <= 0:
+        return [0.0, 0.0]
+    p, z2 = successes / total, z * z
+    den = 1.0 + z2 / total
+    ctr = (p + z2 / (2.0 * total)) / den
+    half = (z * math.sqrt((p * (1.0 - p) + z2 / (4.0 * total)) / total)) / den
+    return [round(max(0.0, (ctr - half) * 100.0), 2), round(min(100.0, (ctr + half) * 100.0), 2)]
+
+
 @dataclass(frozen=True)
 class CalibrationBin:
     """확신도 구간별 보정 통계 (기획서 p.9, #32)."""
@@ -663,6 +674,23 @@ def anonymize_meeting_for_eval(
     )
 
 
+def _collect_fact_strings(val: Any, key: str = "") -> list[str]:
+    if key in _PROTECTED_FACT_KEYS or key in (
+        "extraction",
+        "fact_sources",
+        "tsr_sources",
+        "ceo_pay_sources",
+    ):
+        return []
+    if isinstance(val, str):
+        return [val]
+    if isinstance(val, list):
+        return [s for item in val for s in _collect_fact_strings(item)]
+    if isinstance(val, dict):
+        return [s for k, v in val.items() for s in _collect_fact_strings(v, k)]
+    return []
+
+
 def audit_anonymization_leaks(
     raw: MeetingBundle, anon: MeetingBundle, *, check_people: bool = True
 ) -> list[str]:
@@ -678,6 +706,7 @@ def audit_anonymization_leaks(
         doc_text,
     ]
     parts += [d.section for d in anon.documents] + [a.title for a in anon.agendas]
+    parts += [s for a in anon.agendas for s in _collect_fact_strings(a.extracted_facts)]
     parts += [p.name for p in anon.xbrl_reconciliation.peo_reconciliations if p.name]
     corpus = "\n".join(parts)
     id_corpus = "\n".join(d.doc_id for d in anon.documents)
@@ -755,6 +784,18 @@ def _find_sct_peo_pair(facts: dict[str, Any]) -> tuple[str, int, float, float] |
     return name, yr, curr, prev
 
 
+def is_perturbable_meeting(meeting: MeetingBundle) -> bool:
+    """주총 내 보수 YoY 수치 교란이 실제로 가능한 안건이 존재하는지 확인한다."""
+    return any(
+        a.extracted_facts.get("ceo_pay_yoy_pct") is not None
+        or (
+            a.agenda_type == AgendaType.SAY_ON_PAY
+            and _find_sct_peo_pair(a.extracted_facts) is not None
+        )
+        for a in meeting.agendas
+    )
+
+
 def perturb_compensation_yoy(
     meeting: MeetingBundle, *, delta_yoy_pct: float = 35.0, target_yoy_pct: float | None = None
 ) -> MeetingBundle:
@@ -780,12 +821,14 @@ def perturb_compensation_yoy(
             new_yoy = round(
                 float(target_yoy_pct) if target_yoy_pct is not None else old_yoy + delta_yoy_pct, 2
             )
+            new_curr: float | None = None
+            if prev_usd and prev_usd > 0:
+                raw_curr = round(prev_usd * (1.0 + new_yoy / 100.0), 2)
+                if raw_curr <= 0.0:
+                    new_curr, new_yoy = 0.0, -100.0
+                else:
+                    new_curr = raw_curr
             facts["ceo_pay_yoy_pct"] = new_yoy
-            new_curr = (
-                max(0.0, round(prev_usd * (1.0 + new_yoy / 100.0), 2))
-                if (prev_usd and prev_usd > 0)
-                else None
-            )
             if new_curr is not None:
                 facts["ceo_pay_curr_usd"] = new_curr
             if old_curr is not None and new_curr is not None:
@@ -814,7 +857,9 @@ def perturb_compensation_yoy(
                             tot["amount"] = new_curr
                             if isinstance(tot.get("raw"), str):
                                 tot["raw"] = f"${round(new_curr):,}"
-            pat = re.compile(rf"([+-]?){re.escape(f'{abs(old_yoy):.1f}')}%")
+            s1, s2 = re.escape(f"{abs(old_yoy):.1f}"), re.escape(f"{abs(old_yoy):.2f}")
+            pct_alt = s1 if s1 == s2 else f"(?:{s2}|{s1})"
+            pat = re.compile(rf"(?<!\d)([+-]?){pct_alt}%")
             for doc_id in agenda.source_doc_ids:
                 pct_reps[doc_id] = (pat, new_yoy)
         new_agendas.append(agenda.model_copy(update={"extracted_facts": facts}))
@@ -919,7 +964,18 @@ def run_agenda_eval(
         _excerpt_section_snippet,
         _truncate_snippet,
     )
+    from kic_proxy_agent.llm.runtime import estimate_cost
     from kic_proxy_agent.tools.memory import LocalJsonMemoryStore
+
+    def _rec_uncached_krw(r: Any, trk: Any) -> float:
+        if r.provider == "mock":
+            return 0.0
+        rep = getattr(r, "reported_cost_usd", None)
+        if rep is not None:
+            return round(float(rep) * trk.usd_to_krw, 4)
+        return estimate_cost(
+            r.model, r.input_tokens, r.output_tokens, pricing=trk.pricing, usd_to_krw=trk.usd_to_krw
+        )[1]
 
     cfg = ablation or ABLATION_PRESETS[0]
     eng = rule_engine or RuleEngine()
@@ -949,7 +1005,7 @@ def run_agenda_eval(
                 if tracker is not None:
                     new_recs = tracker.records()[before_calls:]
                     calls = len(new_recs)
-                    case_cost = round(sum(r.cost_krw for r in new_recs), 4)
+                    case_cost = round(sum(_rec_uncached_krw(r, tracker) for r in new_recs), 4)
                 else:
                     calls = (
                         (1 if cfg.enable_planner else 0)
@@ -992,6 +1048,10 @@ def run_agenda_eval(
                             "ground_truth": labels[cid].value,
                             "predicted_vote": res.selected_draft.recommended_vote.value,
                             "predicted_tier": int(res.final_tier),
+                            "pre_tier": int(res.pre_tier.pre_tier),
+                            "triggered_rule_ids": list(res.pre_tier.triggered_rule_ids),
+                            "audit_passed": bool(res.audit.passed),
+                            "audit_failure_type": res.audit.failure_type.value,
                             "confidence": conf,
                             "replan_count": res.replan_count,
                             "sample_agreement": s_agree,
