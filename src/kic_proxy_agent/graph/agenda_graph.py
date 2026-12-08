@@ -41,7 +41,7 @@ from kic_proxy_agent.schemas import (
     normalize_cik,
 )
 from kic_proxy_agent.tools.memory import MemoryStore
-from kic_proxy_agent.tools.retrieval import ReadOnlyToolkit
+from kic_proxy_agent.tools.retrieval import ReadOnlyToolkit, extract_proposal_anchor
 
 # 재계획 누적 시 컨텍스트 팽창 방지 상한 (#150: 기본 연결 표와 별도로 추가 검색 슬롯 보장)
 _MAX_RETRIEVED_BY_TIER: dict[Tier, int] = {
@@ -120,6 +120,7 @@ def build_agenda_graph(
     )
     toolkit_cache: dict[tuple[str, int, int], ReadOnlyToolkit] = {}
     toolkit_lock = threading.Lock()
+    lesson_lock = threading.Lock()
 
     def _get_toolkit(meeting: MeetingBundle) -> ReadOnlyToolkit:
         key = (meeting.meeting_id, id(meeting), len(meeting.documents))
@@ -359,11 +360,17 @@ def build_agenda_graph(
         seen_new: set[str] = set()
         if not budget.skip_investigation and plan.planned_queries:
             toolkit = _get_toolkit(meeting)
+            prop_anchor = (
+                None
+                if agenda.agenda_type == AgendaType.SAY_ON_PAY
+                else extract_proposal_anchor(agenda.source_doc_ids)
+            )
+            search_kw: dict[str, Any] = {"prefer_footnotes": True, "top_k": 2}
+            if prop_anchor is not None:
+                search_kw["anchor_proposal_prefix"] = prop_anchor
             for query in plan.planned_queries[: max(0, budget.max_search_turns)]:
                 search_turns_used += 1
-                for hit in toolkit.search_sections_and_footnotes(
-                    query, prefer_footnotes=True, top_k=2
-                ):
+                for hit in toolkit.search_sections_and_footnotes(query, **search_kw):
                     if (
                         hit.doc_id not in src_ids
                         and hit.doc_id not in prev_ids
@@ -556,6 +563,14 @@ def build_agenda_graph(
                 synthesis_feedback=state.get("synthesis_feedback"),
             )
         )
+        max_replan = state.get("max_replan", 2)
+        if (
+            not audit.passed
+            and audit.repair_action == RepairAction.REPLAN_SEARCH
+            and replan_count >= max_replan
+        ):
+            audit = audit.model_copy(update={"repair_action": RepairAction.ESCALATE_TIER1})
+
         # Self-consistency 확신도 보정: 현재·이전 패스 다중 샘플 분열 시 Auditor 과신 상한 제한
         agreement = min(
             _sample_agreement(state.get("draft_samples", [])),
@@ -571,22 +586,32 @@ def build_agenda_graph(
             and not audit.passed
             and audit.repair_action == RepairAction.REPLAN_SEARCH
         ):
-            base_id = f"LES-{agenda.agenda_type.value}-FN"
-            has_confirmed = any(
-                ls.lesson_id == base_id and ls.confirmed_by_human
-                for ls in memory.query_lessons(agenda.agenda_type, only_confirmed=True)
-            )
-            lesson_id = f"{base_id}-{meeting.meeting_id}" if has_confirmed else base_id
-            memory.save_lesson(
-                LessonMemory(
-                    lesson_id=lesson_id,
-                    agenda_type=agenda.agenda_type,
-                    trigger="auditor_failure",
-                    lesson_text=f"Auditor 탐지 교훈: {audit.notes}",
-                    recommended_query=(audit.missing_queries[0] if audit.missing_queries else None),
-                    confirmed_by_human=False,
+            with lesson_lock:
+                base_id = f"LES-{agenda.agenda_type.value}-FN"
+                existing_ids = {
+                    ls.lesson_id
+                    for ls in memory.query_lessons(agenda.agenda_type, only_confirmed=False)
+                }
+                if created_lessons:
+                    lesson_id = created_lessons[0]
+                elif base_id not in existing_ids:
+                    lesson_id = base_id
+                elif f"{base_id}-{meeting.meeting_id}" not in existing_ids:
+                    lesson_id = f"{base_id}-{meeting.meeting_id}"
+                else:
+                    lesson_id = f"{base_id}-{meeting.meeting_id}-{agenda.agenda_id}"
+                memory.save_lesson(
+                    LessonMemory(
+                        lesson_id=lesson_id,
+                        agenda_type=agenda.agenda_type,
+                        trigger="auditor_failure",
+                        lesson_text=f"Auditor 탐지 교훈: {audit.notes}",
+                        recommended_query=(
+                            audit.missing_queries[0] if audit.missing_queries else None
+                        ),
+                        confirmed_by_human=False,
+                    )
                 )
-            )
             if lesson_id not in created_lessons:
                 created_lessons.append(lesson_id)
         elif not audit.passed and audit.repair_action == RepairAction.REDRAFT:
