@@ -29,6 +29,10 @@ _QUERY_FN_ALPHA_RE = re.compile(
     re.IGNORECASE,
 )
 _FN_ID_TAIL_RE = re.compile(r"\bfn-(?:[a-z0-9]+-)*\(?([0-9]+|[a-z*])\)?(?!\w)", re.IGNORECASE)
+_DOC_PROP_NUM_RE = re.compile(r"(?:^|-)PROP-(\d+)(?=-|$)", re.IGNORECASE)
+_QUERY_PROP_NUM_RE = re.compile(
+    r"\b(?:proposals?|prop|items?)\s*(?:no\.?\s*|#\s*)?(\d+)\b", re.IGNORECASE
+)
 _STOPWORDS = frozenset(
     {"the", "of", "and", "to", "in", "for", "a", "an", "is", "are", "was", "were"}
     | {"with", "by", "on", "at", "from", "as", "that", "this", "be", "or"}
@@ -133,6 +137,14 @@ def _cosine_similarity(a: Counter[str], norm_a: float, b: Counter[str], norm_b: 
     return dot / (norm_a * norm_b)
 
 
+def extract_proposal_anchor(doc_ids: Sequence[str]) -> str | None:
+    """안건 기본 연결 `source_doc_ids`에서 `PROP-{n}` 가족 앵커를 추출한다."""
+    for did in doc_ids:
+        if m := _DOC_PROP_NUM_RE.search(did):
+            return f"PROP-{m.group(1)}"
+    return None
+
+
 @dataclass(frozen=True)
 class RetrievalEvalReport:
     """각주 질의 세트 Recall@K 평가 결과 (이슈 #18 완료 기준 보고용)."""
@@ -166,6 +178,7 @@ class ReadOnlyToolkit:
         self._df: Counter[str] = Counter()
         self._ngrams: list[tuple[Counter[str], float]] = []
         self._fn_anchors: list[set[str]] = []
+        self._doc_prop_nums: list[str | None] = []
 
         for doc in self._docs:
             sec_tokens = _tokenize(f"{doc.doc_id} {doc.section}")
@@ -182,6 +195,9 @@ class ReadOnlyToolkit:
             norm = math.sqrt(sum(v * v for v in ng.values()))
             self._ngrams.append((ng, norm))
             self._fn_anchors.append(_extract_doc_footnote_markers(doc))
+            self._doc_prop_nums.append(
+                m.group(1) if (m := _DOC_PROP_NUM_RE.search(doc.doc_id)) else None
+            )
 
         self._avgdl = (sum(self._doc_len) / len(self._doc_len)) if self._doc_len else 1.0
 
@@ -225,10 +241,19 @@ class ReadOnlyToolkit:
         *,
         prefer_footnotes: bool = True,
         top_k: int = 3,
+        anchor_proposal_prefix: str | None = None,
     ) -> list[EvidenceItem]:
-        """BM25 + 문자 n-gram/외부 dense RRF 하이브리드 검색 (핵심 표·각주 우선)."""
+        """BM25 + 문자 n-gram/외부 dense RRF 하이브리드 검색 (핵심 표·각주 및 선택적 Proposal 범위 우선)."""
         if not self._docs or not query.strip() or top_k <= 0:
             return []
+
+        anchor_num: str | None = None
+        if anchor_proposal_prefix:
+            if m := _DOC_PROP_NUM_RE.search(anchor_proposal_prefix):
+                anchor_num = m.group(1)
+            elif anchor_proposal_prefix.strip().isdigit():
+                anchor_num = anchor_proposal_prefix.strip()
+        explicit_q_props = set(_QUERY_PROP_NUM_RE.findall(query)) if anchor_num else set()
 
         q_tokens = _tokenize(query)
         q_ng = _char_ngrams(query)
@@ -302,10 +327,25 @@ class ReadOnlyToolkit:
 
             # 표·각주 우선 가산(동급 매칭 타이브레이크) 및 명시적 각주 번호 앵커("Footnote 4") 강가산
             doc = self._docs[idx]
+            doc_prop = self._doc_prop_nums[idx]
             if prefer_footnotes and doc.kind in ("footnote", "table"):
                 score += 0.08
-            if q_fn_nums and doc.kind == "footnote" and (q_fn_nums & self._fn_anchors[idx]):
+            if (
+                q_fn_nums
+                and doc.kind == "footnote"
+                and (q_fn_nums & self._fn_anchors[idx])
+                and (
+                    anchor_num is None
+                    or doc_prop in (None, anchor_num)
+                    or doc_prop in explicit_q_props
+                )
+            ):
                 score += 0.35
+            if anchor_num is not None and not (explicit_q_props - {anchor_num}):
+                if doc_prop == anchor_num:
+                    score += 0.25
+                elif doc_prop is not None:
+                    score = max(0.0, score - 0.30)
             fused[idx] = score
 
         ranked = sorted(

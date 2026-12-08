@@ -288,3 +288,136 @@ def test_pr1_cli_quota_extract_json_cache_uncached_cost_and_eval_guards(tmp_path
     )
     snaps = extract_pvp_xbrl_series(parse_def14a(xbrl_html))
     assert len(snaps) == 1 and snaps[0].fiscal_year == 2025
+
+
+def test_pr2_proposal_scoped_retrieval_governance_window_and_auditor_hygiene(
+    tmp_path: Path,
+) -> None:
+    from kic_proxy_agent.llm.real_client import _wrap_evidences
+    from kic_proxy_agent.schemas import (
+        AgendaItem,
+        EvidenceItem,
+        QualityGateResult,
+        XBRLReconciliation,
+    )
+    from kic_proxy_agent.tools.retrieval import ReadOnlyToolkit, extract_proposal_anchor
+
+    eng = RuleEngine()
+    ac = SampleSecProvider().fetch_meeting("acorp")
+
+    # 1. Proposal-scoped retrieval isolates Proposal 10 from Proposal 11 bleed while keeping default untouched
+    docs = [
+        DocumentChunk(
+            doc_id="SEC-PROP-10",
+            section="Proposal 10: Shareholder Proposal on Supermajority",
+            page=80,
+            kind="section",
+            text="Shareholder proposal bylaws voting threshold board recommends against.",
+        ),
+        DocumentChunk(
+            doc_id="FN-SEC-PROP-10-1",
+            section="Footnote 1 to Proposal 10",
+            page=81,
+            kind="footnote",
+            text="Footnote 1 details supermajority charter provisions.",
+        ),
+        DocumentChunk(
+            doc_id="SEC-PROP-11",
+            section="Proposal 11: Shareholder Proposal on Special Meeting",
+            page=85,
+            kind="section",
+            text=(
+                "Shareholder proposal bylaws voting threshold board recommends against "
+                "shareholder proposal bylaws threshold."
+            ),
+        ),
+        DocumentChunk(
+            doc_id="FN-SEC-PROP-11-1",
+            section="Footnote 1 to Proposal 11",
+            page=86,
+            kind="footnote",
+            text="Footnote 1 details special meeting ownership threshold bylaws.",
+        ),
+    ]
+    m_multi = ac.model_copy(update={"documents": docs})
+    tk = ReadOnlyToolkit(m_multi, eng)
+    assert extract_proposal_anchor(["SEC-PROP-10"]) == "PROP-10"
+    scoped = tk.search_sections_and_footnotes(
+        "Footnote 1 shareholder proposal bylaws threshold",
+        top_k=2,
+        anchor_proposal_prefix="PROP-10",
+    )
+    assert [e.doc_id for e in scoped] == ["FN-SEC-PROP-10-1", "SEC-PROP-10"]
+    cross = tk.search_sections_and_footnotes(
+        "Proposal 11 Footnote 1 threshold", top_k=1, anchor_proposal_prefix="PROP-10"
+    )
+    assert cross[0].doc_id == "FN-SEC-PROP-11-1"
+
+    # 2. Governance windowing captures late opposition statement without changing SAY_ON_PAY bytes
+    long_prop = (
+        "Proposal 9 intro "
+        + ("background narrative text " * 140)
+        + " Statement in Opposition: The Board of Directors recommends a vote AGAINST this supermajority proposal."
+    )
+    ev = EvidenceItem(
+        doc_id="SEC-PROP-9", section="Proposal 9", page=70, kind="section", snippet=long_prop
+    )
+    w_gov = _wrap_evidences(
+        [ev], max_snippet_chars=2500, agenda_type=AgendaType.SHAREHOLDER_PROPOSAL
+    )
+    assert "Statement in Opposition" in w_gov[0]["content"]
+    long_cda = (
+        "CD&A overview "
+        + ("routine narrative filler " * 140)
+        + " Statement in Opposition and special retention award clawback gross-up."
+    )
+    ev_sop = EvidenceItem(
+        doc_id="SEC-CDA", section="CD&A", page=30, kind="section", snippet=long_cda
+    )
+    assert _wrap_evidences([ev_sop], agenda_type=AgendaType.SAY_ON_PAY) == _wrap_evidences(
+        [ev_sop], agenda_type=None
+    )
+
+    # 3. max_replan=1 (gate failure) normalizes repair_action to ESCALATE_TIER1; multi-agenda lessons don't collide
+    class _AlwaysReplanLLM(MockAgentLLMClient):
+        def audit_draft(self, *args, **kwargs):
+            return AuditResult(
+                passed=False,
+                failure_type=AuditFailureType.MISSING_EVIDENCE,
+                repair_action=RepairAction.REPLAN_SEARCH,
+                confidence=0.5,
+                notes="need footnote",
+                missing_queries=["Footnote 1"],
+            )
+
+    mem_gate = LocalJsonMemoryStore(base_dir=tmp_path / "gate")
+    sop = next(a for a in ac.agendas if a.agenda_type == AgendaType.SAY_ON_PAY)
+    bad_qg = QualityGateResult(
+        meeting_id=ac.meeting_id,
+        passed=False,
+        xbrl_reconciliation=XBRLReconciliation(status="missing"),
+        forced_tier1_agenda_ids=[sop.agenda_id],
+    )
+    g_gate = ag_mod.build_agenda_graph(rule_engine=eng, llm=_AlwaysReplanLLM(), memory=mem_gate)
+    res_gate = g_gate.invoke({"meeting": ac, "agenda": sop, "quality_gate": bad_qg})["result"]
+    assert res_gate.replan_count == 1
+    assert res_gate.audit.repair_action == RepairAction.ESCALATE_TIER1
+    assert len(mem_gate.query_lessons(AgendaType.SAY_ON_PAY, only_confirmed=False)) == 1
+
+    mem_multi = LocalJsonMemoryStore(base_dir=tmp_path / "multi")
+    g_multi = ag_mod.build_agenda_graph(rule_engine=eng, llm=_AlwaysReplanLLM(), memory=mem_multi)
+    qg_ok = run_quality_gate(ac)
+    created: list[list[str]] = []
+    for k in (1, 2, 3):
+        ag_p = AgendaItem(
+            agenda_id=f"AG-P{k}",
+            proposal_number=str(k + 5),
+            agenda_type=AgendaType.SHAREHOLDER_PROPOSAL,
+            title=f"Shareholder Proposal {k}",
+            source_doc_ids=[ac.documents[0].doc_id],
+        )
+        st = g_multi.invoke({"meeting": ac, "agenda": ag_p, "quality_gate": qg_ok})
+        created.append(st["created_lesson_ids"])
+    all_ls = mem_multi.query_lessons(AgendaType.SHAREHOLDER_PROPOSAL, only_confirmed=False)
+    assert len({ls.lesson_id for ls in all_ls}) == 3
+    assert len({cid[0] for cid in created}) == 3

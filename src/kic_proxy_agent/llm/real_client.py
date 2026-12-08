@@ -51,6 +51,23 @@ _SECTION_SIGNAL_RE = re.compile(
     r"non[- ]audit|audit[- ]related|tax\s+fees)\b",
     re.IGNORECASE,
 )
+_GOVERNANCE_SIGNAL_RE = re.compile(
+    r"\b(?:resolved|proponent|supporting\s+statement|statement\s+in\s+opposition|"
+    r"opposition\s+statement|board\s+(?:of\s+directors\s+)?recommends|"
+    r"simple\s+majority|supermajority|declassif\w*|classified\s+board|staggered\s+board|"
+    r"special\s+meeting|written\s+consent|proxy\s+access|dual[- ]class|poison\s+pill|"
+    r"exclusive\s+forum|exculpation|indemnification|overhang|burn\s+rate|dilution|"
+    r"share\s+reserve|evergreen|repricing|clawback|emissions|scope\s+[123]|lobbying|"
+    r"political\s+contributions?|human\s+rights)\b",
+    re.IGNORECASE,
+)
+_GOVERNANCE_WINDOW_TYPES = frozenset(
+    {
+        s.AgendaType.SHAREHOLDER_PROPOSAL,
+        s.AgendaType.CHARTER_AMENDMENT,
+        s.AgendaType.OTHER,
+    }
+)
 _SCHEMA_REPAIR_SYSTEM_PROMPT = (
     "Your previous response was not valid JSON matching the required schema. "
     "Fix ALL JSON syntax and schema validation errors listed in `validation_errors` "
@@ -80,7 +97,9 @@ def _snap_slice(text: str, start: int, end: int) -> str:
     return text[s_idx:e_idx].strip()
 
 
-def _excerpt_section_snippet(text: str, max_chars: int) -> str:
+def _excerpt_section_snippet(
+    text: str, max_chars: int, *, signal_re: re.Pattern[str] = _SECTION_SIGNAL_RE
+) -> str:
     """긴 서술형 섹션을 앞 도입부 + 리스크 키워드 밀집 구간 1~2개 윈도우로 발췌한다.
 
     동일 문자 상한(`max_chars`)을 유지하면서 CD&A 후반부의 일회성 보상·주주 관여·세금 대납 등
@@ -94,7 +113,7 @@ def _excerpt_section_snippet(text: str, max_chars: int) -> str:
     tail = text[head_chars:]
     matches = [
         (m.start(), m.end(), re.sub(r"[- ]+", " ", m.group(0).lower()))
-        for m in _SECTION_SIGNAL_RE.finditer(tail)
+        for m in signal_re.finditer(tail)
     ]
     if not matches:
         return _truncate_snippet(text, max_chars)
@@ -193,6 +212,7 @@ def _wrap_evidences(
     *,
     max_snippet_chars: int = DEFAULT_MAX_SNIPPET_CHARS,
     max_table_snippet_chars: int | None = None,
+    agenda_type: s.AgendaType | None = None,
 ) -> list[dict[str, Any]]:
     """외부 공시 원문 조각을 길이 제한 후 프롬프트 인젝션 격리 데이터 칸으로 감싼다 (기획서 p.6).
 
@@ -203,6 +223,9 @@ def _wrap_evidences(
         max(max_snippet_chars, DEFAULT_MAX_TABLE_SNIPPET_CHARS)
         if (max_table_snippet_chars is None and max_snippet_chars >= DEFAULT_MAX_SNIPPET_CHARS)
         else (max_table_snippet_chars if max_table_snippet_chars is not None else max_snippet_chars)
+    )
+    sig_re = (
+        _GOVERNANCE_SIGNAL_RE if agenda_type in _GOVERNANCE_WINDOW_TYPES else _SECTION_SIGNAL_RE
     )
     return [
         {
@@ -216,7 +239,7 @@ def _wrap_evidences(
                 (
                     _truncate_snippet(e.snippet, table_limit)
                     if e.kind in ("table", "footnote")
-                    else _excerpt_section_snippet(e.snippet, max_snippet_chars)
+                    else _excerpt_section_snippet(e.snippet, max_snippet_chars, signal_re=sig_re)
                 ),
             ),
         }
@@ -728,7 +751,9 @@ class RealAgentLLMClient:
         base = {
             "agenda": _slim_agenda_for_llm(ag),
             "plan": _slim_plan_for_drafter(plan),
-            "evidences": _wrap_evidences(evs, max_snippet_chars=self.max_snippet_chars),
+            "evidences": _wrap_evidences(
+                evs, max_snippet_chars=self.max_snippet_chars, agenda_type=ag.agenda_type
+            ),
             "valid_doc_ids": valid_docs,
             "valid_rule_ids": valid_rules,
             "precedents": [_dump_precedent(p) for p in conf_precs],
@@ -819,7 +844,9 @@ class RealAgentLLMClient:
         data = {
             "agenda": _slim_agenda_for_llm(ag),
             "draft": draft.model_dump(mode="json"),
-            "evidences": _wrap_evidences(evs, max_snippet_chars=self.max_snippet_chars),
+            "evidences": _wrap_evidences(
+                evs, max_snippet_chars=self.max_snippet_chars, agenda_type=ag.agenda_type
+            ),
             "valid_doc_ids": sorted(effective_docs),
             "valid_rule_ids": sorted(rules),
             "replan_count": replan_count,
