@@ -16,6 +16,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
+from kic_proxy_agent.ingest.comp_extract import fiscal_year_of
 from kic_proxy_agent.schemas import HoldingRecord, NpxVoteRecord, VoteChoice, normalize_cik
 
 DEFAULT_CANDIDATE_THRESHOLDS: tuple[float, ...] = (
@@ -189,9 +190,10 @@ def extract_pvp_xbrl_series(
             continue
         ctx = parsed.contexts[fact.context_ref]
         end_d = (ctx.end_date or ctx.instant or "").strip()
-        if len(end_d) < 10 or not end_d[:4].isdigit():
+        yr = fiscal_year_of(end_d)
+        if yr is None:
             continue
-        yr, dims, val = int(end_d[:4]), ctx.dims or {}, float(fact.value)
+        dims, val = ctx.dims or {}, float(fact.value)
         if fact.name == _CO_TSR_TAG and not dims:
             _put_latest(co_tsr, yr, end_d, val)
         elif fact.name == _PEER_TSR_TAG and not dims:

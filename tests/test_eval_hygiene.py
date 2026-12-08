@@ -18,10 +18,13 @@ from kic_proxy_agent.llm.real_client import (
 )
 from kic_proxy_agent.schemas import (
     AgendaType,
+    AuditFailureType,
+    AuditResult,
     DocumentChunk,
     InvestigationPlan,
     LessonMemory,
     MeetingBundle,
+    RepairAction,
     SearchBudget,
     Tier,
     VoteChoice,
@@ -170,3 +173,118 @@ def test_planner_lessons_rules_cache_and_report_metrics(tmp_path: Path, monkeypa
     assert p["perturbation_sensitivity"]["directions"] == {"up": 1, "down": 1}
     md = er.render_markdown_report(p)
     assert "동일 2곳 짝 비교" in md and "실제 보수 반대 기저율" in md and "양방향" in md
+
+
+def test_pr1_cli_quota_extract_json_cache_uncached_cost_and_eval_guards(tmp_path: Path) -> None:
+    from types import SimpleNamespace
+
+    import pytest
+
+    from eval.l2_calibrator import extract_pvp_xbrl_series
+    from kic_proxy_agent.ingest.def14a_parser import parse_def14a
+    from kic_proxy_agent.llm import ModelRole, RealAgentLLMClient
+    from kic_proxy_agent.llm import claude_cli as cc
+    from kic_proxy_agent.llm.runtime import RawLLMResponse, is_retryable_llm_error
+
+    # 1. claude_cli plain-text stdout/stderr quota detection + string status_code
+    def _plain_quota(*_a, **_kw):
+        return SimpleNamespace(returncode=1, stdout=b"You've hit your limit", stderr=b"")
+
+    with pytest.raises(cc.ClaudeCLIQuotaError) as q_exc:
+        cc.claude_cli_caller(executable="x", runner=_plain_quota)("sonnet", "s", "u", 0.0, 10)
+    assert not is_retryable_llm_error(q_exc.value)
+    with pytest.raises(cc.ClaudeCLIError) as s_exc:
+        cc.parse_cli_output('{"is_error": true, "api_error_status": "400", "result": "bad"}', "m")
+    assert s_exc.value.status_code == 400 and not is_retryable_llm_error(s_exc.value)
+
+    # 2. extract_json rejects broken JSON before caching and heals poisoned cache
+    seq = iter(["not-json-at-all", '{"AG-01": "for"}'])
+    cli = RealAgentLLMClient(
+        cache_dir=tmp_path / "c",
+        callers={ModelRole.MINI: lambda m, *_a: RawLLMResponse(next(seq), m, 10, 5)},
+    )
+    with pytest.raises(ValueError):
+        cli.extract_json("sys", "usr")
+    assert cli.extract_json("sys", "usr") == {"AG-01": "for"}
+    assert cli.extract_json("sys", "usr") == {"AG-01": "for"}
+    assert cli.cost_tracker.summary()["cache_hits"] == 1
+
+    # 3. Cached run_agenda_eval preserves uncached avg_cost_krw + diagnostic b3_details
+    ac = SampleSecProvider().fetch_meeting("acorp")
+    sop = next(a for a in ac.agendas if a.agenda_type == AgendaType.SAY_ON_PAY)
+    lbl = {f"{ac.meeting_id}:{sop.agenda_id}": VoteChoice.AGAINST}
+    mock = MockAgentLLMClient()
+
+    def _live_cl(m: str, sp: str, *_a):
+        if "InvestigationPlan" in sp:
+            eng = RuleEngine()
+            pre = eng.evaluate_pre_tier(ac, sop, run_quality_gate(ac))
+            bgt = eng.get_search_budget(pre.pre_tier)
+            obj = mock.plan_investigation(sop, pre, [], bgt, [], [])
+        else:
+            bgt = SearchBudget(max_search_turns=0, draft_samples=1, skip_investigation=True)
+            pl = InvestigationPlan(agenda_id=sop.agenda_id, hypothesis="h", budget=bgt)
+            obj = mock.draft_votes(sop, pl, [], [], [], [])[0]
+        return RawLLMResponse(obj.model_dump_json(), m, 1000, 200, cost_usd=0.05)
+
+    def _live_gp(m: str, *_a):
+        res = AuditResult(
+            passed=True,
+            failure_type=AuditFailureType.NONE,
+            repair_action=RepairAction.ACCEPT,
+            confidence=0.9,
+            notes="ok",
+        )
+        return RawLLMResponse(res.model_dump_json(), m, 500, 100, cost_usd=0.04)
+
+    live_llm = RealAgentLLMClient(
+        cache_dir=tmp_path / "lc",
+        usd_to_krw=1000.0,
+        callers={ModelRole.CLAUDE: _live_cl, ModelRole.GPT: _live_gp},
+    )
+    m1, _ = bm.run_agenda_eval([ac], lbl, llm=live_llm, anonymize=False)
+    det2: list[dict] = []
+    m2, _ = bm.run_agenda_eval([ac], lbl, llm=live_llm, anonymize=False, details_out=det2)
+    assert m1.avg_cost_krw > 0 and m2.avg_cost_krw == pytest.approx(m1.avg_cost_krw)
+    assert "pre_tier" in det2[0] and "audit_failure_type" in det2[0]
+
+    # 4. Perturb clamp, left-digit boundary %, support_eval --blind + invalid count, 52/53w FY
+    t_doc = ac.documents[0].model_copy(update={"doc_id": "D1", "text": "Ratio 15.0% and +5.00%"})
+    t_ag = sop.model_copy(
+        update={
+            "source_doc_ids": ["D1"],
+            "extracted_facts": {
+                "ceo_pay_prev_usd": 1_000_000.0,
+                "ceo_pay_curr_usd": 1_050_000.0,
+                "ceo_pay_yoy_pct": 5.0,
+            },
+        }
+    )
+    t_mtg = ac.model_copy(update={"documents": [t_doc], "agendas": [t_ag]})
+    pt = bm.perturb_compensation_yoy(t_mtg, delta_yoy_pct=-150.0)
+    assert pt.agendas[0].extracted_facts["ceo_pay_yoy_pct"] == -100.0
+    assert "15.0%" in pt.documents[0].text and "-100.0%" in pt.documents[0].text
+
+    b_csv = tmp_path / "blind.csv"
+    se.export_citation_support_sample(det2, b_csv, blind=True)
+    assert "[BLINDED]" in b_csv.read_text(encoding="utf-8-sig")
+    s_csv = tmp_path / "bad.csv"
+    s_csv.write_text("rater_a_supported,rater_b_supported\n1,1\n1,\n1,maybe\n", encoding="utf-8")
+    sc2 = se.score_citation_support_csv(s_csv)
+    assert (sc2["total_rows"], sc2["unlabeled_rows"], sc2["invalid_rows"]) == (3, 1, 1)
+
+    xbrl_html = (
+        '<html xmlns:ix="http://www.xbrl.org/2013/inlineXBRL" '
+        'xmlns:xbrli="http://www.xbrl.org/2003/instance">'
+        '<xbrli:context id="c24"><xbrli:period><xbrli:startDate>2023-12-30</xbrli:startDate>'
+        "<xbrli:endDate>2024-12-28</xbrli:endDate></xbrli:period></xbrli:context>"
+        '<xbrli:context id="c25"><xbrli:period><xbrli:startDate>2024-12-29</xbrli:startDate>'
+        "<xbrli:endDate>2026-01-02</xbrli:endDate></xbrli:period></xbrli:context>"
+        '<ix:nonFraction name="ecd:PeoTotalCompAmt" contextRef="c24">100</ix:nonFraction>'
+        '<ix:nonFraction name="ecd:PeoTotalCompAmt" contextRef="c25">130</ix:nonFraction>'
+        '<ix:nonFraction name="ecd:TotalShareholderRtnAmt" contextRef="c25">110</ix:nonFraction>'
+        '<ix:nonFraction name="ecd:PeerGroupTotalShareholderRtnAmt" contextRef="c25">120</ix:nonFraction>'
+        "</html>"
+    )
+    snaps = extract_pvp_xbrl_series(parse_def14a(xbrl_html))
+    assert len(snaps) == 1 and snaps[0].fiscal_year == 2025
