@@ -46,3 +46,19 @@ def test_pick_fallback_without_filing_uses_sample_date_window() -> None:
     mentions = {"2026-05-20": 1, "2026-09-01": 4}
     assert _pick_fallback_date(mentions, filing=None, anchor="2026-05-22") == "2026-05-20"
     assert _pick_fallback_date(mentions, filing=None, anchor=None) is None
+
+
+def test_later_top_candidate_is_not_trusted() -> None:
+    """리뷰: 가장 많이 나온 날짜가 더 이른 후보보다 늦으면 기준일이 늦게 잡혀 그사이 결과가 섞인다 → 비움."""
+    later_wins = {"2026-05-20": 1, "2026-06-10": 3}
+    assert _pick_fallback_date(later_wins, "2026-04-01", None) is None
+    earliest_wins = {"2026-05-20": 3, "2026-06-10": 1}
+    assert _pick_fallback_date(earliest_wins, "2026-04-01", None) == "2026-05-20"
+
+
+def test_as_of_fallback_without_filing_uses_sample_meeting_date() -> None:
+    """리뷰: 접수일을 모르는 캐시 경로(run_real_15)에서도 기준일이 비지 않는다."""
+    from kic_proxy_agent.tools.sec_ingest import _as_of_fallback
+
+    assert _as_of_fallback(None, "2026-05-14") == "2026-05-14"
+    assert _as_of_fallback(None, None) is None

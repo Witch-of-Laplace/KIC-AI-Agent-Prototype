@@ -293,6 +293,11 @@ def _mentioned(roster: list[DirectorRecord], sentence: str) -> list[DirectorReco
 
 _CEO_TITLE = re.compile(r"\bchief executive officer\b|\bCEO\b", re.IGNORECASE)
 _NOT_CURRENT = re.compile(r"\b(?:former|retired|interim|through|until)\b", re.IGNORECASE)
+# 자회사·사업부 CEO("CEO of Example Bank", "CEO, Consumer Division"), Deputy CEO는 이 회사 CEO가 아니다
+_NOT_COMPANY_CEO = re.compile(
+    r"\bdeputy\b|(?:chief executive officer|\bCEO)\b,?\s*(?:of\b|[^,;]*\b(?:division|segment|unit)\b)",
+    re.IGNORECASE,
+)
 
 
 def mark_active_ceo(ext: DirectorExtraction, comp: CompExtraction) -> None:
@@ -300,18 +305,21 @@ def mark_active_ceo(ext: DirectorExtraction, comp: CompExtraction) -> None:
 
     'Former'·'Interim'·'until' 직함은 현직으로 보지 않는다. 이미 값이 있으면 덮지 않는다.
     """
-    if not comp.rows:
-        return
+    if not comp.rows or not comp.table_doc_id:
+        return  # 원문 위치가 없으면 판정하지 않는다 (인용 없는 사실 금지)
     latest = max(r.year for r in comp.rows)
     for row in comp.rows:
-        if row.year != latest or not _CEO_TITLE.search(row.name) or _NOT_CURRENT.search(row.name):
+        if (
+            row.year != latest
+            or not _CEO_TITLE.search(row.name)
+            or _NOT_CURRENT.search(row.name)
+            or _NOT_COMPANY_CEO.search(row.name)
+        ):
             continue
         rec = _match(ext.directors, _trim_title(_clean_name(row.name)))
         if rec is not None and rec.is_active_ceo is None:
             rec.is_active_ceo = True
-            rec.sources["is_active_ceo"] = SourceRef(
-                doc_id=comp.table_doc_id or "", section=comp.section
-            )
+            rec.sources["is_active_ceo"] = SourceRef(doc_id=comp.table_doc_id, section=comp.section)
 
 
 def mentioned(roster: list[DirectorRecord], text: str) -> list[DirectorRecord]:

@@ -114,7 +114,18 @@ def _pick_fallback_date(
     ranked = sorted(ok.items(), key=lambda kv: -kv[1])
     if not ranked or (len(ranked) > 1 and ranked[0][1] == ranked[1][1]):
         return None
+    if ranked[0][0] != min(ok):
+        # 더 이른 후보가 있는데 늦은 날짜가 1등이면 기준일이 늦게 잡혀 그사이 결과가 섞일 수 있다
+        return None
     return ranked[0][0]
+
+
+def _as_of_fallback(filing: FilingMetadata | None, meeting_date: str | None) -> str | None:
+    """주총일을 못 읽었을 때 사전 Tier 자료 기준일: 위임장 접수일, 모르면 표본(N-PX) 주총일.
+
+    표본 주총일도 엄격히 이전(<) 자료만 쓰므로 그해 표결 결과는 빠진다 (#150 리뷰).
+    """
+    return filing.filing_date if filing is not None else meeting_date
 
 
 _BLOCK_TAG = re.compile(r"<\s*(?:br|/p|/div|/td|/tr|/h\d|/center)[^>]*>", re.IGNORECASE)
@@ -425,7 +436,7 @@ class EdgarSecProvider:
             contest_since=(
                 None if bundle.meeting_date or filing is None else _year_before(filing.filing_date)
             ),
-            as_of_fallback=filing.filing_date if filing is not None else None,
+            as_of_fallback=_as_of_fallback(filing, meeting_date),
         )
         # TSR(XBRL)·전년 지지율(8-K 5.07)을 인용 가능한 근거 조각으로 (#150)
         bundle = attach_fact_evidence(bundle, self.vote_results)
