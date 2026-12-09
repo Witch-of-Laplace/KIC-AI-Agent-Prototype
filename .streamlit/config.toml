@@ -1,0 +1,26 @@
+# 담당자 화면 테마 (#174): 발표자료와 같은 IBM Carbon 톤 — 흰 바탕, 회색 면, 파랑 강조
+[theme]
+base = "light"
+primaryColor = "#0F62FE"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F4F4F4"
+textColor = "#161616"
+borderColor = "#C6C6C6"
+linkColor = "#0F62FE"
+font = "'IBM Plex Sans KR':https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap"
+baseRadius = "small"
+showSidebarBorder = true
+# Tier 태그 색 (:orange-background 등): 1 주황, 2 파랑, 3 회색
+orangeBackgroundColor = "#FFD9BE"
+orangeTextColor = "#8A3800"
+blueBackgroundColor = "#D0E2FF"
+blueTextColor = "#0F62FE"
+grayBackgroundColor = "#E0E0E0"
+greenTextColor = "#198038"
+violetTextColor = "#8A3FFC"
+
+[theme.sidebar]
+backgroundColor = "#F4F4F4"
+
+[client]
+toolbarMode = "minimal"
