@@ -421,3 +421,140 @@ def test_pr2_proposal_scoped_retrieval_governance_window_and_auditor_hygiene(
     all_ls = mem_multi.query_lessons(AgendaType.SHAREHOLDER_PROPOSAL, only_confirmed=False)
     assert len({ls.lesson_id for ls in all_ls}) == 3
     assert len({cid[0] for cid in created}) == 3
+
+
+def test_scoped_chrome_footer_filter_and_replan_preserves_cited_evidence(tmp_path: Path) -> None:
+    from kic_proxy_agent.schemas import AgendaItem, Claim
+    from kic_proxy_agent.tools.retrieval import ReadOnlyToolkit
+
+    eng = RuleEngine()
+    ac = SampleSecProvider().fetch_meeting("acorp")
+
+    # 1. Scoped search drops running proxy footers, repeated 1-line chrome, and empty chunks; unscoped stays intact
+    docs = [
+        DocumentChunk(
+            doc_id="SEC-PROP-5-EMPTY",
+            section="Proposal 5: Share Repurchases Metrics",
+            page=140,
+            kind="section",
+            text="   ",
+        ),
+        DocumentChunk(
+            doc_id="SEC-PROP-5-FT-1",
+            section="Proposal 5: Share Repurchases Metrics",
+            page=140,
+            kind="table",
+            text="140 |  | 2025 Proxy Statement",
+        ),
+        *[
+            DocumentChunk(
+                doc_id=f"SEC-PROP-5-REP-{i}",
+                section="Proposal 5: Share Repurchases Metrics",
+                page=140 + i,
+                kind="table",
+                text=f"{140 + i} | Acme Corporation",
+            )
+            for i in range(3)
+        ],
+        DocumentChunk(
+            doc_id="SEC-PROP-5-BODY",
+            section="Proposal 5: Share Repurchases Metrics",
+            page=144,
+            kind="table",
+            text="Board statement in opposition: share repurchases do not distort executive metrics.",
+        ),
+    ]
+    tk = ReadOnlyToolkit(ac.model_copy(update={"documents": docs}), eng)
+    scoped_ids = [
+        e.doc_id
+        for e in tk.search_sections_and_footnotes(
+            "share repurchases metrics", top_k=2, anchor_proposal_prefix="PROP-5"
+        )
+    ]
+    assert scoped_ids == ["SEC-PROP-5-BODY"]
+    unscoped_ids = [
+        e.doc_id for e in tk.search_sections_and_footnotes("2025 Proxy Statement", top_k=2)
+    ]
+    assert "SEC-PROP-5-FT-1" in unscoped_ids
+
+    # 2. Non-SAY_ON_PAY replan preserves previously cited non-source doc while admitting >=1 new hit
+    replan_docs = [
+        DocumentChunk(
+            doc_id="SEC-PROP-4", section="Proposal 4", page=1, kind="section", text="Plan"
+        ),
+        *[
+            DocumentChunk(
+                doc_id=f"SEC-PROP-4-OLD-{i}",
+                section=f"Proposal 4 Old {i}",
+                page=i + 2,
+                kind="table",
+                text=f"old alpha{i} governance equity plan details table row {i}",
+            )
+            for i in range(4)
+        ],
+        *[
+            DocumentChunk(
+                doc_id=f"SEC-PROP-4-NEW-{i}",
+                section=f"Proposal 4 New {i}",
+                page=i + 10,
+                kind="table",
+                text=f"new dilution overhang burnrate zebra{i} reserve increase {i}",
+            )
+            for i in range(2)
+        ],
+    ]
+    m_rep = ac.model_copy(update={"documents": replan_docs})
+    ag_other = AgendaItem(
+        agenda_id="AG-4",
+        proposal_number="4",
+        agenda_type=AgendaType.OTHER,
+        title="2021 Equity Plan",
+        source_doc_ids=["SEC-PROP-4"],
+    )
+    seen_ev_ids: list[list[str]] = []
+
+    class _ReplanSpyLLM(MockAgentLLMClient):
+        def plan_investigation(self, *args, **kw):
+            qs = (
+                ["alpha0 alpha1", "alpha2 alpha3"]
+                if not kw.get("missing_queries")
+                else ["zebra0 dilution", "zebra1 burnrate"]
+            )
+            return (
+                super().plan_investigation(*args, **kw).model_copy(update={"planned_queries": qs})
+            )
+
+        def draft_votes(self, *args, **kw):
+            ids = [e.doc_id for e in kw["evidences"]]
+            seen_ev_ids.append(ids)
+            cited = "SEC-PROP-4-OLD-3" if "SEC-PROP-4-OLD-3" in ids else "SEC-PROP-4"
+            return [
+                d.model_copy(
+                    update={
+                        "claims": [
+                            Claim(statement="c", evidence_ids=[cited], rule_ids=["L1-GOV-01"])
+                        ]
+                    }
+                )
+                for d in super().draft_votes(*args, **kw)
+            ]
+
+        def audit_draft(self, *args, **kw):
+            if len(seen_ev_ids) == 1:
+                return AuditResult(
+                    passed=False,
+                    failure_type=AuditFailureType.MISSING_EVIDENCE,
+                    repair_action=RepairAction.REPLAN_SEARCH,
+                    confidence=0.6,
+                    notes="need dilution",
+                    missing_queries=["zebra0"],
+                )
+            return AuditResult(passed=True, confidence=0.85, notes="ok")
+
+    mem = LocalJsonMemoryStore(base_dir=tmp_path / "replan_cited")
+    g = ag_mod.build_agenda_graph(rule_engine=eng, llm=_ReplanSpyLLM(), memory=mem)
+    g.invoke({"meeting": m_rep, "agenda": ag_other, "quality_gate": run_quality_gate(m_rep)})
+    assert len(seen_ev_ids) == 2
+    assert "SEC-PROP-4-OLD-3" in seen_ev_ids[1]
+    assert any(d.startswith("SEC-PROP-4-NEW-") for d in seen_ev_ids[1])
+    assert len(seen_ev_ids[1]) <= 5  # 1 source + TIER_2 extra_cap(4)

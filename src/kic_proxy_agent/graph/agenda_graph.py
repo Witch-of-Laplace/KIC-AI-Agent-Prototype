@@ -358,13 +358,10 @@ def build_agenda_graph(
         search_turns_used = 0
         new_hits: list[EvidenceItem] = []
         seen_new: set[str] = set()
+        is_sop = agenda.agenda_type == AgendaType.SAY_ON_PAY
         if not budget.skip_investigation and plan.planned_queries:
             toolkit = _get_toolkit(meeting)
-            prop_anchor = (
-                None
-                if agenda.agenda_type == AgendaType.SAY_ON_PAY
-                else extract_proposal_anchor(agenda.source_doc_ids)
-            )
+            prop_anchor = None if is_sop else extract_proposal_anchor(agenda.source_doc_ids)
             search_kw: dict[str, Any] = {"prefer_footnotes": True, "top_k": 2}
             if prop_anchor is not None:
                 search_kw["anchor_proposal_prefix"] = prop_anchor
@@ -379,10 +376,20 @@ def build_agenda_graph(
                         seen_new.add(hit.doc_id)
                         new_hits.append(hit)
 
-        # 3. 기본 연결 문서는 전부 보존하고 추가 검색 근거만 Tier별 상한 적용(신규 히트 우선, #150)
+        # 3. 기본 연결 문서는 전부 보존하고 추가 검색 근거만 Tier별 상한 적용(#150)
+        # shortcut: SAY_ON_PAY은 #31 ResponseCache 보존 위해 기존 순서 유지, 본실험 종료 후 해제
         extra_cap = _MAX_RETRIEVED_BY_TIER.get(state["pre_tier"].pre_tier, 4)
         prev_non_src = [e for e in prev_evs if e.doc_id not in src_ids]
-        evidences = src_docs + (new_hits + prev_non_src)[:extra_cap]
+        draft = None if is_sop else state.get("selected_draft")
+        if draft is not None and prev_non_src:
+            cited_ids = {eid for claim in draft.claims for eid in claim.evidence_ids}
+            prev_cited = [e for e in prev_non_src if e.doc_id in cited_ids]
+            prev_uncited = [e for e in prev_non_src if e.doc_id not in cited_ids]
+            keep_cited = prev_cited[: max(0, extra_cap - (1 if new_hits else 0))]
+            extra = (keep_cited + new_hits + prev_uncited)[:extra_cap]
+        else:
+            extra = (new_hits + prev_non_src)[:extra_cap]
+        evidences = src_docs + extra
         added_count = sum(1 for e in evidences if e.doc_id not in prev_ids)
 
         memory.append_audit_log(
