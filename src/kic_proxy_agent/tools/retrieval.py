@@ -40,13 +40,16 @@ _CHROME_PAGE_RE = re.compile(
 
 
 def _chrome_signature(doc: DocumentChunk) -> str | None:
-    """빈 청크 또는 짧은 1줄 페이지 머리·꼬리표(table) 정규화 키 반환."""
+    """빈 청크, 짧은 1줄 페이지 머리·꼬리표(table), 또는 'Table of Contents' 링크 청크 키 반환."""
     txt = doc.text.strip()
     if not txt:
         return ""
-    if doc.kind != "table" or len(txt) > 80 or "\n" in txt or any(c in txt for c in "☐☑☒"):
+    if len(txt) > 80 or "\n" in txt or any(c in txt for c in "☐☑☒"):
         return None
-    return " ".join(_CHROME_PAGE_RE.sub(" ", txt).lower().split())
+    sig = " ".join(_CHROME_PAGE_RE.sub(" ", txt).lower().split())
+    if doc.kind == "table" or (doc.kind == "section" and sig == "table of contents"):
+        return sig
+    return None
 
 
 _STOPWORDS = frozenset(
