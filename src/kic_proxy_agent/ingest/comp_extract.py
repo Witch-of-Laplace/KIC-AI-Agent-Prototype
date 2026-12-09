@@ -30,7 +30,11 @@ COLUMNS: list[tuple[str, re.Pattern[str]]] = [
     # 붙임표 대신 en dash "Non–Equity" (PSTG)·줄바꿈 없는 하이픈 U+2011 "Non‑Equity" (ABBV)도
     (
         "non_equity_incentive",
-        re.compile(r"non[-\u2010-\u2014\s]*(equity|stock) incentive", re.IGNORECASE),
+        # "Non-Equity Plan Compensation" (MANH)\u00b7"Non-Equity Plan Incentive \u2026" (MRNA)\ub3c4 (#150)
+        re.compile(
+            r"non[-\u2010-\u2014\s]*(?:(?:equity|stock) (?:plan )?incentive|equity plan)",
+            re.IGNORECASE,
+        ),
     ),
     # "Change in Actuarial Present Value of Accumulated Benefits" (TPL)도 연금 가치 변동 열
     (
@@ -42,8 +46,20 @@ COLUMNS: list[tuple[str, re.Pattern[str]]] = [
     ("director_fees", re.compile(r"fees earned", re.IGNORECASE)),
     # "Restricted Stock Units"·"Stock Options" (UTHR)도 주식·옵션 보상 열
     # "RSUs ($)" (SMR)도 주식 보상 열, "Option/SAR Awards" (L)도 옵션 보상 열
-    ("stock_awards", re.compile(r"stock awards?|restricted stock|\bRSUs?\b", re.IGNORECASE)),
-    ("option_awards", re.compile(r"option(?:/SARs?)? awards?|stock options?", re.IGNORECASE)),
+    # "SHARE BASED AWARDS"·"OPTION BASED AWARDS" (WCN), "SAR Awards" (EOG)도 (#150)
+    (
+        "stock_awards",
+        re.compile(
+            r"stock awards?|restricted stock|\bRSUs?\b|share[- ]based awards?", re.IGNORECASE
+        ),
+    ),
+    (
+        "option_awards",
+        re.compile(
+            r"option(?:/SARs?)? awards?|stock options?|\bSARs? awards?|option[- ]based awards?",
+            re.IGNORECASE,
+        ),
+    ),
     # 머리말 뒤에 붙은 각주 숫자("Bonus1 ($)", WFC)도 같은 열
     ("salary", re.compile(r"\bsalary(?![a-z])", re.IGNORECASE)),
     ("bonus", re.compile(r"\bbonus(?![a-z])", re.IGNORECASE)),
@@ -54,7 +70,36 @@ COMPONENTS = [k for k, _ in COLUMNS if k not in ("name", "year", "total", "total
 # 값 없는 칸: —, $— (AXON), N/A, -0- (UDR)
 _DASH = re.compile(r"^\$?\s*(?:[—–-]+|N/?A|-0-)$", re.IGNORECASE)
 _SUP = "⁽⁾⁰¹²³⁴⁵⁶⁷⁸⁹"  # 위 첨자 각주 "⁽²⁾" (DASH)
-_MARKERS = re.compile(rf"\(\d{{1,2}}\)|[*†‡§{_SUP}]")
+# 이름 뒤 글자 붙은 각주 "(5a, 5b)" (NTAP, #150)도 마커
+_MARKERS = re.compile(rf"\(\d{{1,2}}[a-z]?(?:,\s*\d{{1,2}}[a-z]?)*\)|[*†‡§{_SUP}]")
+# 머리행 아래 단위만 적힌 줄의 칸: "($)", "($) (1)", "$" (JKHY·MKTX)
+_UNIT_ONLY = re.compile(r"^\(?\$\)?(?:\s*\(\d{1,2}\))*$")
+# 회계연도 표기 "FY23"·"FY 2023"·"2022-23"(끝 연도) (LOGI·PG)
+_FY = re.compile(
+    r"^FY\s*'?(\d{2}|\d{4})$|^((?:19|20)\d{2})\s*[-–/]\s*(\d{2}|\d{4})$", re.IGNORECASE
+)
+
+
+# 구성 항목 머리 칸 아래 소계 칸: "Total(3)", "Total Stock Awards", "Aggregate" (PWR)
+_SUBTOTAL = re.compile(r"^total\b|\baggregate\b|\bsub-?total\b|\bsum\b", re.IGNORECASE)
+
+
+def _year_label(raw: str) -> int | None:
+    m = _FY.match(_txt(raw))
+    if not m:
+        return None
+    if m[1]:
+        if len(m[1]) == 4:
+            return int(m[1])
+        yy = int(m[1])  # 올해+1 이후 두 자리는 1900년대 ("FY99")
+        return (2000 if yy <= date.today().year % 100 + 1 else 1900) + yy
+    start, end = int(m[2]), m[3]
+    if len(end) == 4:
+        return int(end)
+    year = start // 100 * 100 + int(end)
+    return year + 100 if year < start else year  # "1999-00" → 2000
+
+
 # 각주 마커만 든 칸: "(4)", "(5) (6)" (ASTS), "⁽²⁾" (DASH), 두 칸으로 쪼개진 "(2" + ")" (NET)
 _MARK_ONLY = re.compile(rf"^(?:\(\d{{1,2}}\)?|\([a-z]\)|\)|[*†‡§{_SUP}]|\s)+$")
 _TRAIL_MARKS = re.compile(r"(?<=[\d)])\s*(?:\(\d{1,2}\)|\([a-z]\)|[*†‡§])+$")
@@ -257,6 +302,51 @@ def _year_gap(table: ParsedTable, r: int, cols: list[tuple[int, str | None]]) ->
 
 
 def _header(table: ParsedTable) -> _Head | None:
+    head = _header_raw(table)
+    return _with_parent_keys(table, head) if head else None
+
+
+def _with_parent_keys(table: ParsedTable, head: _Head) -> _Head:
+    """열 KEY를 모르는 머리 칸이 위 줄의 여러 열에 걸친 구성 항목 머리 칸 아래 있으면 그 KEY를 잇는다.
+
+    "Stock Awards" 아래 "Restricted Stock Award" | "Performance Share Unit" (EG),
+    "Performance-based" | "Time Vested" (FANG). 같은 KEY 칸들의 값은 _merge가 더한다 (#150).
+    """
+    hr, cols = head
+    grid = table.grid
+    if len(grid) != len(table.rows) or len(grid[hr]) != len(table.rows[hr]):
+        return head
+    # 이름·연도 열까지 덮는 칸(표 전체 폭 설명 줄 등)은 구성 항목 머리 칸이 아니다
+    fixed = [grid[hr][c] for c, k in cols if k in ("name", "year")]
+
+    def parent(c: int) -> tuple[int, int, str | None] | None:
+        s, e = grid[hr][c]
+        for i in range(hr - 1, max(-1, hr - _HEADER_STACK), -1):
+            if len(grid[i]) != len(table.rows[i]):
+                return None
+            for (ps, pe), t in zip(grid[i], table.rows[i], strict=True):
+                if ps <= s and e <= pe and pe - ps > e - s and _kind(t):
+                    if any(ps < fe and fs < pe for fs, fe in fixed):
+                        return None
+                    return ps, pe, _key_of(_txt(t))
+        return None
+
+    parents = {c: parent(c) for c, _ in cols}
+    out = []
+    for c, key in cols:
+        p = parents[c]
+        if p is not None and p[2] in COMPONENTS:
+            if _SUBTOTAL.search(_txt(table.rows[hr][c])):
+                key = (
+                    "total_supplemental"  # 그 머리 칸의 소계 (PWR 'Total(3)') — 다시 더하지 않는다
+                )
+            elif key is None:
+                key = p[2]
+        out.append((c, key))
+    return hr, out
+
+
+def _header_raw(table: ParsedTable) -> _Head | None:
     """Year·Total 열이 있는 첫 행 → (행 번호, [(칸 번호, 열 KEY)]) (빈 칸·통화 기호 칸 제외).
 
     한 줄 머리말이 없으면 여러 줄로 쌓인 머리말(_stacked)을, 그것도 없으면 Year 머리말 없이
@@ -601,6 +691,8 @@ def _parse_rows(table: ParsedTable) -> CompExtraction:
     for r in range(hr + 1 + _sub_head_rows(table, hr), len(table.rows)):
         if not any(_kind(t) == "val" for t in table.rows[r]):
             continue  # 값 없는 행: 열 기호 줄 "(a) (b) …"·마커만 있는 줄
+        if all(_UNIT_ONLY.match(_txt(t)) for t in table.rows[r] if _kind(t) == "val"):
+            continue  # 머리행 아래 단위 줄 "($) ($) (1) …" (JKHY·MKTX, #150)
         lay = _layout(table, head, r, carry=bool(people))
         texts = [_txt(t) for t in table.rows[r] if _kind(t) == "val"]
         title_only = len(texts) == 1 and _TEXT_ONLY.match(texts[0]) and not _DASH.match(texts[0])
@@ -641,6 +733,8 @@ def _parse_rows(table: ParsedTable) -> CompExtraction:
                 v = _value(table, r, c, (hr, hc), mk)
                 vals[key] = _merge(vals[key], v) if key in vals else v
         year = vals.pop("year", None)
+        if year is not None and year.amount is None and (fy := _year_label(year.raw)):
+            year = year.model_copy(update={"amount": float(fy)})  # "FY23"·"2022-23" (LOGI·PG)
         if (
             people
             and pending is None
