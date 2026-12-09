@@ -80,14 +80,24 @@ _FY = re.compile(
 )
 
 
+# 구성 항목 머리 칸 아래 소계 칸: "Total(3)", "Total Stock Awards", "Aggregate" (PWR)
+_SUBTOTAL = re.compile(r"^total\b|\baggregate\b|\bsub-?total\b|\bsum\b", re.IGNORECASE)
+
+
 def _year_label(raw: str) -> int | None:
     m = _FY.match(_txt(raw))
     if not m:
         return None
     if m[1]:
-        return int(m[1]) if len(m[1]) == 4 else 2000 + int(m[1])
-    end = m[3]
-    return int(end) if len(end) == 4 else int(m[2][:2]) * 100 + int(end)
+        if len(m[1]) == 4:
+            return int(m[1])
+        yy = int(m[1])  # 올해+1 이후 두 자리는 1900년대 ("FY99")
+        return (2000 if yy <= date.today().year % 100 + 1 else 1900) + yy
+    start, end = int(m[2]), m[3]
+    if len(end) == 4:
+        return int(end)
+    year = start // 100 * 100 + int(end)
+    return year + 100 if year < start else year  # "1999-00" → 2000
 
 
 # 각주 마커만 든 칸: "(4)", "(5) (6)" (ASTS), "⁽²⁾" (DASH), 두 칸으로 쪼개진 "(2" + ")" (NET)
@@ -306,21 +316,32 @@ def _with_parent_keys(table: ParsedTable, head: _Head) -> _Head:
     grid = table.grid
     if len(grid) != len(table.rows) or len(grid[hr]) != len(table.rows[hr]):
         return head
+    # 이름·연도 열까지 덮는 칸(표 전체 폭 설명 줄 등)은 구성 항목 머리 칸이 아니다
+    fixed = [grid[hr][c] for c, k in cols if k in ("name", "year")]
+
+    def parent(c: int) -> tuple[int, int, str | None] | None:
+        s, e = grid[hr][c]
+        for i in range(hr - 1, max(-1, hr - _HEADER_STACK), -1):
+            if len(grid[i]) != len(table.rows[i]):
+                return None
+            for (ps, pe), t in zip(grid[i], table.rows[i], strict=True):
+                if ps <= s and e <= pe and pe - ps > e - s and _kind(t):
+                    if any(ps < fe and fs < pe for fs, fe in fixed):
+                        return None
+                    return ps, pe, _key_of(_txt(t))
+        return None
+
+    parents = {c: parent(c) for c, _ in cols}
     out = []
     for c, key in cols:
-        if key is None:
-            s, e = grid[hr][c]
-            for i in range(hr - 1, max(-1, hr - _HEADER_STACK), -1):
-                if len(grid[i]) != len(table.rows[i]):
-                    break
-                parents = [
-                    _key_of(_txt(t))
-                    for (ps, pe), t in zip(grid[i], table.rows[i], strict=True)
-                    if ps <= s and e <= pe and pe - ps > e - s and _kind(t)
-                ]
-                if parents:
-                    key = parents[0] if parents[0] in COMPONENTS else None
-                    break
+        p = parents[c]
+        if p is not None and p[2] in COMPONENTS:
+            if _SUBTOTAL.search(_txt(table.rows[hr][c])):
+                key = (
+                    "total_supplemental"  # 그 머리 칸의 소계 (PWR 'Total(3)') — 다시 더하지 않는다
+                )
+            elif key is None:
+                key = p[2]
         out.append((c, key))
     return hr, out
 

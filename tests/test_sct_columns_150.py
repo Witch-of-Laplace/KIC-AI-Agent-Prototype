@@ -103,3 +103,49 @@ def test_lettered_footnote_after_name_is_removed() -> None:
     ex = extract_sct(parse_def14a(html))
     assert ex.confidence == "high", ex.issues
     assert ex.rows[0].name.startswith("George Kurian Chief")
+
+
+def _spanning(sub: list[str], values: list[str], *, extra_top: str = "") -> str:
+    top = (
+        extra_top
+        + "<tr><td></td><td></td><td></td>"
+        + f"<td colspan='{len(sub)}'>Stock Awards ($)</td><td></td></tr>"
+    )
+    head = _row("Name and Principal Position", "Year", "Salary ($)", *sub, "Total ($)")
+    return _sct(top + head, _row("Jane Roe Chief Executive Officer", "2025", *values))
+
+
+@pytest.mark.parametrize("subtotal", ["Total(3) ($)", "Aggregate ($)", "Total Stock Awards ($)"])
+def test_subtotal_under_spanning_head_is_not_added_twice(subtotal: str) -> None:
+    """리뷰: PWR처럼 'Stock Awards' 아래 PSUs | RSUs | 소계가 있으면 소계를 다시 더하지 않는다."""
+    html = _spanning(["PSUs ($)", "RSUs ($)", subtotal], ["1,000", "300", "200", "500", "1,500"])
+    ex = extract_sct(parse_def14a(html))
+    v = ex.rows[0].values
+    assert v["total"].amount == 1_500
+    assert v["stock_awards"].amount == 500
+
+
+def test_full_width_note_above_header_is_not_a_parent() -> None:
+    """리뷰: 표 전체 폭 설명 줄('Stock awards reflect …')이 직함 열에 KEY를 주지 않는다."""
+    note = "<tr><td colspan='7'>Stock awards reflect grant date fair value</td></tr>"
+    head = _row(
+        "Name",
+        "Principal Position",
+        "Year",
+        "Salary ($)",
+        "Bonus ($)",
+        "Option Awards ($)",
+        "Total ($)",
+    )
+    body = _row("Jane Roe", "Chief Executive Officer", "2025", "1,000", "200", "300", "1,500")
+    ex = extract_sct(parse_def14a(_sct(note + head, body)))
+    assert ex.confidence == "high", ex.issues
+
+
+@pytest.mark.parametrize(("raw", "year"), [("FY99", 1999), ("1999-00", 2000), ("FY25", 2025)])
+def test_two_digit_years_keep_their_century(raw: str, year: int) -> None:
+    html = _sct(
+        HEAD, _row("Jane Roe Chief Executive Officer", raw, "1,000,000", "500,000", "1,500,000")
+    )
+    ex = extract_sct(parse_def14a(html))
+    assert ex.rows and ex.rows[0].year == year, ex.issues
