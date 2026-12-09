@@ -33,6 +33,22 @@ _DOC_PROP_NUM_RE = re.compile(r"(?:^|-)PROP-(\d+)(?=-|$)", re.IGNORECASE)
 _QUERY_PROP_NUM_RE = re.compile(
     r"\b(?:proposals?|prop|items?)\s*(?:no\.?\s*|#\s*)?(\d+)\b", re.IGNORECASE
 )
+_CHROME_PAGE_RE = re.compile(
+    r"\b(?:\d{1,3}|[ivxlcdm]{1,5}|[a-z]-\d{1,3})\b|[\u200b|•·\-—–]+",
+    re.IGNORECASE,
+)
+
+
+def _chrome_signature(doc: DocumentChunk) -> str | None:
+    """빈 청크 또는 짧은 1줄 페이지 머리·꼬리표(table) 정규화 키 반환."""
+    txt = doc.text.strip()
+    if not txt:
+        return ""
+    if doc.kind != "table" or len(txt) > 80 or "\n" in txt or any(c in txt for c in "☐☑☒"):
+        return None
+    return " ".join(_CHROME_PAGE_RE.sub(" ", txt).lower().split())
+
+
 _STOPWORDS = frozenset(
     {"the", "of", "and", "to", "in", "for", "a", "an", "is", "are", "was", "were"}
     | {"with", "by", "on", "at", "from", "as", "that", "this", "be", "or"}
@@ -199,6 +215,15 @@ class ReadOnlyToolkit:
                 m.group(1) if (m := _DOC_PROP_NUM_RE.search(doc.doc_id)) else None
             )
 
+        chrome_sigs = [_chrome_signature(doc) for doc in self._docs]
+        sig_counts = Counter(sig for sig in chrome_sigs if sig)
+        self._is_chrome_chunk: list[bool] = [
+            sig is not None
+            and (
+                sig in ("", "table of contents") or "proxy statement" in sig or sig_counts[sig] >= 3
+            )
+            for sig in chrome_sigs
+        ]
         self._avgdl = (sum(self._doc_len) / len(self._doc_len)) if self._doc_len else 1.0
 
     def get_valid_doc_ids(self) -> set[str]:
@@ -279,9 +304,16 @@ class ReadOnlyToolkit:
         rrf: dict[int, float] = {}
         candidates: set[int] = set()
 
+        # shortcut: #31 SAY_ON_PAY ResponseCache 보존 위해 anchor_proposal_prefix가 있을 때만 제외, 본실험 후 전역 확대 및 def14a_parser 이전
+        skip_chrome = anchor_num is not None
+
         def _add_rank_list(indices_scores: list[tuple[int, float]], weight: float) -> None:
             indices_scores.sort(key=lambda pair: pair[1], reverse=True)
-            for rank, (idx, _) in enumerate(indices_scores, start=1):
+            rank = 0
+            for idx, _ in indices_scores:
+                if skip_chrome and self._is_chrome_chunk[idx]:
+                    continue
+                rank += 1
                 candidates.add(idx)
                 rrf[idx] = rrf.get(idx, 0.0) + weight / (rrf_k + rank)
 
@@ -300,7 +332,11 @@ class ReadOnlyToolkit:
 
         if q_fn_nums:
             for i, anchors in enumerate(self._fn_anchors):
-                if self._docs[i].kind == "footnote" and (q_fn_nums & anchors):
+                if (
+                    self._docs[i].kind == "footnote"
+                    and (q_fn_nums & anchors)
+                    and not (skip_chrome and self._is_chrome_chunk[i])
+                ):
                     candidates.add(i)
 
         if not candidates:
