@@ -28,7 +28,16 @@ def _llm_mode(llm: Any) -> str:
 
 def _slice_cost(tracker: Any, start: int, end: int, n_meetings: int) -> dict[str, Any]:
     if tracker is None:
-        return {"calls": 0, "billed_krw": 0.0, "uncached_krw": 0.0, "avg_per_meeting_krw": 0.0}
+        return {
+            "calls": 0,
+            "input_tokens": 0,
+            "output_tokens": 0,
+            "avg_input_tokens_per_meeting": 0.0,
+            "avg_output_tokens_per_meeting": 0.0,
+            "billed_krw": 0.0,
+            "uncached_krw": 0.0,
+            "avg_per_meeting_krw": 0.0,
+        }
     recs = tracker.records()[start:end]
 
     def _uncached_krw(r: Any) -> float:
@@ -43,11 +52,18 @@ def _slice_cost(tracker: Any, start: int, end: int, n_meetings: int) -> dict[str
             usd_to_krw=tracker.usd_to_krw,
         )[1]
 
-    uncached = sum(_uncached_krw(r) for r in recs if r.provider != "mock")
+    non_mock = [r for r in recs if r.provider != "mock"]
+    in_tok = sum(r.input_tokens for r in non_mock)
+    out_tok = sum(r.output_tokens for r in non_mock)
+    uncached = sum(_uncached_krw(r) for r in non_mock)
     return {
         "calls": len(recs),
-        "live_calls": sum(1 for r in recs if not r.cached and r.provider != "mock"),
+        "live_calls": sum(1 for r in non_mock if not r.cached),
         "cache_hits": sum(1 for r in recs if r.cached),
+        "input_tokens": in_tok,
+        "output_tokens": out_tok,
+        "avg_input_tokens_per_meeting": round(in_tok / n_meetings, 1) if n_meetings else 0.0,
+        "avg_output_tokens_per_meeting": round(out_tok / n_meetings, 1) if n_meetings else 0.0,
         "billed_krw": round(sum(r.cost_krw for r in recs), 4),
         "uncached_krw": round(uncached, 4),
         "avg_per_meeting_krw": round(uncached / n_meetings, 2) if n_meetings else 0.0,
@@ -137,6 +153,7 @@ def run_eval_report(
     ablation_limit: int | None = None,
     perturb_limit: int = 0,
     delta_yoy_pct: float = 35.0,
+    b3_details_out: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """#31·#32 전 항목을 B3→B2'→B2 순으로 단일 패스 실행·집계한다 (B3 결과를 전 지표에 재사용)."""
     from kic_proxy_agent.engine.baselines import (
@@ -162,7 +179,7 @@ def run_eval_report(
     baselines["B1+"], baseline_cases["B1+"] = bm.run_b1_plus(mtgs, labels, rule_engine=rule_engine)
     # 2. B3를 가장 먼저 실행해 핵심 지표와 #33 50건 표본 추출을 우선 확보 (#150, #31)
     b0 = len(tracker.records()) if tracker is not None else 0
-    b3_details: list[dict[str, Any]] = []
+    b3_details: list[dict[str, Any]] = b3_details_out if b3_details_out is not None else []
     m_b3, cases_b3 = bm.run_agenda_eval(
         mtgs,
         labels,
@@ -472,7 +489,12 @@ def render_markdown_report(payload: dict[str, Any]) -> str:
         paired_line,
         *br_note,
         f"- 오류 요약: 반대 미포착 `{err['missed_against_count']}`건 · 찬성 과잉 검토 `{err['over_reviewed_for_count']}`건 · 재계획 `{err['replan_triggered_count']}`건 · 판단 보류 `{err['deferred_count']}`건",
-        f"- B3 단독 비용: 호출 `{b3_cost['calls']}`회 · 비캐시 환산 `{b3_cost['uncached_krw']}`원 (주총당 평균 `{b3_cost['avg_per_meeting_krw']}`원)",
+        f"- B3 단독 비용: 호출 `{b3_cost['calls']}`회 · 비캐시 환산 `{b3_cost['uncached_krw']}`원 (주총당 평균 `{b3_cost['avg_per_meeting_krw']}`원)"
+        + (
+            f" · 평균 토큰 입력 `{b3_cost.get('avg_input_tokens_per_meeting', 0.0):,.1f}` / 출력 `{b3_cost.get('avg_output_tokens_per_meeting', 0.0):,.1f}`"
+            if (b3_cost.get("input_tokens") or b3_cost.get("output_tokens"))
+            else ""
+        ),
         "",
         ab_hdr,
         "| 구성 | 포착률(%) | Δ포착(%p) | 사람 검토(%) | Δ검토(%p) | 평균 호출 |",
@@ -566,6 +588,7 @@ def main(argv: list[str] | None = None) -> int:
         llm = RealAgentLLMClient(
             force_mock=not args.live, use_cache=args.live, load_dotenv=args.live
         )
+        partial_b3: list[dict[str, Any]] = []
         try:
             payload = run_eval_report(
                 mtgs,
@@ -579,13 +602,37 @@ def main(argv: list[str] | None = None) -> int:
                 ablation_limit=args.ablation_limit,
                 perturb_limit=args.perturb_limit,
                 delta_yoy_pct=args.delta_yoy,
+                b3_details_out=partial_b3,
             )
         except ClaudeCLIQuotaError as exc:
             sm = llm.cost_tracker.summary()
+            saved_note = ""
+            if args.out is not None and partial_b3:
+                partial_path = args.out.with_suffix(".partial_b3.json")
+                _write_text(
+                    partial_path,
+                    json.dumps(
+                        {
+                            "partial": True,
+                            "completed_b3_cases": len(partial_b3),
+                            "elapsed_cost_summary": _slice_cost(
+                                llm.cost_tracker,
+                                0,
+                                len(llm.cost_tracker.records()),
+                                len(partial_b3),
+                            ),
+                            "b3_details": partial_b3,
+                        },
+                        ensure_ascii=False,
+                        indent=2,
+                    ),
+                )
+                saved_note = f"완료된 B3 {len(partial_b3)}건 스냅샷 저장: {partial_path}\n"
             print(
                 f"[한도 중단] Claude 구독 사용량 한도 도달: {exc}\n"
                 f"누적 호출 {sm['total_calls']}회 (live {sm['live_calls']}, cache {sm['cache_hits']}) · "
                 f"신규 정가 환산 ${sm['total_cost_usd']:.4f} ({sm['total_cost_krw']:,.0f}원)\n"
+                f"{saved_note}"
                 "이미 완료된 호출은 data/cache/llm/에 캐시되었습니다. "
                 "한도 초기화 후 동일 명령을 재실행하면 캐시 히트로 이어서 진행됩니다.",
                 file=sys.stderr,

@@ -474,6 +474,13 @@ class MockAgentLLMClient:
         audit_feedback: str | None = None,
     ) -> list[VoteDraft]:
         doc_ids = {e.doc_id for e in evidences}
+        non_empty_ev_ids = {e.doc_id for e in evidences if e.snippet.strip()}
+        non_empty_src = (
+            [d for d in agenda.source_doc_ids if d in non_empty_ev_ids]
+            or [e.doc_id for e in evidences if e.snippet.strip()][:1]
+            or agenda.source_doc_ids
+            or sorted(doc_ids)
+        )
         all_prec_ids = list(
             dict.fromkeys(
                 p.precedent_id
@@ -508,7 +515,6 @@ class MockAgentLLMClient:
                 if (raw_yoy is not None and raw_yoy >= 20.0)
                 else (f"{raw_yoy:+.1f}% YoY 변동" if raw_yoy is not None else "변동(원문 미확정)")
             )
-            non_empty_ev_ids = {e.doc_id for e in evidences if e.snippet.strip()}
             table_id = (
                 next((d for d in agenda.source_doc_ids if d in non_empty_ev_ids), None)
                 or next((e.doc_id for e in evidences if e.snippet.strip()), None)
@@ -676,7 +682,7 @@ class MockAgentLLMClient:
             fn_ids = [e.doc_id for e in evidences if e.kind == "footnote"]
             unexcused_low_att = att_below_75 and not fn_ids
             rights_issue = bool(facts.get("shareholder_rights_issue"))
-            src_ids = agenda.source_doc_ids or sorted(doc_ids)
+            src_ids = non_empty_src
 
             if overboarded or rights_issue or unexcused_low_att:
                 ev_ids = sorted(set(src_ids + fn_ids))
@@ -748,7 +754,7 @@ class MockAgentLLMClient:
 
         # 3~4. 외부감사인 · 정관 변경 · 주주제안 · 기타 안건 (안건 유형별 조항 매핑·수치 창작 금지)
         else:
-            ev_ids = agenda.source_doc_ids or sorted(doc_ids)
+            ev_ids = non_empty_src
 
             def _mk(
                 vote: VoteChoice,

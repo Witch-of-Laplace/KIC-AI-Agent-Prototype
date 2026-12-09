@@ -558,3 +558,156 @@ def test_scoped_chrome_footer_filter_and_replan_preserves_cited_evidence(tmp_pat
     assert "SEC-PROP-4-OLD-3" in seen_ev_ids[1]
     assert any(d.startswith("SEC-PROP-4-NEW-") for d in seen_ev_ids[1])
     assert len(seen_ev_ids[1]) <= 5  # 1 source + TIER_2 extra_cap(4)
+
+
+def test_report_tokens_partial_save_and_hygiene_fixes(tmp_path, monkeypatch) -> None:
+    """_slice_cost 토큰 집계, 한도 중단 부분 저장, section TOC 필터, 0건 재탐색 정규화, Mock 빈 출처 회피."""
+    import json
+
+    from eval import report as rep_mod
+    from kic_proxy_agent.engine.quality_gate import run_quality_gate
+    from kic_proxy_agent.engine.tier_engine import RuleEngine
+    from kic_proxy_agent.graph import agenda_graph as ag_mod
+    from kic_proxy_agent.llm.claude_cli import ClaudeCLIQuotaError
+    from kic_proxy_agent.llm.client import MockAgentLLMClient
+    from kic_proxy_agent.llm.runtime import CostTracker
+    from kic_proxy_agent.schemas import (
+        AgendaItem,
+        AgendaType,
+        AuditFailureType,
+        AuditResult,
+        DocumentChunk,
+        EvidenceItem,
+        InvestigationPlan,
+        MeetingBundle,
+        RepairAction,
+        SearchBudget,
+        VoteChoice,
+        VoteDraft,
+    )
+    from kic_proxy_agent.tools.memory import LocalJsonMemoryStore
+    from kic_proxy_agent.tools.retrieval import _chrome_signature
+
+    # 1. _slice_cost: mock 제외, live + cached non-mock 토큰 합계·평균 집계
+    tr = CostTracker()
+    tr.record("claude", "claude_cli", "sonnet", "plan", 1000, 200, cached=False, cost_usd=0.01)
+    tr.record("claude", "claude_cli", "sonnet", "draft", 3000, 600, cached=True, cost_usd=0.03)
+    tr.record("claude", "mock", "mock", "audit", 9999, 9999, cached=False)
+    sl = rep_mod._slice_cost(tr, 0, 3, 2)
+    assert sl["input_tokens"] == 4000 and sl["output_tokens"] == 800
+    assert sl["avg_input_tokens_per_meeting"] == 2000.0
+    assert sl["avg_output_tokens_per_meeting"] == 400.0
+    assert rep_mod._slice_cost(None, 0, 0, 1)["input_tokens"] == 0
+
+    # 2. eval.report.main: 한도 중단 시 완료된 B3 스냅샷(.partial_b3.json) 기록
+    out_json = tmp_path / "r.json"
+    monkeypatch.setattr(rep_mod.bm, "load_real_eval_dataset", lambda *a, **kw: ([], {}))
+
+    def _boom(*a, **kw):
+        kw["b3_details_out"].append({"case_id": "MTG:AG-1", "predicted_vote": "against"})
+        raise ClaudeCLIQuotaError("limit reached")
+
+    monkeypatch.setattr(rep_mod, "run_eval_report", _boom)
+    rc = rep_mod.main(["run", "--batch-dir", str(tmp_path), "--only-b3", "--out", str(out_json)])
+    assert rc == 2
+    snap = json.loads(out_json.with_suffix(".partial_b3.json").read_text(encoding="utf-8"))
+    assert snap["partial"] is True and snap["completed_b3_cases"] == 1
+
+    # 3. _chrome_signature: 짧은 section 'Table of Contents'는 제거, 일반 section 제목은 유지
+    toc = DocumentChunk(doc_id="S-1", section="P", page=1, text="Table of Contents", kind="section")
+    hdr = DocumentChunk(doc_id="S-2", section="P", page=1, text="Executive Summary", kind="section")
+    assert _chrome_signature(toc) == "table of contents"
+    assert _chrome_signature(hdr) is None
+
+    # 4. node_finalize_tier: 재탐색 신규 근거 0건 단락 시 repair_action을 ESCALATE_TIER1로 정규화
+    ag_o = AgendaItem(
+        agenda_id="AG-1",
+        proposal_number="4",
+        title="Plan",
+        agenda_type=AgendaType.OTHER,
+        source_doc_ids=["SEC-PROP-4"],
+    )
+    mtg = MeetingBundle(
+        meeting_id="MTG-Z",
+        cik="0000000002",
+        company_name="Z Corp",
+        ticker="ZCRP",
+        meeting_date="2026-05-01",
+        filing_url="https://example.com",
+        filing_hash="z",
+        collected_at="2026-04-01T00:00:00Z",
+        documents=[
+            DocumentChunk(
+                doc_id="SEC-PROP-4", section="P4", page=1, text="Plan text body", kind="section"
+            )
+        ],
+        agendas=[ag_o],
+    )
+
+    class _ZeroNewLLM(MockAgentLLMClient):
+        def plan_investigation(self, *args, **kw):
+            return (
+                super()
+                .plan_investigation(*args, **kw)
+                .model_copy(update={"planned_queries": ["nonexistenttokenxyz"]})
+            )
+
+        def draft_votes(self, *args, **kw):
+            return [
+                VoteDraft(
+                    agenda_id="AG-1",
+                    recommended_vote=VoteChoice.FOR,
+                    confidence=0.6,
+                    summary="ok",
+                    claims=[],
+                    counter_argument="c",
+                )
+            ]
+
+        def audit_draft(self, *args, **kw):
+            return AuditResult(
+                passed=False,
+                failure_type=AuditFailureType.MISSING_EVIDENCE,
+                repair_action=RepairAction.REPLAN_SEARCH,
+                confidence=0.55,
+                notes="missing",
+                missing_queries=["nonexistenttokenxyz"],
+            )
+
+    mem = LocalJsonMemoryStore(base_dir=tmp_path / "zero_new")
+    res = ag_mod.build_agenda_graph(rule_engine=RuleEngine(), llm=_ZeroNewLLM(), memory=mem).invoke(
+        {"meeting": mtg, "agenda": ag_o, "quality_gate": run_quality_gate(mtg)}
+    )["result"]
+    assert res.audit.repair_action == RepairAction.ESCALATE_TIER1
+
+    # 5. MockAgentLLMClient.draft_votes: 비보수 안건에서 빈 source_doc_id 건너뛰기
+    ag_aud = AgendaItem(
+        agenda_id="AG-2",
+        proposal_number="3",
+        title="Ratify Auditor",
+        agenda_type=AgendaType.AUDITOR_RATIFICATION,
+        source_doc_ids=["SEC-PROP-3", "SEC-AUDIT-FEES-TABLE-1"],
+    )
+    evs = [
+        EvidenceItem(
+            doc_id="SEC-PROP-3", section="P3", page=1, snippet="   ", kind="section", score=1.0
+        ),
+        EvidenceItem(
+            doc_id="SEC-AUDIT-FEES-TABLE-1",
+            section="Fees",
+            page=2,
+            snippet="Audit fees $17.4M",
+            kind="table",
+            score=1.0,
+        ),
+    ]
+    plan = InvestigationPlan(
+        agenda_id="AG-2",
+        hypothesis="h",
+        required_evidence=[],
+        planned_queries=[],
+        mapped_rule_ids=["L3-AUD-01"],
+        budget=SearchBudget(max_search_turns=0, draft_samples=1, skip_investigation=True),
+    )
+    draft = MockAgentLLMClient().draft_votes(ag_aud, plan, evs, [], [], [])[0]
+    assert draft.claims[0].evidence_ids == ["SEC-AUDIT-FEES-TABLE-1"]

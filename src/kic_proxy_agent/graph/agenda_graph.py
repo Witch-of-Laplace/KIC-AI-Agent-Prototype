@@ -707,11 +707,14 @@ def build_agenda_graph(
             final_tier = escalate_tier(final_tier, Tier.TIER_1)
             judgment_deferred = True
             reasons.append("이전 초안 패스 합의도 낮음(<0.70) -> 판단 보류 및 Tier 1 유지")
+        audit = state["audit"]
         if (
             state.get("replan_count", 0) > 0
             and state.get("evidences_added_on_replan", 0) == 0
-            and not state["audit"].passed
+            and not audit.passed
         ):
+            if audit.repair_action == RepairAction.REPLAN_SEARCH:
+                audit = audit.model_copy(update={"repair_action": RepairAction.ESCALATE_TIER1})
             reasons.append("재탐색 신규 근거 0건 -> 동일 근거 재작성 생략 후 보류 확정")
 
         result = AgendaAnalysisResult(
@@ -721,7 +724,7 @@ def build_agenda_graph(
             evidences=state.get("evidences", []),
             draft_samples=state["draft_samples"],
             selected_draft=state["selected_draft"],
-            audit=state["audit"],
+            audit=audit,
             final_tier=final_tier,
             tier_escalation_reasons=reasons,
             replan_count=state.get("replan_count", 0),
