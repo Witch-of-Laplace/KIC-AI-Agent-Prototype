@@ -216,12 +216,15 @@ def connect_pretier_inputs(
     vote_results: list[MeetingVoteResult] | None = None,
     submissions: dict[str, Any] | None = None,
     contest_since: str | None = None,
+    as_of_fallback: str | None = None,
     directors: DirectorLookup | None = None,
     include_abstentions: bool = True,
 ) -> tuple[MeetingBundle, PreTierInputsReport]:
     """수집·추출 결과를 사전 Tier 입력에 채운 MeetingBundle 사본과 출처 보고를 돌려준다.
 
     주어지지 않은 입력은 건드리지 않는다. 품질 게이트(#15)는 이 결과에 그대로 돌린다.
+    `as_of_fallback`(위임장 접수일): 주총일을 못 읽었을 때 기준일. 없으면 가장 최근 자료를 쓰게 되어
+    올해 표결 결과가 '전년 지지율'로 들어간다 (#150).
     """
     report = PreTierInputsReport()
     as_of: str | None = None
@@ -232,6 +235,9 @@ def connect_pretier_inputs(
             report.warnings.append(
                 f"주총일 {meeting.meeting_date!r}이 YYYY-MM-DD가 아님 — 날짜 기준 계산 생략"
             )
+    if as_of is None and as_of_fallback:
+        as_of = date.fromisoformat(as_of_fallback).isoformat()
+        report.warnings.append(f"주총일 없음 — 위임장 접수일 {as_of} 이전 자료만 사용")
     update: dict[str, Any] = {}
 
     if holdings is not None:

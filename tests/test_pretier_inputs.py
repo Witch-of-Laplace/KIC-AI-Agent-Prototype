@@ -318,3 +318,21 @@ def test_no_inputs_returns_unchanged_meeting() -> None:
     base = _meeting(SOP, DIR)
     meeting, report = connect_pretier_inputs(base)
     assert meeting == base and report.warnings == []
+
+
+def test_missing_meeting_date_uses_filing_date_so_this_years_result_does_not_leak() -> None:
+    """#150: 주총일을 못 읽으면 위임장 접수일 이전 자료만 쓴다 (올해 표결 결과·주총 뒤 13F 제외)."""
+    prev = _sop_result(660, 340, 0, "2025-05-14", "0000000002-25-000001")
+    this_year = _sop_result(950, 50, 0, "2026-05-13", "0000000002-26-000001")
+    holdings = [_holding("00000AA11", 5.0, "2025-12-31"), _holding("00000AA11", 40.0, "2026-03-31")]
+    undated = _meeting(SOP, date="")
+    meeting, _ = connect_pretier_inputs(
+        undated, vote_results=[prev, this_year], holdings=holdings, as_of_fallback="2026-04-01"
+    )
+    assert meeting.agendas[0].prior_year_support_pct == 66.0
+    assert meeting.kic_holding_weight_bps == 5.0
+    # 주총일을 읽었으면 그 날짜가 우선이다
+    dated, _ = connect_pretier_inputs(
+        _meeting(SOP), vote_results=[prev, this_year], as_of_fallback="2025-01-01"
+    )
+    assert dated.agendas[0].prior_year_support_pct == 66.0

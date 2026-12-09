@@ -28,7 +28,11 @@ from kic_proxy_agent.ingest.additional_filings import build_additional_filing_ev
 from kic_proxy_agent.ingest.agenda_builder import build_agendas
 from kic_proxy_agent.ingest.comp_extract import CompExtraction, CompFallback, extract_sct
 from kic_proxy_agent.ingest.def14a_parser import ParsedDef14A, parse_def14a
-from kic_proxy_agent.ingest.director_extract import DirectorExtraction, extract_directors
+from kic_proxy_agent.ingest.director_extract import (
+    DirectorExtraction,
+    extract_directors,
+    mark_active_ceo,
+)
 from kic_proxy_agent.ingest.edgar_client import EdgarClient, EdgarError, sha256_hex
 from kic_proxy_agent.ingest.edgar_filings import (
     CompanyFilings,
@@ -84,8 +88,50 @@ def _pick_near(candidates: list[str], anchor: str | None) -> tuple[str | None, l
     return best, [c for c in candidates if c not in ok]
 
 
+def _pick_fallback_date(
+    mentions: dict[str, int], filing: str | None, anchor: str | None
+) -> str | None:
+    """보조 후보 중 범위(접수일~+270일, 접수일을 모르면 표본일 ±45일) 안에서 가장 많이 나온 날짜.
+
+    1등이 동점이면 고르지 않는다: 주총일이 하루라도 늦으면 당해 KIC 투표가 선례로 섞인다.
+    """
+    if filing:
+        f = date.fromisoformat(filing)
+        ok = {
+            d: n
+            for d, n in mentions.items()
+            if 0 <= (date.fromisoformat(d) - f).days <= MAX_DAYS_FILING_TO_MEETING
+        }
+    elif anchor:
+        a = date.fromisoformat(anchor)
+        ok = {
+            d: n
+            for d, n in mentions.items()
+            if abs((date.fromisoformat(d) - a).days) <= MEETING_DATE_TOLERANCE_DAYS
+        }
+    else:
+        return None
+    ranked = sorted(ok.items(), key=lambda kv: -kv[1])
+    if not ranked or (len(ranked) > 1 and ranked[0][1] == ranked[1][1]):
+        return None
+    if ranked[0][0] != min(ok):
+        # 더 이른 후보가 있는데 늦은 날짜가 1등이면 기준일이 늦게 잡혀 그사이 결과가 섞일 수 있다
+        return None
+    return ranked[0][0]
+
+
+def _as_of_fallback(filing: FilingMetadata | None, meeting_date: str | None) -> str | None:
+    """주총일을 못 읽었을 때 사전 Tier 자료 기준일: 위임장 접수일, 모르면 표본(N-PX) 주총일.
+
+    표본 주총일도 엄격히 이전(<) 자료만 쓰므로 그해 표결 결과는 빠진다 (#150 리뷰).
+    """
+    return filing.filing_date if filing is not None else meeting_date
+
+
 _BLOCK_TAG = re.compile(r"<\s*(?:br|/p|/div|/td|/tr|/h\d|/center)[^>]*>", re.IGNORECASE)
 _REGISTRANT_LABEL = re.compile(r"\(?\s*Name of Registrant as Specified", re.IGNORECASE)
+_NAME_OF_TAIL = re.compile(r"\(\s*Name of\s*$", re.IGNORECASE)
+_REGISTRANT_HEAD = re.compile(r"Registrant as Specified", re.IGNORECASE)
 _NAME_NOISE = frozenset(
     [
         "the",
@@ -118,6 +164,10 @@ def contest_registrant(body: bytes) -> str | None:
         for ln in text.split("\n")
     ]
     lines = [ln for ln in lines if ln]
+    # 표지 문구가 "(Name of" / "Registrant as Specified …" 두 줄로 나뉜 원문 (CSCO·OC DFAN14A, #150)
+    for i in range(len(lines) - 1, 0, -1):
+        if _NAME_OF_TAIL.search(lines[i - 1]) and _REGISTRANT_HEAD.match(lines[i]):
+            lines[i - 1 : i + 1] = [f"{lines[i - 1]} {lines[i]}"]
     for i, ln in enumerate(lines):
         if m := _REGISTRANT_LABEL.search(ln):
             head = ln[: m.start()].strip(" (")
@@ -327,6 +377,12 @@ class EdgarSecProvider:
             )
         else:
             parsed.meeting_date, dropped = _pick_near(parsed.meeting_date_candidates, meeting_date)
+        if not parsed.meeting_date:
+            parsed.meeting_date = _pick_fallback_date(
+                parsed.meeting_date_mentions,
+                filing.filing_date if filing is not None else None,
+                meeting_date,
+            )
         if meeting_date and parsed.meeting_date:
             gap = abs(
                 (date.fromisoformat(parsed.meeting_date) - date.fromisoformat(meeting_date)).days
@@ -339,6 +395,7 @@ class EdgarSecProvider:
                 )
         comp = self.comp_extractions[meeting_id] = extract_sct(parsed, self.comp_fallback)
         dirs = self.director_extractions[meeting_id] = extract_directors(parsed)
+        mark_active_ceo(dirs, comp)
         built = build_agendas(parsed, directors=dirs, comp=comp)
         self.agenda_warnings[meeting_id] = built.warnings
         if dropped and filing is not None:
@@ -379,6 +436,7 @@ class EdgarSecProvider:
             contest_since=(
                 None if bundle.meeting_date or filing is None else _year_before(filing.filing_date)
             ),
+            as_of_fallback=_as_of_fallback(filing, meeting_date),
         )
         # TSR(XBRL)·전년 지지율(8-K 5.07)을 인용 가능한 근거 조각으로 (#150)
         bundle = attach_fact_evidence(bundle, self.vote_results)

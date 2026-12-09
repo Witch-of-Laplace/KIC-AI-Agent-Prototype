@@ -63,3 +63,16 @@ def test_other_registrant_contest_filing_dropped_with_warning() -> None:
 def test_own_or_unreadable_contest_filing_kept() -> None:
     assert _forms(OWN_DFAN) == ["DEF 14A", "DFAN14A"]
     assert _forms(None) == ["DEF 14A", "DFAN14A"]  # 원문을 못 읽으면 위험 쪽(경쟁 유지)
+
+
+def test_registrant_label_wrapped_over_two_lines() -> None:
+    """#150 실원문(CSCO→Splunk·OC→Masonite DFAN14A): '(Name of' 다음 줄에 'Registrant as Specified'."""
+    body = (
+        b"<p>Filed by the Registrant &#9744;</p><p>MASONITE INTERNATIONAL CORP</p>"
+        b"<p>(Name of<br>Registrant as Specified In Its Charter)</p>"
+        b"<p>OWENS CORNING</p><p>(Name of Person(s) Filing Proxy Statement,"
+        b" if other than the Registrant)</p>"
+    )
+    assert contest_registrant(body) == "MASONITE INTERNATIONAL CORP"
+    inline = b"<div>Splunk Inc. (Name of</div><div>Registrant as Specified in its Charter)</div>"
+    assert contest_registrant(inline) == "Splunk Inc."
