@@ -113,7 +113,10 @@ def test_l2_comp_01_fires_on_pay_jump_and_tsr_below_peer() -> None:
     out = enrich_say_on_pay(_say_on_pay(), parsed, extract_sct(parsed))
     assert out.extracted_facts["ceo_pay_yoy_pct"] == 116.0
     pre = _pre(out)
-    assert "L2-COMP-01" in pre.triggered_rule_ids and pre.pre_tier == Tier.TIER_1
+    assert "L2-COMP-01" in pre.triggered_rule_ids
+    # #150 결정 3: Tier를 올리지 않는 조사 힌트 (조사 예산은 Tier 2)
+    assert pre.pre_tier == Tier.TIER_3 and "L2-COMP-01" in pre.triggered_red_flags
+    assert any("조사 힌트" in r for r in pre.reasons)
 
 
 def test_l2_comp_01_not_fired_when_tsr_above_peer() -> None:
