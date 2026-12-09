@@ -31,8 +31,8 @@ def fired_by_vote(year: int) -> dict[str, list[set[str]]]:
         m = MeetingBundle.model_validate_json(path.read_text(encoding="utf-8"))
         day, vote = labels[int(m.cik)]
         sop = [a for a in m.agendas if a.agenda_type == AgendaType.SAY_ON_PAY]
-        # 주총일이 다르거나 보수안이 정확히 1건이 아니면 투표와 짝지을 수 없다
-        if (m.meeting_date and m.meeting_date != day) or len(sop) != 1:
+        # 주총일이 없거나 다르거나 보수안이 정확히 1건이 아니면 투표와 짝지을 수 없다
+        if m.meeting_date != day or len(sop) != 1:
             continue
         pre = engine.evaluate_pre_tier(m, sop[0], run_quality_gate(m))
         out[vote].append(set(pre.triggered_rule_ids))

@@ -47,8 +47,8 @@ pre_tier_policy:
   tier3_random_sample_rate: 0.10
 
 # 보수 레드 플래그 6종 (기획서 p.6)
-# min_tier 3 = Tier를 올리지 않고 조사 힌트로만 쓴다(조사는 Tier 2 예산). 2024~25 KIC 보수안 투표 192건
-# (반대 68·찬성 124, 평가·파일럿 회사 제외)에서 두 해 모두 반대를 가려낸 플래그가 없었다 (#150).
+# min_tier 3 = Tier를 올리지 않고 조사 힌트로만 쓴다(조사는 Tier 2 예산). 2024~25 KIC 보수안 투표 178건
+# (반대 64·찬성 114, 평가·파일럿 회사 제외)에서 두 해 모두 반대를 가려낸 플래그가 없었다 (#150).
 # RF-COMP-04는 그 표본에 0건이라 판단 근거가 없어 Tier 1을 유지한다.
 compensation_red_flags:
   - flag_id: "RF-COMP-01"
@@ -198,7 +198,7 @@ rules:
     thresholds:
       ceo_pay_yoy_pct: 20.0
     default_action: "against"
-    # 조사 힌트 (#150): 2024 반대 17.2%·찬성 12.1%, 2025 반대 10.3%·찬성 12.3% — 해마다 뒤집혀
+    # 조사 힌트 (#150): 2024 반대 14.8%·찬성 12.9%, 2025 반대 10.8%·찬성 11.5% — 두 해 모두
     # 1.25배 분리 기준 미달 (scripts/calibrate_red_flags.py). Tier는 올리지 않고 조사 예산만 Tier 2
     min_tier: 3
 

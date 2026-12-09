@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from kic_proxy_agent.engine.quality_gate import run_quality_gate
-from kic_proxy_agent.engine.tier_engine import RuleEngine
+from kic_proxy_agent.engine.tier_engine import RuleEngine, escalate_tier
 from kic_proxy_agent.llm.client import wrap_untrusted_document
 from kic_proxy_agent.schemas import MeetingBundle, Tier, VoteChoice
 
@@ -104,7 +104,8 @@ def predict_b1(
                     m.meeting_id,
                     a.agenda_id,
                     VoteChoice.AGAINST if hits else VoteChoice.FOR,
-                    tier=pre.pre_tier,
+                    # 반대 권고는 최소 Tier 2 (finalize_tier와 같은 규칙, 조사 힌트만 켜진 반대 포함 #150)
+                    tier=escalate_tier(pre.pre_tier, Tier.TIER_2) if hits else pre.pre_tier,
                     rule_ids=hits,
                 )
             )
