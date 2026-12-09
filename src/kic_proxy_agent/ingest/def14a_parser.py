@@ -81,6 +81,24 @@ _MEETING = re.compile(
     # 앞에 단어가 붙은 "Record Date:"·"Grant Date:"(TSLA 2018 보상)는 제외
     r"|(?<![A-Za-z] )(?<![A-Za-z])(?:When|Date)\s*:\s*(?:[A-Z][a-z]+day,\s+)?([A-Z][a-z]+ \d{1,2}, \d{4})"
 )
+# 보조 주총일(#150): "will be held on" 꼴이 없을 때 시각(9:00 a.m.) 옆 날짜를 센다.
+# 안내 칸 "DATE AND TIME May 20, 2026 9:00 a.m."·대문자 월 "APRIL 30, 2026"·"held virtually on" 등.
+_MONTHS = "January|February|March|April|May|June|July|August|September|October|November|December"
+_ANY_DATE = re.compile(rf"\b({_MONTHS})\s+(\d{{1,2}})\s*,?\s+(20\d\d)\b", re.IGNORECASE)
+_CLOCK = re.compile(r"\b\d{1,2}(?::\d\d)?\s*[ap]\.?\s?m\b\.?|\bnoon\b", re.IGNORECASE)
+_LATE_CLOCK = re.compile(r"\b1[01]:59\b")  # 전자투표·등록 마감 시각
+_MEETING_WORD = re.compile(r"meeting|date and time|time and date|\bwhen\b|\bdate\b", re.IGNORECASE)
+# 주총일이 아닌 날짜: 기준일·발송일·회계연도 말, 위임장·주주제안 마감 (PAYC·AON 실원문)
+_NOT_MEETING = re.compile(
+    r"record\s+date|close of business|on or about|mail\w*|first (?:sent|made|distributed)"
+    r"|dated|filed|as of|ended|through",
+    re.IGNORECASE,
+)
+_DEADLINE = re.compile(
+    r"\b(?:received|no later than|at or before|prior to|submit\w*|proposals?|nominations?"
+    r"|must be|deadline|vot(?:e|es|ing) (?:by|until)|until)\b",
+    re.IGNORECASE,
+)
 _MAX_HEADING = 150
 # 굵지 않은 안건 헤딩(글자 크기·색으로만 구분, 표 첫 행 등): "ITEM 1— ELECTION OF DIRECTORS",
 # "PROPOSAL NO. 1: ...", "Proposal 4 – ...". 나머지 글이 제목처럼(소문자 일반 단어가 적게) 보일 때만.
@@ -170,6 +188,30 @@ class XbrlFact(BaseModel):
     col: int | None = None
 
 
+def meeting_date_mentions(text: str) -> dict[str, int]:
+    """주총 문맥에서 시각과 함께 나온 날짜(ISO)별 등장 횟수. 마감·기준일 날짜는 세지 않는다."""
+    t = re.sub(r"[\s\u200b\ufeff\xa0]+", " ", text)
+    out: dict[str, int] = {}
+    for m in _ANY_DATE.finditer(t):
+        try:
+            day = datetime.strptime(f"{m[1].title()} {m[2]} {m[3]}", "%B %d %Y").date()
+        except ValueError:
+            continue
+        before, after = t[max(0, m.start() - 60) : m.start()], t[m.end() : m.end() + 45]
+        near = before[-35:] + " " + after
+        if (
+            _NOT_MEETING.search(before[-40:])
+            or _DEADLINE.search(t[max(0, m.start() - 140) : m.start()])
+            or not _CLOCK.search(near)
+            or _LATE_CLOCK.search(near)
+            or not _MEETING_WORD.search(t[max(0, m.start() - 150) : m.end() + 60])
+        ):
+            continue
+        key = day.isoformat()
+        out[key] = out.get(key, 0) + 1
+    return out
+
+
 class ParsedDef14A(BaseModel):
     sections: list[Section] = Field(default_factory=list)
     tables: list[ParsedTable] = Field(default_factory=list)
@@ -179,6 +221,8 @@ class ParsedDef14A(BaseModel):
     meeting_date: str | None = None  # 원문 "will be held on May 14, 2026" → ISO
     # 주총일 후보 전부(오름차순). 접수일 기준 범위 판단은 provider가 한다(다음 해 주총 안내 등)
     meeting_date_candidates: list[str] = Field(default_factory=list)
+    # 보조 후보 {날짜: 횟수}: 위 후보가 없을 때만 provider가 쓴다 (#150)
+    meeting_date_mentions: dict[str, int] = Field(default_factory=dict)
 
     def section(self, key: str) -> Section | None:
         return next((s for s in self.sections if s.key == key), None)
@@ -902,6 +946,7 @@ def parse_def14a(html: str | bytes, prefix: str = "SEC") -> ParsedDef14A:
         except ValueError:
             continue
     out.meeting_date_candidates = sorted({d.isoformat() for d in dates})
+    out.meeting_date_mentions = meeting_date_mentions(full)
     if dates:
         out.meeting_date = min(dates).isoformat()
     return out

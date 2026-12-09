@@ -12,11 +12,14 @@
 from __future__ import annotations
 
 import re
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, Field
 
 from kic_proxy_agent.ingest.def14a_parser import ParsedDef14A, ParsedTable, parse_number
+
+if TYPE_CHECKING:
+    from kic_proxy_agent.ingest.comp_extract import CompExtraction
 
 _NAME_HDR = re.compile(
     r"^(?:name|director|nominee|board\s+member)s?\b|^board\s+of\s+directors\W*$", re.IGNORECASE
@@ -195,13 +198,16 @@ class DirectorRecord(BaseModel):
     # 위원회 표가 그림이라 committees를 못 읽은 회사(TMO)용 (#144)
     comp_report_chair: bool = False
     attendance_pct: float | None = None
+    # 이 회사 현직 CEO: 보수 요약표 최근 연도의 CEO 행 (#150). 다른 회사 CEO는 읽지 않는다
+    is_active_ceo: bool | None = None
     attendance_below_75: bool | None = None  # 수치 없이 "at least 75%"/"fewer than 75%"만 있을 때
     sources: dict[str, SourceRef] = Field(default_factory=dict)  # 필드 이름 → 원문 위치
 
     def to_extracted_facts(self) -> dict[str, Any]:
         """AgendaItem.extracted_facts 형식 (L1-DIR-02·03 / L3-DIR-01·02 입력 키)."""
         facts: dict[str, Any] = {"director_name": self.name}
-        for key in ("is_independent", "outside_boards", "attendance_pct", "attendance_below_75"):
+        keys = ("is_independent", "outside_boards", "attendance_pct", "attendance_below_75")
+        for key in (*keys, "is_active_ceo"):
             if getattr(self, key) is not None:
                 facts[key] = getattr(self, key)
         if self.outside_board_names:
@@ -283,6 +289,29 @@ def _mentioned(roster: list[DirectorRecord], sentence: str) -> list[DirectorReco
         if r.name in sentence or (unique and re.search(rf"\b{re.escape(surname)}\b", sentence)):
             out.append(r)
     return out
+
+
+_CEO_TITLE = re.compile(r"\bchief executive officer\b|\bCEO\b", re.IGNORECASE)
+_NOT_CURRENT = re.compile(r"\b(?:former|retired|interim|through|until)\b", re.IGNORECASE)
+
+
+def mark_active_ceo(ext: DirectorExtraction, comp: CompExtraction) -> None:
+    """보수 요약표 최근 연도에 CEO로 실린 이사를 현직 CEO로 표시한다 (L3-DIR-02 겸직 2곳 기준, #150).
+
+    'Former'·'Interim'·'until' 직함은 현직으로 보지 않는다. 이미 값이 있으면 덮지 않는다.
+    """
+    if not comp.rows:
+        return
+    latest = max(r.year for r in comp.rows)
+    for row in comp.rows:
+        if row.year != latest or not _CEO_TITLE.search(row.name) or _NOT_CURRENT.search(row.name):
+            continue
+        rec = _match(ext.directors, _trim_title(_clean_name(row.name)))
+        if rec is not None and rec.is_active_ceo is None:
+            rec.is_active_ceo = True
+            rec.sources["is_active_ceo"] = SourceRef(
+                doc_id=comp.table_doc_id or "", section=comp.section
+            )
 
 
 def mentioned(roster: list[DirectorRecord], text: str) -> list[DirectorRecord]:
