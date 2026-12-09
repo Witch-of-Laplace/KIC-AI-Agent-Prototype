@@ -119,8 +119,8 @@ def _clean_snippet(text: str, limit: int = 240) -> str:
 
 
 def _loc_link(loc: dict) -> str:
-    label = f"{loc['section']} p.{loc['page']}"
-    return f"[{_md(label)}]({loc['url']})" if loc.get("url") else _md(label)
+    label = _md(f"{loc['section']} p.{loc['page']}").replace("[", "\\[").replace("]", "\\]")
+    return f"[{label}]({loc['url']})" if loc.get("url") else label
 
 
 def _render_card(meeting, res) -> None:
