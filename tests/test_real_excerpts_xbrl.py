@@ -40,14 +40,16 @@ def test_well_original_excerpt_is_high_and_matched() -> None:
     assert rec.status == "matched" and rec.ceo_total_comp_sct_usd == 821_090_355
 
 
-def test_well_equal_values_on_low_confidence_table_stay_missing_with_reason() -> None:
-    """WELL: PEO 행 Total = XBRL(821,090,355)이지만 다른 행 합계가 깨진 표는 믿지 않는다."""
+def test_well_other_row_sum_error_still_matches_peo() -> None:
+    """WELL: 다른 행(Chaudhri) 합계만 깨지고 PEO 행 Total = XBRL(821,090,355)이면 matched (#150 결정 1).
+
+    표 신뢰도는 low로 남아 문제를 숨기지 않는다."""
     parsed = parse_def14a(_well_low())
     ex = extract_sct(parsed)
     assert ex.confidence == "low" and any("Chaudhri" in i and "합계" in i for i in ex.issues)
     rec = reconcile_xbrl(parsed, ex)
     assert rec.ceo_total_comp_sct_usd == rec.ceo_total_comp_xbrl_usd == 821_090_355
-    assert rec.status == "missing" and "신뢰도 low" in (rec.missing_reason or "")
+    assert rec.status == "matched" and rec.missing_reason is None
 
 
 def test_well_matches_once_sct_table_is_clean() -> None:
@@ -65,7 +67,7 @@ def test_well_matches_once_sct_table_is_clean() -> None:
     assert rec.ceo_total_comp_sct_usd == rec.ceo_total_comp_xbrl_usd == 821_090_355
 
 
-def test_well_gate_forces_tier1_with_reason() -> None:
+def test_well_gate_passes_when_only_other_rows_are_bad() -> None:
     parsed = parse_def14a(_well_low())
     ex = extract_sct(parsed)
     sop = AgendaItem(
@@ -89,8 +91,7 @@ def test_well_gate_forces_tier1_with_reason() -> None:
         agendas=[enrich_say_on_pay(sop, parsed, ex)],
     )
     gate = run_quality_gate(m)
-    assert "PROP-2" in gate.forced_tier1_agenda_ids
-    assert any("XBRL 보수 숫자 대조 실패" in r and "신뢰도 low" in r for r in gate.reasons)
+    assert gate.passed and "PROP-2" not in gate.forced_tier1_agenda_ids, gate.reasons
 
 
 def test_lly_tampered_sct_total_is_not_matched() -> None:

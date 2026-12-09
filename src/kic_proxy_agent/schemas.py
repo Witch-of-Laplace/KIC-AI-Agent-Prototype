@@ -64,6 +64,8 @@ class PeoReconciliation(BaseModel):
     cap_xbrl_usd: float | None = None
     status: str = "missing"  # "matched" | "mismatch" | "missing"
     missing_reason: str | None = None
+    # 대조 허용치: 기본 $1,000, XBRL이 반올림 정밀도(decimals=-5 등)를 밝히면 그 반 단위까지 (#150)
+    tolerance_usd: float | None = None
 
 
 class XBRLReconciliation(BaseModel):
