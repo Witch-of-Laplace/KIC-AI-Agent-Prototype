@@ -26,20 +26,25 @@ from kic_proxy_agent.schemas import (
 XBRL_TOLERANCE_USD = 1000.0  # $1,000 초과 차이면 대조 실패
 
 
-def _tolerance(facts: list[XbrlFact | None]) -> float:
+XBRL_ROUNDING_CAP = 0.005  # 반올림 허용치 상한: 값의 0.5% (decimals 오태그로 아무 값이나 맞지 않게)
+
+
+def _tolerance(fact: XbrlFact | None) -> float:
     """대조 허용치: $1,000, XBRL 사실이 반올림 정밀도를 밝히면(decimals=-5 → 10만 단위) 그 반 단위.
 
     DKNG: SCT 22,621,941 ↔ XBRL 22,600,000 (decimals=-5). 공시가 밝힌 정밀도 안이면 같은 값 (#150).
+    decimals를 잘못 단 사실(-6·-9)로 큰 차이가 맞지 않게 값의 0.5%를 넘지 않는다.
     """
-    tol = XBRL_TOLERANCE_USD
-    for f in facts:
-        try:
-            d = int(f.decimals) if f is not None and f.decimals not in (None, "INF") else None
-        except ValueError:
-            d = None
-        if d is not None and d < 0:
-            tol = max(tol, 0.5 * 10 ** (-d))
-    return tol
+    if fact is None or fact.value is None:
+        return XBRL_TOLERANCE_USD
+    try:
+        d = int(fact.decimals) if fact.decimals not in (None, "INF") else None
+    except ValueError:
+        d = None
+    if d is None or d >= 0:
+        return XBRL_TOLERANCE_USD
+    cap = XBRL_ROUNDING_CAP * abs(fact.value)
+    return max(XBRL_TOLERANCE_USD, min(0.5 * 10 ** (-d), cap))
 
 
 def _row_issue_owner(issue: str, ex: CompExtraction) -> SctRow | None:
@@ -47,15 +52,15 @@ def _row_issue_owner(issue: str, ex: CompExtraction) -> SctRow | None:
     return next((r for r in ex.rows if issue.startswith(f"{r.name} {r.year}:")), None)
 
 
-def _only_other_rows_bad(ex: CompExtraction, peo_names: set[str]) -> bool:
-    """표 신뢰도가 low인 원인이 모두 PEO 아닌 행(다른 임원·지난 연도)의 행 단위 문제인가 (#150 결정 1).
+def _only_other_rows_bad(ex: CompExtraction, peo: SctRow) -> bool:
+    """표 신뢰도가 low인 원인이 모두 그 PEO 행이 아닌 행(다른 임원·PEO의 지난 연도)의 행 단위 문제인가.
 
-    표 단위 문제가 하나라도 있으면 행을 잘못 나눴을 수 있으므로 False.
+    표 단위 문제가 하나라도 있으면 행을 잘못 나눴을 수 있으므로 False (#150 결정 1).
     """
     if not ex.issues:
         return False
     owners = [_row_issue_owner(i, ex) for i in ex.issues]
-    return all(o is not None for o in owners)
+    return all(o is not None and (o.name, o.year) != (peo.name, peo.year) for o in owners)
 
 
 PEO_TOTAL = "ecd:PeoTotalCompAmt"
@@ -235,13 +240,13 @@ def _check_peo(
     cap: XbrlFact | None,
     latest: int | None,
     member: str | None = None,
-    duplicates: list[float] | None = None,
+    duplicates: list[XbrlFact] | None = None,
 ) -> PeoReconciliation:
     """PEO 한 명의 대조. 값·표·행·연도 중 하나라도 믿을 수 없으면 missing.
 
     duplicates: 같은 멤버·연도 중복 사실 값 — 하나라도 SCT와 허용치 넘게 다르면 mismatch.
     """
-    tol = _tolerance([total])
+    tol = _tolerance(total)
     sct_value = row.values.get("total")
     sct = sct_value.amount if sct_value else None
     xbrl = total.value if total else None
@@ -252,7 +257,7 @@ def _check_peo(
         reason = f"{row.year} 회계연도·PEO의 ecd:PeoTotalCompAmt 없음"
     elif any(i.startswith(f"{row.name} {row.year}:") for i in ex.issues):
         reason = "PEO 행 추출 문제"
-    elif ex.confidence != "high" and not _only_other_rows_bad(ex, {row.name}):
+    elif ex.confidence != "high" and not _only_other_rows_bad(ex, row):
         # 다른 행의 합계 오류만 있으면 PEO 행은 XBRL로 따로 확인한다 (#150 결정 1)
         reason = "SCT 표 추출 신뢰도 low (값 비교 보류)"
     elif row.year != latest:
@@ -260,8 +265,12 @@ def _check_peo(
     if reason:
         status = "missing"
     else:
-        values = [xbrl, *(duplicates or [])]
-        far = any(abs(sct - v) > tol for v in values)
+        # 중복 사실은 각자 밝힌 정밀도로 대조한다
+        pairs = [
+            (xbrl, tol),
+            *((f.value, _tolerance(f)) for f in duplicates or [] if f.value is not None),
+        ]
+        far = any(abs(sct - v) > t for v, t in pairs)
         status = "mismatch" if far else "matched"
     return PeoReconciliation(
         name=row.name,
@@ -334,7 +343,7 @@ def _peo_checks(
             return [], f"{year} 회계연도 PEO {m}의 SCT 행을 하나로 특정 못 함"
         total = _member_fact(parsed, PEO_TOTAL, year, m)
         cap = _member_fact(parsed, PEO_CAP, year, m)
-        dups = [f.value for f in _member_facts(parsed, PEO_TOTAL, year, m) if f.value is not None]
+        dups = [f for f in _member_facts(parsed, PEO_TOTAL, year, m) if f.value is not None]
         checks.append(_check_peo(parsed, ex, row, total, cap, latest, m, dups))
     if not checks:
         return [], f"{year} 회계연도 PEO 멤버 사실이 모두 0·nil"

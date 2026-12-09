@@ -48,3 +48,32 @@ def test_rounded_xbrl_outside_precision_still_mismatches() -> None:
     m = _meeting(_rounded("10,700,000"))
     assert m.xbrl_reconciliation.status == "mismatch"
     assert _pre_tier(m) == Tier.TIER_1
+
+
+def test_mis_tagged_large_rounding_is_capped() -> None:
+    """리뷰: decimals=-6·-9 오태그로 큰 차이가 맞지 않게 허용치는 값의 0.5%를 넘지 않는다."""
+    for d in ("-6", "-9"):
+        tag = XBRL_25.replace('decimals="0"', f'decimals="{d}"')
+        m = _meeting(HTML.replace(f"{XBRL_25}10,800,000", f"{tag}10,000,000"))
+        assert m.xbrl_reconciliation.status == "mismatch", d
+        assert m.xbrl_reconciliation.peo_reconciliations[0].tolerance_usd == 50_000
+
+
+def test_inf_or_bad_decimals_keep_default_tolerance() -> None:
+    for d in ("INF", "x"):
+        tag = XBRL_25.replace('decimals="0"', f'decimals="{d}"')
+        m = _meeting(HTML.replace(f"{XBRL_25}10,800,000", f"{tag}10,800,000"))
+        assert m.xbrl_reconciliation.peo_reconciliations[0].tolerance_usd == 1_000
+
+
+def test_other_row_issue_plus_table_level_issue_blocks() -> None:
+    m = _meeting(CFO_BAD.replace("<td>&#8212;</td><td>500,000</td>", "<td>500,000</td>"))
+    assert not run_quality_gate(m).passed and _pre_tier(m) == Tier.TIER_1
+
+
+def test_peo_previous_year_row_error_passes() -> None:
+    """결정 1: PEO의 지난 연도 행만 합계가 깨지면 최근 연도 PEO 값은 XBRL로 확인해 통과."""
+    m = _meeting(HTML.replace("<td>950,000</td>", "<td>960,000</td>"))
+    assert m.agendas[0].extracted_facts["sct"]["confidence"] == "low"
+    assert m.xbrl_reconciliation.status == "matched"
+    assert run_quality_gate(m).passed
