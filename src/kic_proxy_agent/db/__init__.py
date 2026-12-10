@@ -11,6 +11,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
+from kic_proxy_agent.db.file_checkpointer import FileCheckpointSaver
 from kic_proxy_agent.tools.memory import LocalJsonMemoryStore, MemoryStore
 
 
@@ -44,13 +45,15 @@ def open_checkpointer(*, dsn: str | None = None) -> Iterator[Any]:
         close_checkpointer(saver)
 
 
-def make_checkpointer(*, dsn: str | None = None):
+def make_checkpointer(*, dsn: str | None = None, path: Path | None = None):
     """중간에 끊겨도 같은 thread_id로 재개할 수 있는 체크포인터를 만든다.
 
     Postgres 체크포인터는 `saver.conn`을 열어 둔다. 다 쓰면 `close_checkpointer(saver)`로 닫거나
-    `open_checkpointer()` 컨텍스트 매니저를 쓴다.
+    `open_checkpointer()` 컨텍스트 매니저를 쓴다. DB가 없고 `path`를 주면 그 파일에 저장한다.
     """
     dsn = dsn or os.environ.get("DATABASE_URL") or None
+    if dsn is None and path is not None:
+        return FileCheckpointSaver(path)  # #181: DB 없이도 앱을 다시 켜면 이어서 승인
     if dsn is None:
         from langgraph.checkpoint.memory import MemorySaver
 
