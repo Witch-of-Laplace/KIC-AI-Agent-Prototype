@@ -76,7 +76,8 @@ def test_summary_md_has_each_agenda_and_source_location(approved_acorp: dict) ->
         assert f"`{agenda.agenda_id}`" in md
         assert f"{agenda.agenda_id} 원문 확인 완료" in md
         for ev in state["agenda_results"][agenda.agenda_id].evidences:
-            assert f"[{ev.doc_id} · {ev.section} · p.{ev.page}]({meeting.filing_url})" in md
+            # 가상 샘플은 SEC 주소가 없어 링크 없이 위치만 적는다 (실제 공시는 test_sample_source_links)
+            assert f"{ev.doc_id} · {ev.section} · p.{ev.page}" in md
 
 
 LEGACY_COLUMNS = [

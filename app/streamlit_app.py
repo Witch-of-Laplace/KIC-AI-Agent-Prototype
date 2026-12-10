@@ -49,6 +49,7 @@ from kic_proxy_agent.engine.approval import (
     evidence_locations,
     format_holding_weight,
     format_location_md,
+    is_fictional_sample,
     is_finished,
     render_vote_instruction_csv,
     reviewer_options,
@@ -597,6 +598,8 @@ def _render_state(graph, cfg, state, readonly: bool) -> None:
     )
     if meeting.kic_holding_weight_bps <= 0:
         st.caption(f"13F 비중: {format_holding_weight(meeting.kic_holding_weight_bps)}")
+    if is_fictional_sample(meeting):
+        st.caption("가상 샘플 회사입니다. SEC에 원문이 없어 원문 위치에는 링크를 걸지 않습니다.")
 
     all_results = list(state["agenda_results"].values())
     done = state.get("human_decisions") or {}

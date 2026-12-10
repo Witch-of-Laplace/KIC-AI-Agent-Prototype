@@ -84,6 +84,14 @@ def cited_ids(res: AgendaAnalysisResult) -> tuple[list[str], list[str]]:
     )
 
 
+SAMPLE_HASH_PREFIX = "sha256:demo-"
+
+
+def is_fictional_sample(meeting: MeetingBundle) -> bool:
+    """가상 샘플(A사·B사)이면 True. filing_url이 SEC에 없는 주소라 링크를 걸면 404 XML이 뜬다."""
+    return (meeting.filing_hash or "").startswith(SAMPLE_HASH_PREFIX)
+
+
 def evidence_locations(meeting: MeetingBundle, res: AgendaAnalysisResult) -> list[dict]:
     """근거별 원문 위치(doc_id·section·page·url·snippet). 인용 ID를 우선, 나머지 확보 근거 순."""
     chunks = {d.doc_id: d for d in meeting.documents}
@@ -96,6 +104,8 @@ def evidence_locations(meeting: MeetingBundle, res: AgendaAnalysisResult) -> lis
         if src is None:
             continue  # 원문에 없는 ID는 위치를 만들지 않는다
         url = getattr(chunks.get(doc_id), "source_url", None) or meeting.filing_url or None
+        if is_fictional_sample(meeting):
+            url = None  # 가상 샘플: SEC에 없는 주소로 링크하지 않는다
         out.append(
             {
                 "doc_id": doc_id,
@@ -136,7 +146,11 @@ def render_meeting_summary_md(
         f"# KIC 의결권 행사 결재 요약 — {meeting.company_name} ({meeting.ticker})",
         f"- **주총일**: {meeting.meeting_date} | **공시**: {meeting.filing_type} "
         f"(`{meeting.filing_hash}`)"
-        + (f" | [원문]({meeting.filing_url})" if meeting.filing_url else ""),
+        + (
+            " | 가상 샘플 (SEC 원문 없음)"
+            if is_fictional_sample(meeting)
+            else (f" | [원문]({meeting.filing_url})" if meeting.filing_url else "")
+        ),
         f"- **보유 비중(13F 근사)**: {format_holding_weight(meeting.kic_holding_weight_bps)}"
         + (f" | **규칙집 버전**: `{rules_version}`" if rules_version else ""),
         "",
