@@ -64,7 +64,7 @@ def test_resume_from_file_checkpoint_after_restart(monkeypatch, tmp_path: Path) 
 
 def test_file_saver_survives_concurrent_threads(tmp_path: Path) -> None:
     """여러 세션이 세이버 하나를 같이 써도 저장 중 dict 변경 오류가 나지 않는다."""
-    saver = make_checkpointer(path=tmp_path / "ck.pkl")
+    saver = FileCheckpointSaver(tmp_path / "ck.pkl")  # CI의 DATABASE_URL과 무관하게 파일 세이버
 
     def run(i: int):
         graph = _graph(LocalJsonMemoryStore(base_dir=tmp_path / f"m{i}"), saver)
