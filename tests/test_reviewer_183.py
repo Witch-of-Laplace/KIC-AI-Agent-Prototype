@@ -95,7 +95,8 @@ def test_secrets_errors_are_told_apart(monkeypatch, message, expected) -> None:
     """secrets.toml이 없으면 로그인 끔, 문법 오류면 'broken' → 담당자 None으로 승인 잠금."""
     import importlib.util
 
-    from streamlit.errors import StreamlitSecretNotFoundError
+    errors = pytest.importorskip("streamlit.errors")  # CI에는 ui extra가 없다
+    StreamlitSecretNotFoundError = errors.StreamlitSecretNotFoundError  # noqa: N806
 
     spec = importlib.util.spec_from_file_location("kic_app_183", APP)
     app = importlib.util.module_from_spec(spec)
