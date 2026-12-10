@@ -13,9 +13,9 @@
 
 from __future__ import annotations
 
+import os
 import re
 import sys
-import uuid
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -33,7 +33,8 @@ from demo_cache import (
 )
 from langgraph.types import Command
 
-from kic_proxy_agent.db import make_checkpointer, make_memory_store
+from kic_proxy_agent.db import make_checkpointer, make_memory_store, make_run_store
+from kic_proxy_agent.db.runs import RunRecord, record_progress, resume_state, run_config, start_run
 from kic_proxy_agent.engine.approval import (
     ApprovalError,
     evidence_locations,
@@ -49,21 +50,31 @@ from kic_proxy_agent.llm.client import MockAgentLLMClient
 from kic_proxy_agent.schemas import HumanAction, HumanDecision, Tier, VoteChoice
 from kic_proxy_agent.tools.sec_ingest import SampleSecProvider
 
+RUNTIME_DIR_ENV = "KIC_RUNTIME_DIR"
+
+
+def _runtime_dir() -> Path:
+    return Path(os.environ.get(RUNTIME_DIR_ENV) or ROOT / "data" / "runtime")
+
 
 @st.cache_resource
 def _shared_storage():
-    """저장소·체크포인터는 프로세스당 하나만 만든다 (Postgres 연결이 세션마다 쌓이지 않게)."""
-    return make_memory_store(), make_checkpointer()
+    """저장소·체크포인터·실행 기록은 프로세스당 하나 (Postgres 연결이 세션마다 쌓이지 않게).
 
-
-def _new_thread_cfg() -> dict:
-    # Postgres 체크포인트는 앱을 다시 켜도 남으므로, 실행마다 고유한 thread_id를 쓴다
-    return {"configurable": {"thread_id": f"ui-{uuid.uuid4().hex}"}}
+    DB가 없으면 체크포인트를 파일에 남겨 앱을 다시 켜도 이어서 승인한다 (#181).
+    """
+    base = _runtime_dir()
+    return (
+        make_memory_store(base_dir=base / "memory"),
+        make_checkpointer(path=base / "checkpoints.pkl"),
+        make_run_store(base_dir=base),
+    )
 
 
 def get_graph():
     if "graph" not in st.session_state:
-        memory, checkpointer = _shared_storage()
+        memory, checkpointer, runs = _shared_storage()
+        st.session_state.runs = runs
         st.session_state.memory = memory
         st.session_state.graph = build_meeting_graph(
             sec_provider=SampleSecProvider(),
@@ -72,8 +83,8 @@ def get_graph():
             memory=memory,
             checkpointer=checkpointer,
         )
-        st.session_state.session_seq = 1
-        st.session_state.thread_cfg = _new_thread_cfg()
+        st.session_state.thread_cfg = None
+        st.session_state.run = None
         st.session_state.state = None
     return st.session_state.graph, st.session_state.thread_cfg
 
@@ -206,7 +217,10 @@ def main() -> None:
     else:
         graph, _ = get_graph()
         state, readonly = _run_live_sidebar(graph), False
-        cfg = st.session_state.thread_cfg  # '분석 시작'이 새 thread를 만들 수 있어 다시 읽는다
+        cfg = (
+            st.session_state.thread_cfg
+        )  # '분석 시작'·'이어서 하기'가 thread를 바꿀 수 있어 다시 읽는다
+        _save_progress(state)
     _render_state(graph, cfg, state, readonly)
 
 
@@ -236,8 +250,48 @@ def _load_cached_state():
     return state
 
 
+def _open_run(graph, record: RunRecord) -> None:
+    st.session_state.run = record
+    st.session_state.thread_cfg = run_config(record.thread_id)
+    st.session_state.meeting_ref = record.meeting_ref
+    st.session_state.state = resume_state(graph, record)
+
+
+def _save_progress(state) -> None:
+    """승인 뒤 다시 그릴 때 진행(n/m)·완료가 바뀌었으면 실행 기록에 남긴다 (#181)."""
+    run: RunRecord | None = st.session_state.get("run")
+    runs = st.session_state.get("runs")
+    if run is None or runs is None or not state:
+        return
+    updated = run.with_state(state)
+    if (updated.decided, updated.finished) != (run.decided, run.finished):
+        st.session_state.run = record_progress(runs, run, state)
+
+
+def _run_label(r: RunRecord) -> str:
+    name = r.company_name or r.meeting_ref
+    when = r.started_at.astimezone().strftime("%m-%d %H:%M")
+    tail = f"실패: {r.error[:30]}" if r.error else f"{r.status} {r.progress}"
+    return f"{name} #{r.run_seq} · {when} · {tail}"
+
+
+def _resume_sidebar(graph) -> None:
+    """앱을 다시 켜도 지난 실행을 골라 같은 체크포인트에서 이어서 승인한다 (#181)."""
+    runs = st.session_state.get("runs")
+    if runs is None:
+        return
+    # 분석 도중 꺼진 실행(안건 0건)은 승인 대기에 닿지 못해 이어서 할 수 없다
+    records = [r for r in runs.list_runs() if not r.error and r.agenda_total]
+    if not records:
+        return
+    st.header("이어서 하기")
+    pick = st.selectbox("지난 실행", options=records, format_func=_run_label, key="resume_pick")
+    if st.button("이 실행 열기"):
+        _open_run(graph, pick)
+        st.rerun()
+
+
 def _run_live_sidebar(graph):
-    cfg = st.session_state.thread_cfg
     with st.sidebar:
         st.header("주총 분석 실행")
         sample_choice = st.selectbox(
@@ -251,13 +305,18 @@ def _run_live_sidebar(graph):
             "담당자 목표", value="이번 주 마감 주총의 반대 후보와 근거를 정리해줘"
         )
         if st.button("주총 분석 시작", type="primary"):
-            st.session_state.session_seq += 1
-            st.session_state.thread_cfg = _new_thread_cfg()
-            cfg = st.session_state.thread_cfg
-            st.session_state.state = graph.invoke(
-                {"meeting_ref": sample_choice, "user_goal": user_goal},
-                config=cfg,
+            record, state = start_run(
+                graph,
+                st.session_state.runs,
+                meeting_ref=sample_choice,
+                user_goal=user_goal,
+                source="sample",
+                llm="mock",
+                rules_version=RuleEngine().rules_version,
             )
+            st.session_state.run = record
+            st.session_state.thread_cfg = run_config(record.thread_id)
+            st.session_state.state = state
             st.session_state.meeting_ref = sample_choice
         if st.session_state.state and st.button("현재 결과를 데모 캐시로 저장"):
             ref = st.session_state.get("meeting_ref", "run")
@@ -273,6 +332,7 @@ def _run_live_sidebar(graph):
                 st.error(f"데모 캐시 저장 실패: {exc}")
             else:
                 st.success(f"저장: {path}")
+        _resume_sidebar(graph)
     return st.session_state.state
 
 

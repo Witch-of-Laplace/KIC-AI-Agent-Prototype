@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import uuid
 from pathlib import Path
 
 import pytest
@@ -122,6 +123,27 @@ def test_failed_run_is_recorded_with_reason(tmp_path: Path) -> None:
     with pytest.raises(RuntimeError):
         start_run(Boom(), runs, meeting_ref="zzz", user_goal="g")
     assert runs.get_run("meeting:zzz:1").error == "RuntimeError: 수집 실패"
+
+
+def test_postgres_run_store_matches_local(tmp_path: Path) -> None:
+    if not DSN:
+        pytest.skip("DATABASE_URL 미설정")
+    from kic_proxy_agent.db.postgres_store import PostgresRunStore
+
+    schema = f"test_{uuid.uuid4().hex[:12]}"
+    pg = PostgresRunStore(DSN, schema=schema)
+    try:
+        for store in (pg, LocalJsonRunStore(base_dir=tmp_path)):
+            store.save_run(RunRecord(thread_id="meeting:acorp:1", meeting_ref="acorp", run_seq=1))
+            store.save_run(
+                RunRecord(thread_id="meeting:acorp:1", meeting_ref="acorp", run_seq=1, decided=1)
+            )
+            assert store.get_run("meeting:acorp:1").decided == 1
+            assert store.next_run_seq("acorp") == 2
+            assert len(store.list_runs()) == 1
+    finally:
+        pg._conn.execute(f'DROP SCHEMA "{schema}" CASCADE')
+        pg.close()
 
 
 def test_interrupted_run_is_not_offered_for_resume(tmp_path: Path) -> None:

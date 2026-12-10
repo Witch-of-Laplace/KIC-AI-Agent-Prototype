@@ -164,3 +164,80 @@ class PostgresMemoryStore:
             (meeting_id, meeting_id),
         )
         return [AuditLogEntry.model_validate(r[0]) for r in rows]
+
+
+_RUNS_DDL = """
+CREATE TABLE IF NOT EXISTS runs (
+    payload JSONB NOT NULL,
+    thread_id TEXT GENERATED ALWAYS AS (payload->>'thread_id') STORED PRIMARY KEY,
+    meeting_ref TEXT GENERATED ALWAYS AS (payload->>'meeting_ref') STORED,
+    run_seq INT GENERATED ALWAYS AS ((payload->>'run_seq')::int) STORED,
+    started_at TEXT GENERATED ALWAYS AS (payload->>'started_at') STORED
+);
+"""
+
+
+class PostgresRunStore:
+    """실행 기록(#181)을 `runs` 테이블에 둔다. LocalJsonRunStore와 같은 RunStore Protocol."""
+
+    def __init__(self, dsn: str, *, schema: str = "public") -> None:
+        self.schema = schema
+        self._lock = threading.Lock()
+        self._conn = psycopg.connect(dsn, autocommit=True)
+        with self._conn.cursor() as cur:
+            cur.execute(sql.SQL("CREATE SCHEMA IF NOT EXISTS {}").format(sql.Identifier(schema)))
+            cur.execute(sql.SQL("SET search_path TO {}, public").format(sql.Identifier(schema)))
+            cur.execute(_RUNS_DDL)
+
+    def close(self) -> None:
+        self._conn.close()
+
+    def _exec(self, query: str, params: tuple = ()) -> list[tuple]:
+        with self._lock, self._conn.cursor() as cur:
+            cur.execute(query, params)
+            return cur.fetchall() if cur.description else []
+
+    def save_run(self, record) -> None:
+        self._exec(
+            "INSERT INTO runs (payload) VALUES (%s)"
+            " ON CONFLICT (thread_id) DO UPDATE SET payload = EXCLUDED.payload",
+            (_json(record),),
+        )
+
+    def get_run(self, thread_id: str):
+        from kic_proxy_agent.db.runs import RunRecord
+
+        rows = self._exec("SELECT payload FROM runs WHERE thread_id = %s", (thread_id,))
+        return RunRecord.model_validate(rows[0][0]) if rows else None
+
+    def list_runs(self):
+        from kic_proxy_agent.db.runs import RunRecord
+
+        rows = self._exec("SELECT payload FROM runs")
+        runs = [RunRecord.model_validate(r[0]) for r in rows]
+        return sorted(runs, key=lambda r: r.started_at, reverse=True)
+
+    def reserve_run(self, meeting_ref: str, **meta):
+        """같은 번호를 두 세션이 받으면 INSERT가 충돌하므로 다음 번호로 다시 시도한다."""
+        from kic_proxy_agent.db.runs import RunRecord, thread_id_for
+
+        while True:
+            seq = self.next_run_seq(meeting_ref)
+            record = RunRecord(
+                thread_id=thread_id_for(meeting_ref, seq),
+                meeting_ref=meeting_ref,
+                run_seq=seq,
+                **meta,
+            )
+            rows = self._exec(
+                "INSERT INTO runs (payload) VALUES (%s) ON CONFLICT DO NOTHING RETURNING thread_id",
+                (_json(record),),
+            )
+            if rows:
+                return record
+
+    def next_run_seq(self, meeting_ref: str) -> int:
+        rows = self._exec(
+            "SELECT COALESCE(MAX(run_seq), 0) + 1 FROM runs WHERE meeting_ref = %s", (meeting_ref,)
+        )
+        return int(rows[0][0])
