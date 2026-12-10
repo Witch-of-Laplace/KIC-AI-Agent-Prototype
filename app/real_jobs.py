@@ -157,6 +157,17 @@ class JobBoard:
         threading.Thread(target=work, args=(job,), daemon=True, name=f"job-{job.job_id}").start()
         return job
 
+    def submit_sequence(self, jobs: list[Job], work: Callable[[list[Job]], None]) -> list[Job]:
+        """여러 작업을 목록에 올리고 스레드 하나에서 차례로 돌린다 (대기열 일괄 분석, #207)."""
+        if not jobs:
+            return []
+        with self._lock:
+            for job in jobs:
+                job.status = "대기"
+                self._jobs[job.job_id] = job
+        threading.Thread(target=work, args=(jobs,), daemon=True, name="job-queue").start()
+        return jobs
+
     def jobs(self) -> list[Job]:
         with self._lock:
             return sorted(self._jobs.values(), key=lambda j: j.started_at, reverse=True)

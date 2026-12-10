@@ -32,7 +32,7 @@ from demo_cache import (
     save_cache,
 )
 from langgraph.types import Command
-from real_jobs import Job, JobBoard, run_job
+from real_jobs import Job, JobBoard, queue_job, run_job, run_queue
 from streamlit.errors import StreamlitSecretNotFoundError
 
 from kic_proxy_agent.db import make_checkpointer, make_memory_store, make_run_store
@@ -64,6 +64,13 @@ from kic_proxy_agent.engine.history import (
 from kic_proxy_agent.engine.tier_engine import RuleEngine
 from kic_proxy_agent.graph.meeting_graph import build_meeting_graph
 from kic_proxy_agent.ingest.edgar_client import DEFAULT_CACHE_DIR
+from kic_proxy_agent.ingest.proxy_queue import (
+    LOCK_FILE,
+    PENDING,
+    QUEUE_FILE,
+    ProxyQueue,
+    QueueLock,
+)
 from kic_proxy_agent.llm.client import MockAgentLLMClient
 from kic_proxy_agent.schemas import HumanAction, HumanDecision, Tier, VoteChoice
 from kic_proxy_agent.tools.sec_ingest import SampleSecProvider
@@ -87,6 +94,71 @@ def _app_llm():
 
         return RealAgentLLMClient(), "real"
     return MockAgentLLMClient(), "mock"
+
+
+def _job_deps(llm) -> dict:
+    """실제 주총 분석 작업이 쓰는 저장소·LLM (대기열 일괄 분석)."""
+    memory, checkpointer, runs = _shared_storage()
+    return {
+        "memory": memory,
+        "checkpointer": checkpointer,
+        "runs": runs,
+        "llm": llm,
+        "cache_dir": Path(os.environ.get(EDGAR_CACHE_ENV) or DEFAULT_CACHE_DIR),
+        "rules_version": RuleEngine().rules_version,
+    }
+
+
+QUEUE_BATCH = 5  # 한 번에 분석할 대기 건 (SEC 접속 한도·LLM 사용량)
+QUEUE_STATES = ("대기", "분석 중", "분석 완료", "실패")
+
+
+def _render_queue() -> None:
+    """새 위임장 대기열 (#186·#207): 13F 보유 종목에 올라온 새 DEF 14A. 버튼 하나로 분석 → 작업함."""
+    queue = ProxyQueue(_runtime_dir() / QUEUE_FILE)
+    items = queue.items()
+    if not items:
+        return
+    pending = queue.pending()
+    counts = {s: sum(1 for i in items if i.status == s) for s in QUEUE_STATES}
+    summary = " · ".join(f"{s} {n}" for s, n in counts.items())
+    with st.expander(f"새 위임장 대기열 · {summary}", expanded=bool(pending)):
+        st.caption("13F 보유 종목에 새로 올라온 위임장입니다. 비중이 큰 회사부터 분석합니다.")
+        show = sorted(items, key=lambda i: (i.status != PENDING, -i.weight_bps))[:20]
+        st.dataframe(
+            [
+                {
+                    "회사": i.issuer_name,
+                    "티커": i.ticker or i.cik,
+                    "접수일": i.filing_date,
+                    "13F 비중": _short_weight(i.weight_bps),
+                    "상태": i.status,
+                    "사유": (i.error or "")[:60],
+                }
+                for i in show
+            ],
+            hide_index=True,
+            width="stretch",
+        )
+        lock = QueueLock(_runtime_dir() / LOCK_FILE)
+        busy = lock.held()
+        if busy:
+            st.caption("다른 곳(하루 한 번 도는 워커 등)에서 대기열을 분석 중입니다.")
+        offline = st.checkbox("캐시만 사용 (네트워크 없음)", value=True, key="queue_offline")
+        n = min(len(pending), QUEUE_BATCH)
+        if st.button(f"대기 {n}건 분석 시작", disabled=n == 0 or busy, key="queue_start"):
+            try:
+                llm, llm_name = _app_llm()
+                deps = _job_deps(llm)
+            except Exception as exc:  # noqa: BLE001  인증·설정 오류를 화면에 알린다
+                st.error(f"실제 LLM을 준비하지 못했습니다: {type(exc).__name__}: {exc}")
+                return
+            if not lock.acquire():
+                st.warning("방금 다른 곳에서 분석을 시작했습니다. 잠시 뒤 다시 보세요.")
+                return
+            jobs = [queue_job(i, offline=offline, llm=llm_name) for i in pending[:n]]
+            _job_board().submit_sequence(jobs, lambda js: run_queue(js, queue, lock=lock, **deps))
+            st.success(f"{n}건 분석을 시작했습니다. 끝나는 대로 아래 작업함에 뜹니다.")
 
 
 def _real_meeting_sidebar() -> None:
@@ -130,7 +202,8 @@ def _running_jobs() -> None:
         st.session_state.jobs_seen_done = finished
         st.rerun(scope="app")
     for job in board.running():
-        st.info(f"분석 중: {job.query} · {job.status} · {job.last_step}")
+        label = f"{job.query} ({job.accession})" if job.accession else job.query
+        st.info(f"분석 중: {label} · {job.status} · {job.last_step}")
 
 
 def _auth_config() -> str:
@@ -502,6 +575,7 @@ def _render_inbox(graph) -> None:
     records = inbox(runs.list_runs()) if runs is not None else []
     st.subheader("주총 작업함")
     _running_jobs()
+    _render_queue()
     if err := st.session_state.pop("open_error", None):
         st.error(err)
     if not records:

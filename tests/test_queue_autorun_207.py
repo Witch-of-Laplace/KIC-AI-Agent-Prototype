@@ -136,3 +136,31 @@ def test_worker_exits_when_another_run_holds_the_lock(tmp_path, monkeypatch, cap
     lock.release()
     with pytest.raises(SystemExit):
         queue_worker.main(["--limit", "0"])
+
+
+def test_screen_queue_button_analyzes_into_inbox(
+    seeded_cache: Path,  # noqa: F811
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    testing = pytest.importorskip("streamlit.testing.v1")
+    import time
+
+    runtime = tmp_path / "runtime"
+    monkeypatch.setenv("KIC_RUNTIME_DIR", str(runtime))
+    monkeypatch.setenv("KIC_EDGAR_CACHE_DIR", str(seeded_cache))
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.delenv("KIC_APP_LLM", raising=False)
+    q = ProxyQueue(runtime / "proxy_queue.json")
+    q.add([_item(_cached_accession(seeded_cache))])
+    at = testing.AppTest.from_file(str(ROOT / "app" / "streamlit_app.py"), default_timeout=60)
+    at.run()
+    assert not at.exception
+    assert at.button(key="queue_start").label == "대기 1건 분석 시작"
+    at.button(key="queue_start").click().run()
+    deadline = time.time() + 30
+    while time.time() < deadline and q.items()[0].status != DONE:
+        time.sleep(0.2)
+    assert q.items()[0].status == DONE, q.items()[0].error
+    at.run()
+    assert any((b.key or "").startswith("open_meeting:") for b in at.button)
