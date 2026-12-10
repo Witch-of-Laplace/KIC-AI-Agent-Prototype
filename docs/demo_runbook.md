@@ -102,6 +102,15 @@ uv run python app/demo_cache.py --bundle-from data/cache/demo  # data/demo_cache
 5. 백업: `docker compose exec -T db pg_dump -U "${POSTGRES_USER:-kic}" "${POSTGRES_DB:-kic}" > backup_$(date +%F).sql`
 6. 종료: `docker compose down` (볼륨은 남는다. `-v`를 붙이면 DB까지 지워지므로 쓰지 않는다)
 
+새 주총 공시 자동 수집 (#186): 13F 최신 분기 보유 회사마다 SEC 공시 목록을 조회해 새 DEF 14A를 대기열(`proxy_queue.json`, runtime 폴더)에 넣는다. 이미 넣은 접수번호는 건너뛴다. 13F 캐시가 먼저 있어야 한다(`ingest kic`).
+
+```bash
+# 하루 한 번 (예: 매일 07:00, 서버 crontab). 보유 640여 곳 조회에 1~2분 (SEC 초당 10건 제한)
+0 7 * * * cd /srv/kic && docker compose exec -T app python -m kic_proxy_agent.ingest queue --since "$(date -d '-60 days' +\%F)"
+# 로컬 시험: 비중 상위 20곳만
+SEC_USER_AGENT="이름 이메일" uv run python -m kic_proxy_agent.ingest queue --since 2026-01-01 --top 20
+```
+
 로그인(OIDC)을 켜려면 `.streamlit/secrets.toml`에 `[auth]`를 넣고 이미지에 Authlib을 추가한다 (#183, 기본은 꺼짐).
 
 ## 5. 장애 시 캐시 모드 전환
