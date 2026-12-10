@@ -161,7 +161,8 @@ def test_replan_cap_2_defers_judgment_and_escalates_tier1(tmp_path: Path) -> Non
                 repair_action=RepairAction.REPLAN_SEARCH,
                 confidence=0.45,
                 notes="계속 근거 부족",
-                missing_queries=["nonexistent footnote"],
+                # 중복 missing_queries는 #150 조기 보류 대상이므로 상한(2회) 검증은 회차별 서로 다른 질의로 수행
+                missing_queries=[f"nonexistent footnote {kwargs.get('replan_count', 0)}"],
             )
 
     memory = LocalJsonMemoryStore(base_dir=tmp_path)

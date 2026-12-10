@@ -307,14 +307,11 @@ class ReadOnlyToolkit:
         rrf: dict[int, float] = {}
         candidates: set[int] = set()
 
-        # shortcut: #31 SAY_ON_PAY ResponseCache 보존 위해 anchor_proposal_prefix가 있을 때만 제외, 본실험 후 전역 확대 및 def14a_parser 이전
-        skip_chrome = anchor_num is not None
-
         def _add_rank_list(indices_scores: list[tuple[int, float]], weight: float) -> None:
             indices_scores.sort(key=lambda pair: pair[1], reverse=True)
             rank = 0
             for idx, _ in indices_scores:
-                if skip_chrome and self._is_chrome_chunk[idx]:
+                if self._is_chrome_chunk[idx]:
                     continue
                 rank += 1
                 candidates.add(idx)
@@ -338,7 +335,7 @@ class ReadOnlyToolkit:
                 if (
                     self._docs[i].kind == "footnote"
                     and (q_fn_nums & anchors)
-                    and not (skip_chrome and self._is_chrome_chunk[i])
+                    and not self._is_chrome_chunk[i]
                 ):
                     candidates.add(i)
 

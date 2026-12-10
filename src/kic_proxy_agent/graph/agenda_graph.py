@@ -26,6 +26,7 @@ from kic_proxy_agent.llm.runtime import is_retryable_llm_error
 from kic_proxy_agent.schemas import (
     AgendaAnalysisResult,
     AgendaType,
+    AuditFailureType,
     AuditLogEntry,
     EvidenceItem,
     InvestigationPlan,
@@ -381,11 +382,10 @@ def build_agenda_graph(
                         new_hits.append(hit)
 
         # 3. 기본 연결 문서는 전부 보존하고 추가 검색 근거만 Tier별 상한 적용(#150)
-        # shortcut: SAY_ON_PAY은 #31 ResponseCache 보존 위해 기존 순서 유지, 본실험 종료 후 해제
         # 레드 플래그 조사 힌트가 켜진 안건은 Tier 3여도 Tier 2 상한 (investigation_tier)
         extra_cap = _MAX_RETRIEVED_BY_TIER.get(rule_engine.investigation_tier(state["pre_tier"]), 4)
         prev_non_src = [e for e in prev_evs if e.doc_id not in src_ids]
-        draft = None if is_sop else state.get("selected_draft")
+        draft = state.get("selected_draft")
         if draft is not None and prev_non_src:
             cited_ids = {eid for claim in draft.claims for eid in claim.evidence_ids}
             prev_cited = [e for e in prev_non_src if e.doc_id in cited_ids]
@@ -562,26 +562,54 @@ def build_agenda_graph(
         replan_count = state.get("replan_count", 0)
         redraft_count = state.get("redraft_count", 0)
 
+        prev_audit = state.get("audit")
+        plan = state.get("plan")
+        pre_tier = state["pre_tier"]
         valid_doc_ids = {d.doc_id for d in meeting.documents}
-        audit = _call_llm(
-            lambda: llm.audit_draft(
-                agenda=agenda,
-                draft=selected,
-                evidences=evidences,
-                valid_doc_ids=valid_doc_ids,
-                valid_rule_ids=rule_engine.get_valid_rule_ids(),
-                replan_count=replan_count,
-                recalculated_metrics=state.get("recalculated_metrics"),
-                synthesis_feedback=state.get("synthesis_feedback"),
-            )
+        is_routine_t3 = (
+            pre_tier.pre_tier == Tier.TIER_3
+            and not pre_tier.triggered_red_flags
+            and selected.recommended_vote != VoteChoice.AGAINST
+            and not state.get("had_against_sample")
+            and not state.get("synthesis_feedback")
         )
+        audit_kw: dict[str, Any] = {
+            "agenda": agenda,
+            "draft": selected,
+            "evidences": evidences,
+            "valid_doc_ids": valid_doc_ids,
+            "valid_rule_ids": rule_engine.get_valid_rule_ids(),
+            "replan_count": replan_count,
+            "recalculated_metrics": state.get("recalculated_metrics"),
+            "synthesis_feedback": state.get("synthesis_feedback"),
+        }
+        if getattr(llm, "supports_routine_tier3_auditor", False):
+            audit_kw["routine_tier3"] = is_routine_t3
+        audit = _call_llm(lambda: llm.audit_draft(**audit_kw))
+
+        def _norm_qs(qs: list[str] | None) -> set[str]:
+            return {" ".join(q.lower().split()) for q in (qs or []) if q and q.strip()}
+
         max_replan = state.get("max_replan", 2)
-        if (
-            not audit.passed
-            and audit.repair_action == RepairAction.REPLAN_SEARCH
-            and replan_count >= max_replan
-        ):
-            audit = audit.model_copy(update={"repair_action": RepairAction.ESCALATE_TIER1})
+        escalated_reason: str | None = None
+        if not audit.passed and audit.repair_action == RepairAction.REPLAN_SEARCH:
+            cur_missing = _norm_qs(audit.missing_queries)
+            prev_missing = _norm_qs(prev_audit.missing_queries if prev_audit else None)
+            cur_planned = _norm_qs(plan.planned_queries if plan else None)
+            if replan_count >= max_replan:
+                escalated_reason = "max_replan"
+            elif audit.failure_type == AuditFailureType.RULE_CONFLICT:
+                # 규칙 충돌은 원문 추가 탐색으로 해소되지 않으므로 재계획 생략 후 보류 (#150)
+                escalated_reason = "rule_conflict"
+            elif (
+                replan_count >= 1
+                and cur_missing
+                and (cur_missing <= prev_missing or cur_missing <= cur_planned)
+            ):
+                # 재탐색에서도 동일 질의를 반복 요청하면 추가 Planner·Investigator 패스 생략 (#150)
+                escalated_reason = "duplicate_missing_queries"
+            if escalated_reason is not None:
+                audit = audit.model_copy(update={"repair_action": RepairAction.ESCALATE_TIER1})
 
         # Self-consistency 확신도 보정: 현재·이전 패스 다중 샘플 분열 시 Auditor 과신 상한 제한
         agreement = min(
@@ -643,6 +671,7 @@ def build_agenda_graph(
                     "redraft_count": redraft_count,
                     "synthesis_recheck": bool(state.get("synthesis_feedback")),
                     "notes": audit.notes,
+                    **({"escalated_reason": escalated_reason} if escalated_reason else {}),
                 },
             )
         )

@@ -475,7 +475,7 @@ def test_scoped_chrome_footer_filter_and_replan_preserves_cited_evidence(tmp_pat
     unscoped_ids = [
         e.doc_id for e in tk.search_sections_and_footnotes("2025 Proxy Statement", top_k=2)
     ]
-    assert "SEC-PROP-5-FT-1" in unscoped_ids
+    assert "SEC-PROP-5-FT-1" not in unscoped_ids
 
     # 2. Non-SAY_ON_PAY replan preserves previously cited non-source doc while admitting >=1 new hit
     replan_docs = [
@@ -711,3 +711,219 @@ def test_report_tokens_partial_save_and_hygiene_fixes(tmp_path, monkeypatch) -> 
     )
     draft = MockAgentLLMClient().draft_votes(ag_aud, plan, evs, [], [], [])[0]
     assert draft.claims[0].evidence_ids == ["SEC-AUDIT-FEES-TABLE-1"]
+
+
+def test_replan_guards_sop_cited_and_routine_tier3_auditor(tmp_path: Path, monkeypatch) -> None:
+    """#150: SAY_ON_PAY 인용 보존, RULE_CONFLICT·중복 질의 즉시 보류, 일상 Tier 3 Sonnet 옵트인."""
+    import json
+
+    from kic_proxy_agent.engine.quality_gate import run_quality_gate
+    from kic_proxy_agent.graph import agenda_graph as ag_mod
+    from kic_proxy_agent.llm.client import MockAgentLLMClient
+    from kic_proxy_agent.llm.real_client import RealAgentLLMClient
+    from kic_proxy_agent.llm.runtime import ModelRole, RawLLMResponse
+    from kic_proxy_agent.schemas import (
+        AgendaItem,
+        AgendaType,
+        AuditFailureType,
+        AuditResult,
+        Claim,
+        EvidenceItem,
+        MeetingBundle,
+        RepairAction,
+        VoteChoice,
+        VoteDraft,
+    )
+    from kic_proxy_agent.tools.memory import LocalJsonMemoryStore
+
+    eng = RuleEngine()
+    docs = [
+        DocumentChunk(doc_id="SEC-PROP-2", section="P2", page=1, text="Say on pay", kind="section"),
+        *[
+            DocumentChunk(
+                doc_id=f"SEC-OLD-{i}",
+                section=f"Old {i}",
+                page=10 + i,
+                text=f"alpha{i} promotion option award",
+                kind="section",
+            )
+            for i in range(4)
+        ],
+        *[
+            DocumentChunk(
+                doc_id=f"SEC-NEW-{i}",
+                section=f"New {i}",
+                page=20 + i,
+                text=f"beta{i} cumulative shareholder return",
+                kind="section",
+            )
+            for i in range(4)
+        ],
+    ]
+    ag_sop = AgendaItem(
+        agenda_id="AG-SOP",
+        proposal_number="2",
+        title="Say on Pay",
+        agenda_type=AgendaType.SAY_ON_PAY,
+        source_doc_ids=["SEC-PROP-2"],
+        detected_red_flags=["RF-COMP-03"],
+    )
+    mtg = MeetingBundle(
+        meeting_id="MTG-G",
+        cik="0000000003",
+        company_name="G Corp",
+        ticker="GCRP",
+        meeting_date="2026-05-01",
+        filing_url="https://example.com",
+        filing_hash="g",
+        collected_at="2026-04-01T00:00:00Z",
+        documents=docs,
+        agendas=[ag_sop],
+    )
+
+    # 1. SAY_ON_PAY replan preserves Pass 1 cited doc + duplicate missing_queries halts at replan_count=1
+    seen_evs: list[set[str]] = []
+
+    class _SopDupLLM(MockAgentLLMClient):
+        def plan_investigation(self, *a, replan_reason=None, **kw):
+            qs = ["beta0 beta1"] if replan_reason else ["alpha0 alpha1"]
+            return (
+                super()
+                .plan_investigation(*a, replan_reason=replan_reason, **kw)
+                .model_copy(update={"planned_queries": qs})
+            )
+
+        def draft_votes(self, agenda, plan, evidences, *a, **kw):
+            ids = {e.doc_id for e in evidences}
+            seen_evs.append(ids)
+            cite = ["SEC-OLD-0"] if "SEC-OLD-0" in ids else ["SEC-PROP-2"]
+            return [
+                VoteDraft(
+                    agenda_id=agenda.agenda_id,
+                    recommended_vote=VoteChoice.AGAINST,
+                    confidence=0.7,
+                    summary="s",
+                    claims=[Claim(statement="c", evidence_ids=cite, rule_ids=["RF-COMP-03"])],
+                    counter_argument="ca",
+                )
+            ]
+
+        def audit_draft(self, *a, **kw):
+            return AuditResult(
+                passed=False,
+                failure_type=AuditFailureType.MISSING_EVIDENCE,
+                repair_action=RepairAction.REPLAN_SEARCH,
+                confidence=0.6,
+                notes="still missing",
+                missing_queries=["  BETA0   beta1 "],
+            )
+
+    r_dup = ag_mod.build_agenda_graph(
+        rule_engine=eng, llm=_SopDupLLM(), memory=LocalJsonMemoryStore(base_dir=tmp_path / "dup")
+    ).invoke({"meeting": mtg, "agenda": ag_sop, "quality_gate": run_quality_gate(mtg)})["result"]
+    assert len(seen_evs) == 2 and "SEC-OLD-0" in seen_evs[1]
+    assert r_dup.replan_count == 1 and r_dup.audit.repair_action == RepairAction.ESCALATE_TIER1
+
+    # 2. RULE_CONFLICT skips replan immediately (replan_count=0)
+    class _ConflictLLM(_SopDupLLM):
+        def audit_draft(self, *a, **kw):
+            return AuditResult(
+                passed=False,
+                failure_type=AuditFailureType.RULE_CONFLICT,
+                repair_action=RepairAction.REPLAN_SEARCH,
+                confidence=0.55,
+                notes="conflict",
+                missing_queries=["other query"],
+            )
+
+    r_cf = ag_mod.build_agenda_graph(
+        rule_engine=eng, llm=_ConflictLLM(), memory=LocalJsonMemoryStore(base_dir=tmp_path / "cf")
+    ).invoke({"meeting": mtg, "agenda": ag_sop, "quality_gate": run_quality_gate(mtg)})["result"]
+    assert r_cf.replan_count == 0 and r_cf.audit.repair_action == RepairAction.ESCALATE_TIER1
+
+    # 3. KIC_ROUTINE_TIER3_AUDITOR=sonnet routes routine_tier3=True to CLAUDE and hinted/False to GPT
+    used_roles: list[ModelRole] = []
+    ok_json = json.dumps(
+        {
+            "passed": True,
+            "failure_type": "none",
+            "repair_action": "accept",
+            "confidence": 0.9,
+            "notes": "ok",
+        }
+    )
+
+    def _mk_caller(role: ModelRole):
+        def _call(sp, up, model, temp, max_tok):
+            used_roles.append(role)
+            return RawLLMResponse(
+                text=ok_json, model=model, input_tokens=10, output_tokens=5, provider="test"
+            )
+
+        return _call
+
+    monkeypatch.setenv("KIC_ROUTINE_TIER3_AUDITOR", "sonnet")
+    real_llm = RealAgentLLMClient(
+        use_cache=False,
+        callers={
+            ModelRole.CLAUDE: _mk_caller(ModelRole.CLAUDE),
+            ModelRole.GPT: _mk_caller(ModelRole.GPT),
+        },
+    )
+    ag_dir = AgendaItem(
+        agenda_id="AG-DIR",
+        proposal_number="1A",
+        title="Director",
+        agenda_type=AgendaType.DIRECTOR_ELECTION,
+        source_doc_ids=["SEC-PROP-2"],
+    )
+    mtg_dir = mtg.model_copy(update={"agendas": [ag_dir]})
+    ag_mod.build_agenda_graph(
+        rule_engine=eng, llm=real_llm, memory=LocalJsonMemoryStore(base_dir=tmp_path / "rt3")
+    )
+    d_for = VoteDraft(
+        agenda_id="AG-DIR",
+        recommended_vote=VoteChoice.FOR,
+        confidence=0.9,
+        summary="ok",
+        claims=[Claim(statement="ok", evidence_ids=["SEC-PROP-2"], rule_ids=["L1-DIR-01"])],
+        counter_argument="none",
+    )
+    ev = [
+        EvidenceItem(
+            doc_id="SEC-PROP-2",
+            section="P2",
+            page=1,
+            snippet="Say on pay",
+            kind="section",
+            score=1.0,
+        )
+    ]
+    real_llm.audit_draft(ag_dir, d_for, ev, {"SEC-PROP-2"}, {"L1-DIR-01"}, 0, routine_tier3=True)
+    real_llm.audit_draft(ag_dir, d_for, ev, {"SEC-PROP-2"}, {"L1-DIR-01"}, 0, routine_tier3=False)
+    monkeypatch.delenv("KIC_ROUTINE_TIER3_AUDITOR")
+    default_llm = RealAgentLLMClient(
+        use_cache=False,
+        callers={
+            ModelRole.CLAUDE: _mk_caller(ModelRole.CLAUDE),
+            ModelRole.GPT: _mk_caller(ModelRole.GPT),
+        },
+    )
+    default_llm.audit_draft(ag_dir, d_for, ev, {"SEC-PROP-2"}, {"L1-DIR-01"}, 0, routine_tier3=True)
+    assert used_roles == [ModelRole.CLAUDE, ModelRole.GPT, ModelRole.GPT]
+    flags_seen: list[bool] = []
+
+    class _FlagSpyLLM(MockAgentLLMClient):
+        supports_routine_tier3_auditor = True
+
+        def audit_draft(self, *a, routine_tier3=False, **kw):
+            flags_seen.append(routine_tier3)
+            return AuditResult(passed=True, confidence=0.9, notes="ok")
+
+    ag_mod.build_agenda_graph(
+        rule_engine=eng, llm=_FlagSpyLLM(), memory=LocalJsonMemoryStore(base_dir=tmp_path / "rt3a")
+    ).invoke({"meeting": mtg_dir, "agenda": ag_dir, "quality_gate": run_quality_gate(mtg_dir)})
+    ag_mod.build_agenda_graph(
+        rule_engine=eng, llm=_FlagSpyLLM(), memory=LocalJsonMemoryStore(base_dir=tmp_path / "rt3b")
+    ).invoke({"meeting": mtg, "agenda": ag_sop, "quality_gate": run_quality_gate(mtg)})
+    assert flags_seen == [True, False]

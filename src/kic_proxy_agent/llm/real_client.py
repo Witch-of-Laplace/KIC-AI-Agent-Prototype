@@ -360,6 +360,7 @@ class RealAgentLLMClient:
         retry_delay_sec: float = 0.05,
         max_snippet_chars: int = DEFAULT_MAX_SNIPPET_CHARS,
         timeout_sec: float = rt.DEFAULT_TIMEOUT_SEC,
+        routine_tier3_auditor_to_claude: bool | None = None,
     ) -> None:
         dotenv_vals = rt.read_llm_dotenv(dotenv_path) if load_dotenv else {}
         self._anthropic_key = (
@@ -402,6 +403,22 @@ class RealAgentLLMClient:
         )
         self.max_snippet_chars = max_snippet_chars
         self.timeout_sec = timeout_sec
+        # 옵트인(#150 Case B A/B): 사전 Tier 3·무힌트·찬성 초안만 감사 역할을 CLAUDE(Sonnet)로 낮춤
+        routine_aud = (
+            (
+                os.environ.get("KIC_ROUTINE_TIER3_AUDITOR")
+                or dotenv_vals.get("KIC_ROUTINE_TIER3_AUDITOR")
+                or ""
+            )
+            .strip()
+            .lower()
+        )
+        self.routine_tier3_auditor_to_claude = (
+            routine_aud in ("sonnet", "claude", "1", "true")
+            if routine_tier3_auditor_to_claude is None
+            else bool(routine_tier3_auditor_to_claude)
+        )
+        self.supports_routine_tier3_auditor = True
         if use_cli:  # 키 없이 Claude 구독(Claude Code CLI)으로 세 역할 모두 실호출 (#30, #150)
             cli_timeout = max(timeout_sec, cc.DEFAULT_CLI_TIMEOUT_SEC)
             for r in ModelRole:
@@ -810,9 +827,19 @@ class RealAgentLLMClient:
 
     def audit_draft(self, *args: Any, **kwargs: Any) -> s.AuditResult:
         ag: s.AgendaItem = args[0] if args else kwargs["agenda"]
-        if not self.has_live_backend(ModelRole.GPT):
+        routine_t3 = bool(kwargs.pop("routine_tier3", False))
+        role = (
+            ModelRole.CLAUDE
+            if (
+                routine_t3
+                and self.routine_tier3_auditor_to_claude
+                and self.has_live_backend(ModelRole.CLAUDE)
+            )
+            else ModelRole.GPT
+        )
+        if not self.has_live_backend(role):
             return self._mock_call(
-                ModelRole.GPT,
+                role,
                 "audit_draft",
                 lambda: self._mock.audit_draft(*args, **kwargs),
                 {"agenda_id": ag.agenda_id},
@@ -854,7 +881,7 @@ class RealAgentLLMClient:
             "synthesis_feedback": args[7] if len(args) > 7 else kwargs.get("synthesis_feedback"),
         }
         res = self._model_call(
-            ModelRole.GPT,
+            role,
             s.AuditResult,
             "audit_draft",
             data,
