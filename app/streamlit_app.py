@@ -32,6 +32,7 @@ from demo_cache import (
     save_cache,
 )
 from langgraph.types import Command
+from real_jobs import Job, JobBoard, run_job
 from streamlit.errors import StreamlitSecretNotFoundError
 
 from kic_proxy_agent.db import make_checkpointer, make_memory_store, make_run_store
@@ -61,6 +62,7 @@ from kic_proxy_agent.engine.history import (
 )
 from kic_proxy_agent.engine.tier_engine import RuleEngine
 from kic_proxy_agent.graph.meeting_graph import build_meeting_graph
+from kic_proxy_agent.ingest.edgar_client import DEFAULT_CACHE_DIR
 from kic_proxy_agent.llm.client import MockAgentLLMClient
 from kic_proxy_agent.schemas import HumanAction, HumanDecision, Tier, VoteChoice
 from kic_proxy_agent.tools.sec_ingest import SampleSecProvider
@@ -68,6 +70,66 @@ from kic_proxy_agent.tools.sec_ingest import SampleSecProvider
 RUNTIME_DIR_ENV = "KIC_RUNTIME_DIR"
 MODE_LABEL = {"live": "직접 실행 (Mock)", "cache": "저장된 결과 보기", "history": "지난 결정"}
 REVIEWERS_ENV = "KIC_REVIEWERS"
+APP_LLM_ENV = "KIC_APP_LLM"  # "real"이면 실제 주총 분석에 RealAgentLLMClient (구독·API 사용)
+EDGAR_CACHE_ENV = "KIC_EDGAR_CACHE_DIR"
+
+
+@st.cache_resource
+def _job_board() -> JobBoard:
+    return JobBoard()
+
+
+def _app_llm():
+    """기본은 Mock (토큰 0). KIC_APP_LLM=real일 때만 실제 LLM을 부른다."""
+    if os.environ.get(APP_LLM_ENV, "mock").strip().lower() == "real":
+        from kic_proxy_agent.llm.real_client import RealAgentLLMClient
+
+        return RealAgentLLMClient(), "real"
+    return MockAgentLLMClient(), "mock"
+
+
+def _real_meeting_sidebar() -> None:
+    """실제 주총 분석 시작 (#185): 티커·CIK → EDGAR(또는 캐시) → 백그라운드 분석 → 작업함."""
+    st.header("실제 주총 분석")
+    query = st.text_input("티커 또는 CIK", key="real_query", placeholder="예: AAPL")
+    offline = st.checkbox("캐시만 사용 (네트워크 없음)", value=True, key="real_offline")
+    real = os.environ.get(APP_LLM_ENV, "mock").strip().lower() == "real"
+    st.caption("LLM: 실제 (구독·API 사용)" if real else "LLM: Mock (토큰 0)")
+    if st.button("실제 주총 분석 시작", disabled=not query.strip(), key="real_start"):
+        try:
+            llm, llm_name = _app_llm()
+        except Exception as exc:  # noqa: BLE001  인증·설정 오류를 화면에 알린다
+            st.error(f"실제 LLM을 준비하지 못했습니다: {type(exc).__name__}: {exc}")
+            return
+        memory, checkpointer, runs = _shared_storage()
+        cache = Path(os.environ.get(EDGAR_CACHE_ENV) or DEFAULT_CACHE_DIR)
+
+        def work(job: Job) -> None:
+            run_job(
+                job,
+                memory=memory,
+                checkpointer=checkpointer,
+                runs=runs,
+                llm=llm,
+                cache_dir=cache,
+                rules_version=RuleEngine().rules_version,
+            )
+
+        _job_board().submit(Job(query=query.strip(), offline=offline, llm=llm_name), work)
+        st.success(f"{query.strip()} 분석을 시작했습니다. 작업함에서 진행을 볼 수 있습니다.")
+
+
+@st.fragment(run_every=2)
+def _running_jobs() -> None:
+    """분석 중인 실제 주총 (2초마다 갱신). 끝난 작업이 생기면 작업함 전체를 다시 그린다."""
+    board = _job_board()
+    seen = st.session_state.setdefault("jobs_seen_done", set())
+    finished = {j.job_id for j in board.jobs() if j.done}
+    if finished - seen:
+        st.session_state.jobs_seen_done = finished
+        st.rerun(scope="app")
+    for job in board.running():
+        st.info(f"분석 중: {job.query} · {job.status} · {job.last_step}")
 
 
 def _auth_config() -> str:
@@ -438,6 +500,7 @@ def _render_inbox(graph) -> None:
     runs = st.session_state.get("runs")
     records = inbox(runs.list_runs()) if runs is not None else []
     st.subheader("주총 작업함")
+    _running_jobs()
     if err := st.session_state.pop("open_error", None):
         st.error(err)
     if not records:
@@ -508,6 +571,7 @@ def _run_live_sidebar(graph):
                 st.error(f"데모 캐시 저장 실패: {exc}")
             else:
                 st.success(f"저장: {path}")
+        _real_meeting_sidebar()
         st.session_state.reviewer_name = _reviewer_sidebar()
     return st.session_state.state
 
