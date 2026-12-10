@@ -25,9 +25,14 @@ def make_memory_store(*, base_dir: Path | None = None, dsn: str | None = None) -
     return PostgresMemoryStore(dsn)
 
 
-def make_run_store(*, base_dir: Path | None = None) -> RunStore:
-    """실행 기록 저장소 (#181). Postgres 구현은 다음 단계에서 DATABASE_URL로 고른다."""
-    return LocalJsonRunStore(base_dir=base_dir)
+def make_run_store(*, base_dir: Path | None = None, dsn: str | None = None) -> RunStore:
+    """실행 기록 저장소 (#181): DATABASE_URL이 있으면 Postgres, 없으면 `runs.json`."""
+    dsn = dsn or os.environ.get("DATABASE_URL") or None
+    if dsn is None:
+        return LocalJsonRunStore(base_dir=base_dir)
+    from kic_proxy_agent.db.postgres_store import PostgresRunStore
+
+    return PostgresRunStore(dsn)
 
 
 def close_checkpointer(saver: object) -> None:
