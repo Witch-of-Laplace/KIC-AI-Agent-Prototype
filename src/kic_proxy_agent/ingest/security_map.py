@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 from collections.abc import Callable, Iterable
 from pathlib import Path
@@ -141,6 +142,43 @@ def load_ticker_ciks(client: EdgarClient) -> dict[str, str]:
     """SEC company_tickers.json → {ticker: 10자리 CIK} (원문은 EdgarClient 캐시)."""
     raw = json.loads(client.get(COMPANY_TICKERS_URL))
     return {normalize_ticker(r["ticker"]): normalize_cik(str(r["cik_str"])) for r in raw.values()}
+
+
+_ORG_DROP = {
+    "the",
+    "inc",
+    "incorporated",
+    "corp",
+    "corporation",
+    "co",
+    "company",
+    "ltd",
+    "limited",
+    "llc",
+    "plc",
+    "lp",
+    "holdings",
+    "holding",
+    "group",
+    "sa",
+    "nv",
+    "ag",
+    "se",
+    "de",
+}
+
+
+def org_key(name: str) -> str:
+    """회사 이름 비교 키: 소문자, 구두점 제거, 법인 접미사(Inc.·Corp.·Group …) 제거."""
+    words = re.sub(r"[^a-z0-9& ]+", " ", name.lower().replace("&amp;", "&")).split()
+    # 낱말 순서는 보지 않는다: 'LM Ericsson Telephone Company' = SEC 'ERICSSON LM TELEPHONE CO'
+    return " ".join(sorted(w for w in words if w not in _ORG_DROP))
+
+
+def load_public_company_keys(client: EdgarClient) -> frozenset[str]:
+    """SEC company_tickers.json(SEC 등록 상장사)의 회사 이름 키 — 이사 겸직이 상장사인지 판단용."""
+    raw = json.loads(client.get(COMPANY_TICKERS_URL))
+    return frozenset(k for r in raw.values() if (k := org_key(str(r.get("title", "")))))
 
 
 def resolve_ciks(

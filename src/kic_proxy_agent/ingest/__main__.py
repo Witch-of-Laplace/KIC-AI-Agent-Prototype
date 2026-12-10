@@ -172,6 +172,12 @@ def _batch(argv: list[str], client: EdgarClient) -> int:
     _client_options(parser)  # 클라이언트는 main에서 _batch_client로 만든다
     args = parser.parse_args(argv)
     entries = load_sample_list(args.samples)
+    if not args.offline:
+        # 이사 겸직 문장의 상장사 판단(#150)에 쓰는 SEC 상장사 목록을 캐시에 받아 둔다
+        try:
+            load_ticker_ciks(client)
+        except ERRORS as e:  # 목록이 없으면 문장 읽기만 빠진다 (표·라벨 추출은 그대로)
+            print(f"[경고] SEC 상장사 목록을 받지 못함: {e}", file=sys.stderr)
     kic = load_kic_context(None if args.no_kic else args.kic_dir)
     print(kic.describe())
     provider = EdgarSecProvider(client, **kic.provider_kwargs())

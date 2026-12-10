@@ -1110,8 +1110,161 @@ def _read_comp_chair_text(parsed: ParsedDef14A, roster: list[DirectorRecord]) ->
             return
 
 
-def extract_directors(parsed: ParsedDef14A) -> DirectorExtraction:
-    """이사별 독립성·겸직·위원회·출석 + 값마다 doc_id·section. 로스터 밖 이름은 경고."""
+# 약력 문장의 현재 상장사 이사직 ("Ms. Kramer currently serves on the board of directors of Gilead
+# Sciences, Inc. and Coinbase Global, Inc."). 과거형(served·previously·formerly)은 읽지 않는다.
+# board of trustees·advisors·governors·overseers·visitors는 회사 이사회가 아니다.
+_SERVES_ON = re.compile(
+    r"\b(?:currently\s+|also\s+)*(?:serves|is\s+a\s+member)\s+"
+    r"(?:as\s+(?:a|an)\s+(?:independent\s+|non-executive\s+)?director\s+(?:of|at)|"
+    r"as\s+(?:the\s+)?(?:non-executive\s+|lead\s+independent\s+|senior\s+independent\s+)?"
+    r"(?:chair(?:man|woman)?|director)(?:\s+of\s+the\s+board(?:\s+of\s+directors)?)?\s+of|"
+    r"on\s+the\s+boards?(?:\s+of\s+directors)?\s+of|of\s+the\s+boards?(?:\s+of\s+directors)?\s+of)"
+    r"\s+(?!(?:trustees|advisors|governors|overseers|visitors)\b)(?P<orgs>[^;]+)",
+    re.IGNORECASE,
+)
+_PAST = re.compile(r"\b(?:previously|formerly|former|until|from\s+\d{4})\b", re.IGNORECASE)
+_PRONOUN = re.compile(r"^(?P<p>she|he)\b", re.IGNORECASE)
+# 회사 목록 끝: 관계절, 'as well as …', 'and she previously served …', ', and served …', 'and several private …'
+_ORG_END = re.compile(
+    r"\s*(?:,\s+(?:where|which)\b|\s+as\s+well\s+as\b|"
+    r",?\s+(?:and\s+)?(?:she|he|they|previously|formerly|several|various|other|served|was|has|had|"
+    r"is|also|from|until|since)\b|\.$|$)",
+    re.IGNORECASE,
+)
+# 회사 이름 조각에 남으면 안 되는 낱말 (문장 찌꺼기) / 상장사 부분 일치에서 허용하지 않는 낱말 (재단·자회사)
+_NOT_ORG = re.compile(
+    r"\b(?:board|boards|served|serves|director|directors|trustees)\b", re.IGNORECASE
+)
+_NOT_LISTED = frozenset(
+    [
+        "foundation",
+        "trust",
+        "trustees",
+        "university",
+        "college",
+        "bank",
+        "fund",
+        "funds",
+        "association",
+        "institute",
+        "hospital",
+        "school",
+        "council",
+        "directors",
+        "board",
+        "served",
+        "society",
+        "museum",
+    ]
+)
+
+
+def _orgs_in(clause: str) -> list[str]:
+    """'Gilead Sciences, Inc. and Coinbase Global, Inc. (a …)' → ['Gilead Sciences, Inc.', 'Coinbase Global, Inc.']."""
+    clause = re.sub(r"\([^)]*\)", "", clause)
+    out: list[str] = []
+    for part in re.split(r",\s*(?:and\s+)?|\s+and\s+", clause):
+        part = part.strip(" .")
+        if out and _CO_SUFFIX.match(part):
+            out[-1] += ", " + part + "."
+        elif part:
+            out.append(part)
+    return [o.replace("..", ".") for o in out if not _NOT_ORG.search(o)]
+
+
+def _is_public(key: str, public_keys: frozenset[str]) -> bool:
+    """SEC 상장사 이름 키와 같거나, 이름이 바뀌며 낱말 하나가 빠진 경우만 상장사.
+
+    ('Zoom Video Communications' → SEC 'Zoom Communications'). 부분 일치는 두 낱말 이상인 SEC 이름에,
+    남는 낱말이 하나뿐이고 재단·은행·대학 같은 낱말이 아닐 때만 ('Goldman Sachs Foundation'은 아님).
+    """
+    if key in public_keys:
+        return True
+    words = set(key.split())
+    if words & _NOT_LISTED:
+        return False
+    return any(
+        " " in k and (kw := set(k.split())) <= words and len(words - kw) <= 1 and len(k) >= 8
+        for k in public_keys
+        if k[0] in key
+    )
+
+
+def _possessive(rec: DirectorRecord, sent: str) -> bool:
+    """'Mr. Smith's spouse serves …' — 이사 본인이 주어가 아니다."""
+    return bool(re.search(rf"\b{re.escape(_surname(rec))}['’]s\b", sent, re.IGNORECASE))
+
+
+def _read_board_sentences(
+    texts: list[tuple[str, SourceRef]],
+    roster: list[DirectorRecord],
+    public_keys: frozenset[str],
+    own_key: str,
+) -> None:
+    """겸직 값이 아직 없는 이사만: 약력 문장의 현재 이사직 중 SEC 상장사 목록과 이름이 맞는 곳을 센다.
+
+    목록에 없는 곳(비상장·비영리·해외 비등록)과 이 회사·계열(재단)은 세지 않는다. 문장 주어가 이 이사
+    한 명일 때만: 이름·성, 또는 바로 앞 문장이 이 이사이고 경칭(Mr.→he, Ms.→she)이 맞는 She/He.
+    값과 근거가 한 청크를 가리키도록, 이사마다 가장 많은 곳을 담은 청크 하나의 이름만 쓴다.
+    """
+    from kic_proxy_agent.ingest.security_map import org_key
+
+    own = set(own_key.split())
+    hits: dict[int, dict[str, tuple[SourceRef, dict[str, str]]]] = {}  # 이사 → 청크 → {키: 이름}
+    for text, src in texts:
+        last: tuple[DirectorRecord, str] | None = None
+        for sent in _SENT.split(text):
+            who = _mentioned(roster, sent)
+            pron = _PRONOUN.match(sent.strip())
+            owner = None
+            if len(who) == 1:
+                owner = who[0]
+                hon = re.search(rf"\b(Mr|Ms|Mrs|Dr)\.?\s+(?i:{re.escape(_surname(owner))})\b", sent)
+                last = (owner, hon.group(1).lower() if hon else "")
+            elif not who and pron and last is not None:
+                p_, hon = pron.group("p").lower(), last[1]
+                if not ((p_ == "she" and hon == "mr") or (p_ == "he" and hon in ("ms", "mrs"))):
+                    owner = last[0]
+            else:
+                last = None  # 다른 사람 문장 뒤의 She/He는 이 이사가 아닐 수 있다
+            if owner is None or owner.outside_boards is not None or _possessive(owner, sent):
+                continue
+            for m in _SERVES_ON.finditer(sent):
+                if _PAST.search(sent[: m.start()] + m.group(0)[: m.start("orgs") - m.start()]):
+                    continue
+                # 괄호 설명("(NYSE: MSM)")과 동격 설명(", a wireless technology company")을 먼저 지운다
+                clause = re.sub(r"\([^)]*\)|“[^”]*”", "", m.group("orgs"))
+                clause = re.sub(r",\s+(?:a|an)\s+[^,]*", "", clause)
+                orgs = _ORG_END.split(clause, maxsplit=1)[0]
+                for org in _orgs_in(orgs):
+                    key = org_key(org)
+                    if (
+                        not key
+                        or (own and own <= set(key.split()))
+                        or not _is_public(key, public_keys)
+                    ):
+                        continue
+                    by_doc = hits.setdefault(id(owner), {})
+                    by_doc.setdefault(src.doc_id, (src, {}))[1].setdefault(key, org)
+    for rec in roster:
+        if rec.outside_boards is not None or not (by_doc := hits.get(id(rec))):
+            continue
+        src, names = max(by_doc.values(), key=lambda v: len(v[1]))
+        rec.outside_boards = len(names)
+        rec.outside_board_names = list(names.values())
+        rec.sources["outside_boards"] = src
+        rec.sources["outside_board_names"] = src
+
+
+def extract_directors(
+    parsed: ParsedDef14A,
+    public_keys: frozenset[str] | None = None,
+    own_name: str = "",
+) -> DirectorExtraction:
+    """이사별 독립성·겸직·위원회·출석 + 값마다 doc_id·section. 로스터 밖 이름은 경고.
+
+    public_keys(SEC 상장사 이름 키)를 주면 표·라벨로 못 읽은 겸직을 약력 문장에서 읽는다 (#150).
+    """
     sections = {s.doc_id: s for s in parsed.sections}
 
     def is_director_sec(doc_id: str) -> bool:
@@ -1208,6 +1361,10 @@ def extract_directors(parsed: ParsedDef14A) -> DirectorExtraction:
     # 문장으로 된 소제목 (ORCL 'Each director attended at least 75% of all Board …')
     heads = [(s.heading, SourceRef(doc_id=s.doc_id, section=s.name)) for s in parsed.sections]
     _read_independence(texts, roster, _new_nominees(parsed, roster))
+    if public_keys:
+        from kic_proxy_agent.ingest.security_map import org_key
+
+        _read_board_sentences(texts, roster, public_keys, org_key(own_name))
     _read_attendance(texts + heads, roster, warns)
     if not roster:
         warns.append("이사 로스터 표(Name/Director/Nominee 열)를 찾지 못함")
