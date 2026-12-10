@@ -241,3 +241,50 @@ class PostgresRunStore:
             "SELECT COALESCE(MAX(run_seq), 0) + 1 FROM runs WHERE meeting_ref = %s", (meeting_ref,)
         )
         return int(rows[0][0])
+
+
+_VOTE_RECORDS_DDL = """
+CREATE TABLE IF NOT EXISTS vote_records (
+    seq BIGSERIAL PRIMARY KEY, payload JSONB NOT NULL, record_key TEXT NOT NULL UNIQUE,
+    meeting_id TEXT GENERATED ALWAYS AS (payload->>'meeting_id') STORED
+);
+CREATE INDEX IF NOT EXISTS vote_records_meeting_idx ON vote_records (meeting_id);
+"""
+
+
+class PostgresVoteRecordStore:
+    """행사 기록(#213)을 `vote_records` 테이블에 추가만 한다. 같은 결정은 record_key로 한 번만."""
+
+    def __init__(self, dsn: str, *, schema: str = "public") -> None:
+        self._lock = threading.Lock()
+        self._conn = psycopg.connect(dsn, autocommit=True)
+        with self._conn.cursor() as cur:
+            cur.execute(sql.SQL("CREATE SCHEMA IF NOT EXISTS {}").format(sql.Identifier(schema)))
+            cur.execute(sql.SQL("SET search_path TO {}, public").format(sql.Identifier(schema)))
+            cur.execute(_VOTE_RECORDS_DDL)
+
+    def close(self) -> None:
+        self._conn.close()
+
+    def append(self, records) -> int:
+        n = 0
+        with self._lock, self._conn.cursor() as cur:
+            for r in records:
+                cur.execute(
+                    "INSERT INTO vote_records (payload, record_key) VALUES (%s, %s) "
+                    "ON CONFLICT (record_key) DO NOTHING",
+                    (_json(r), r.key()),
+                )
+                n += cur.rowcount
+        return n
+
+    def list_records(self, meeting_id: str | None = None):
+        from kic_proxy_agent.db.vote_records import VoteRecord
+
+        with self._lock, self._conn.cursor() as cur:
+            cur.execute(
+                "SELECT payload FROM vote_records WHERE %s::text IS NULL OR meeting_id = %s "
+                "ORDER BY seq",
+                (meeting_id, meeting_id),
+            )
+            return [VoteRecord.model_validate(p) for (p,) in cur.fetchall()]

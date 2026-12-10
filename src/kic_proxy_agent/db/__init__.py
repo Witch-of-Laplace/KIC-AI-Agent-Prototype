@@ -13,6 +13,7 @@ from typing import Any
 
 from kic_proxy_agent.db.file_checkpointer import FileCheckpointSaver, checkpoint_serde
 from kic_proxy_agent.db.runs import LocalJsonRunStore, RunStore
+from kic_proxy_agent.db.vote_records import LocalJsonVoteRecordStore, VoteRecordStore
 from kic_proxy_agent.tools.memory import LocalJsonMemoryStore, MemoryStore
 
 
@@ -33,6 +34,16 @@ def make_run_store(*, base_dir: Path | None = None, dsn: str | None = None) -> R
     from kic_proxy_agent.db.postgres_store import PostgresRunStore
 
     return PostgresRunStore(dsn)
+
+
+def make_vote_record_store(*, base_dir: Path, dsn: str | None = None) -> VoteRecordStore:
+    """행사 기록 저장소 (#213): DATABASE_URL이 있으면 Postgres, 없으면 `vote_records.jsonl`."""
+    dsn = dsn or os.environ.get("DATABASE_URL") or None
+    if dsn is None:
+        return LocalJsonVoteRecordStore(base_dir)
+    from kic_proxy_agent.db.postgres_store import PostgresVoteRecordStore
+
+    return PostgresVoteRecordStore(dsn)
 
 
 def close_checkpointer(saver: object) -> None:

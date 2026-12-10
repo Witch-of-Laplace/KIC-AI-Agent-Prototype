@@ -35,7 +35,12 @@ from langgraph.types import Command
 from real_jobs import Job, JobBoard, queue_job, run_job, run_queue
 from streamlit.errors import StreamlitSecretNotFoundError
 
-from kic_proxy_agent.db import make_checkpointer, make_memory_store, make_run_store
+from kic_proxy_agent.db import (
+    make_checkpointer,
+    make_memory_store,
+    make_run_store,
+    make_vote_record_store,
+)
 from kic_proxy_agent.db.runs import (
     RunRecord,
     inbox,
@@ -44,6 +49,7 @@ from kic_proxy_agent.db.runs import (
     run_config,
     start_run,
 )
+from kic_proxy_agent.db.vote_records import build_vote_records, latest_records, render_npx_xml
 from kic_proxy_agent.engine.approval import (
     ApprovalError,
     evidence_locations,
@@ -271,6 +277,24 @@ def _shared_storage():
         make_checkpointer(path=base / "checkpoints.pkl"),
         make_run_store(base_dir=base),
     )
+
+
+@st.cache_resource
+def _vote_record_store():
+    """행사 기록 저장소 (#213). 프로세스당 하나."""
+    return make_vote_record_store(base_dir=_runtime_dir())
+
+
+def _save_vote_records(state: dict) -> list:
+    """승인 완료 주총의 행사 기록을 남기고(같은 결정은 다시 쓰지 않음) 이 주총의 최신 기록을 돌려준다."""
+    meeting, deliverable = state["meeting"], state["deliverable"]
+    try:
+        store = _vote_record_store()
+        store.append(build_vote_records(meeting, deliverable, state.get("human_decisions") or {}))
+        return latest_records(store.list_records(meeting.meeting_id))
+    except Exception as e:  # noqa: BLE001 — DB·파일 어느 오류든 결재 요약·CSV 화면까지 막지 않게
+        st.warning(f"행사 기록을 저장하지 못했습니다: {type(e).__name__}: {e}")
+        return []
 
 
 def get_graph():
@@ -868,7 +892,8 @@ def _render_state(graph, cfg, state, readonly: bool) -> None:
             decisions=state.get("human_decisions") or {},
             internal_deadline=deadline.isoformat() if deadline else None,
         )
-        col_md, col_csv = st.columns(2)
+        records = _save_vote_records(state)
+        col_md, col_csv, col_npx = st.columns(3)
         col_md.download_button(
             label="결재 요약 받기 (Markdown)",
             data=deliverable.executive_summary_md.encode("utf-8"),
@@ -880,6 +905,17 @@ def _render_state(graph, cfg, state, readonly: bool) -> None:
             data=csv_text.encode("utf-8-sig"),
             file_name=f"{deliverable.meeting_id}_voting_instructions.csv",
             mime="text/csv",
+        )
+        col_npx.download_button(
+            label="행사 기록 받기 (N-PX 형식 XML 초안, 제출 아님)",
+            data=render_npx_xml(records).encode("utf-8"),
+            file_name=f"{deliverable.meeting_id}_npx_draft.xml",
+            mime="application/xml",
+            disabled=not records,
+        )
+        st.caption(
+            f"행사 기록 {len(records)}건을 남겼습니다 (N-PX 칸 + 사유·근거). "
+            "CUSIP·투표 주식 수처럼 원문에서 확인되지 않은 칸은 비워 둡니다."
         )
 
 
