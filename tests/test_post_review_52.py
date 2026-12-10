@@ -189,8 +189,9 @@ def _install_fake_postgres(monkeypatch: pytest.MonkeyPatch, setup_error: Excepti
             return conn
 
     class _PostgresSaver:
-        def __init__(self, c: _Conn) -> None:
+        def __init__(self, c: _Conn, serde=None) -> None:
             self.conn = c
+            self.serde = serde
 
         def setup(self) -> None:
             if setup_error is not None:
@@ -223,6 +224,7 @@ def test_open_checkpointer_postgres_closes_after_block(monkeypatch: pytest.Monke
     conn = _install_fake_postgres(monkeypatch, None)
     with open_checkpointer(dsn="postgresql://fake/none") as saver:
         assert saver.conn is conn and not conn.closed
+        assert saver.serde is not None  # 체크포인트 역직렬화 허용 목록을 넘긴다
     assert conn.closed
 
 

@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
-from kic_proxy_agent.db.file_checkpointer import FileCheckpointSaver
+from kic_proxy_agent.db.file_checkpointer import FileCheckpointSaver, checkpoint_serde
 from kic_proxy_agent.db.runs import LocalJsonRunStore, RunStore
 from kic_proxy_agent.tools.memory import LocalJsonMemoryStore, MemoryStore
 
@@ -68,14 +68,14 @@ def make_checkpointer(*, dsn: str | None = None, path: Path | None = None):
     if dsn is None:
         from langgraph.checkpoint.memory import MemorySaver
 
-        return MemorySaver()
+        return MemorySaver(serde=checkpoint_serde())
     from langgraph.checkpoint.postgres import PostgresSaver
     from psycopg import Connection
     from psycopg.rows import dict_row
 
     conn = Connection.connect(dsn, autocommit=True, prepare_threshold=0, row_factory=dict_row)
     try:
-        saver = PostgresSaver(conn)
+        saver = PostgresSaver(conn, serde=checkpoint_serde())
         saver.setup()
     except Exception:
         conn.close()  # setup 실패 시 열린 커넥션을 남기지 않는다

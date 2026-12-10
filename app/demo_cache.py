@@ -170,6 +170,7 @@ def run_mock_sample(meeting_ref: str, *, user_goal: str = DEFAULT_GOAL) -> dict[
     """Mock 샘플 주총을 승인 대기까지 돌린다 (네트워크·DB·.env 사용 없음)."""
     from langgraph.checkpoint.memory import MemorySaver
 
+    from kic_proxy_agent.db.file_checkpointer import checkpoint_serde
     from kic_proxy_agent.engine.tier_engine import RuleEngine
     from kic_proxy_agent.graph.meeting_graph import build_meeting_graph
     from kic_proxy_agent.llm.client import MockAgentLLMClient
@@ -184,7 +185,7 @@ def run_mock_sample(meeting_ref: str, *, user_goal: str = DEFAULT_GOAL) -> dict[
             rule_engine=RuleEngine(),
             llm=MockAgentLLMClient(),
             memory=LocalJsonMemoryStore(base_dir=Path(mem_dir)),
-            checkpointer=MemorySaver(),
+            checkpointer=MemorySaver(serde=checkpoint_serde()),
         )
         return graph.invoke(
             {"meeting_ref": meeting_ref, "user_goal": user_goal},
