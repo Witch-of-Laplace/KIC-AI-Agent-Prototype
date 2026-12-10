@@ -1,4 +1,6 @@
 # 운영 실행 (#189): 앱 + Postgres(pgvector). 비밀값은 .env(커밋 금지)에서, 이 파일에는 이름만 둔다.
+# Docker Compose 2.24 이상 (env_file의 required: false). POSTGRES_PASSWORD는 URL에 그대로 들어가므로
+# @ : / # % ? 없이 만든다 (예: openssl rand -hex 24).
 #   docker compose up --build   →  http://localhost:8501
 services:
   db:

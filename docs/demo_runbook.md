@@ -90,16 +90,16 @@ uv run python app/demo_cache.py --bundle-from data/cache/demo  # data/demo_cache
 
 | 변수 | 필수 | 뜻 |
 |---|---|---|
-| `POSTGRES_PASSWORD` | 예 | DB 비밀번호. 앱의 `DATABASE_URL`은 compose가 만든다 |
+| `POSTGRES_PASSWORD` | 예 | DB 비밀번호. 앱의 `DATABASE_URL`에 그대로 들어가므로 `@ : / # % ?` 없이 만든다 (예: `openssl rand -hex 24`) |
 | `POSTGRES_USER`, `POSTGRES_DB` | 아니오 | 기본 `kic` |
 | `KIC_REVIEWERS` | 권장 | 승인 담당자 목록, 쉼표 구분 (#183) |
 | `SEC_USER_AGENT` | 온라인 수집 시 | SEC가 요구하는 "이름 연락처" 문자열. '캐시만 사용'이면 없어도 된다 |
 | `KIC_APP_LLM` | 아니오 | 기본 `mock`(토큰 0). `real`이면 실제 LLM을 쓰고 LLM 키 변수도 넣어야 한다 |
 
-2. 실행: `docker compose up --build -d` → http://localhost:8501
+2. 실행 (Docker Compose 2.24 이상): `docker compose up --build -d` → http://localhost:8501
 3. 상태 확인: `docker compose ps`에서 `app`이 `healthy`(Streamlit `/_stcore/health`), `db`가 `healthy`
 4. 저장 위치: 선례·교훈·감사 로그·실행 기록·체크포인트는 Postgres 볼륨 `pgdata`, EDGAR 캐시는 볼륨 `edgar`. 앱을 다시 띄워도 작업함·이어서 승인이 그대로 남는다
-5. 백업: `docker compose exec db pg_dump -U kic kic > backup_$(date +%F).sql`
+5. 백업: `docker compose exec -T db pg_dump -U "${POSTGRES_USER:-kic}" "${POSTGRES_DB:-kic}" > backup_$(date +%F).sql`
 6. 종료: `docker compose down` (볼륨은 남는다. `-v`를 붙이면 DB까지 지워지므로 쓰지 않는다)
 
 로그인(OIDC)을 켜려면 `.streamlit/secrets.toml`에 `[auth]`를 넣고 이미지에 Authlib을 추가한다 (#183, 기본은 꺼짐).
