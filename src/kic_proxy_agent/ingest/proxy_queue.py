@@ -14,8 +14,8 @@ import json
 import os
 import threading
 from collections.abc import Iterable
-from dataclasses import asdict, dataclass, field
-from datetime import UTC, datetime
+from dataclasses import asdict, dataclass, field, fields
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from kic_proxy_agent.ingest.edgar_client import EdgarClient, EdgarError
@@ -23,6 +23,11 @@ from kic_proxy_agent.ingest.edgar_filings import list_filings
 from kic_proxy_agent.schemas import FormType, HoldingRecord
 
 QUEUE_FILE = "proxy_queue.json"
+# 대기 → 분석 중 → 분석 완료 / 실패 (#207). 분석 중에 프로세스가 죽으면 '분석 중'으로 남으므로
+# reset_stale()로 오래된 것만 다시 '대기'로 돌린다 (다른 프로세스가 지금 분석 중인 건은 건드리지 않게).
+STALE_AFTER = timedelta(hours=6)
+LOCK_FILE = "proxy_queue.lock"
+PENDING, RUNNING, DONE, FAILED = "대기", "분석 중", "분석 완료", "실패"
 
 
 @dataclass
@@ -48,7 +53,13 @@ class QueueItem:
     weight_bps: float
     report_period: str  # 비중을 읽은 13F 기준일
     queued_at: str
-    status: str = "대기"
+    status: str = PENDING
+    thread_id: str | None = None  # 분석 실행 기록 (작업함에서 여는 키)
+    error: str | None = None  # 실패 사유
+    updated_at: str | None = None
+
+
+_ITEM_FIELDS = {f.name for f in fields(QueueItem)}
 
 
 @dataclass
@@ -95,7 +106,7 @@ class ProxyQueue:
         if not self.path.exists():
             return []
         raw = json.loads(self.path.read_text(encoding="utf-8"))
-        return [QueueItem(**r) for r in raw]
+        return [QueueItem(**{k: v for k, v in r.items() if k in _ITEM_FIELDS}) for r in raw]
 
     def seen(self) -> set[str]:
         return {i.accession_number for i in self.items()}
@@ -109,6 +120,50 @@ class ProxyQueue:
                 self._write(items + added)
             return added
 
+    def pending(self, limit: int | None = None) -> list[QueueItem]:
+        """분석할 차례: '대기'만, 13F 비중 큰 순 → 접수일 순."""
+        items = sorted(
+            (i for i in self.items() if i.status == PENDING),
+            key=lambda i: (-i.weight_bps, i.filing_date, i.accession_number),
+        )
+        return items[:limit] if limit is not None else items
+
+    def update(self, accession_number: str, *, now: datetime | None = None, **changes) -> QueueItem:
+        """한 항목의 상태·실행 기록·사유를 바꾼다. 없는 접수번호면 KeyError."""
+        bad = set(changes) - {"status", "thread_id", "error"}
+        if bad:
+            raise ValueError(f"바꿀 수 없는 칸: {sorted(bad)}")
+        with self._lock:
+            items = self.items()
+            for i, item in enumerate(items):
+                if item.accession_number == accession_number:
+                    stamp = (now or datetime.now(UTC)).isoformat(timespec="seconds")
+                    items[i] = QueueItem(**{**asdict(item), **changes, "updated_at": stamp})
+                    self._write(items)
+                    return items[i]
+        raise KeyError(accession_number)
+
+    def reset_stale(
+        self,
+        *,
+        retry_failed: bool = False,
+        older_than: timedelta = STALE_AFTER,
+        now: datetime | None = None,
+    ) -> int:
+        """`older_than`보다 오래 '분석 중'인 항목(과 원하면 '실패')을 '대기'로 되돌린다. 바꾼 수를 돌려준다."""
+        cutoff = ((now or datetime.now(UTC)) - older_than).isoformat(timespec="seconds")
+        with self._lock:
+            items = self.items()
+            changed = 0
+            for i, item in enumerate(items):
+                stale = item.status == RUNNING and (item.updated_at or "") <= cutoff
+                if stale or (retry_failed and item.status == FAILED):
+                    items[i] = QueueItem(**{**asdict(item), "status": PENDING, "error": None})
+                    changed += 1
+            if changed:
+                self._write(items)
+            return changed
+
     def _write(self, items: list[QueueItem]) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".tmp")
@@ -116,6 +171,38 @@ class ProxyQueue:
             json.dumps([asdict(i) for i in items], ensure_ascii=False, indent=2), encoding="utf-8"
         )
         os.replace(tmp, self.path)
+
+
+class QueueLock:
+    """대기열 분석은 한 번에 한 곳만 (cron 워커끼리, 워커와 화면 버튼 사이). 파일을 O_EXCL로 만든다.
+
+    프로세스가 죽어 남은 잠금은 `stale_after`가 지나면 가져간다.
+    """
+
+    def __init__(self, path: Path, *, stale_after: timedelta = STALE_AFTER) -> None:
+        self.path = path
+        self.stale_after = stale_after
+
+    def held(self) -> bool:
+        if not self.path.exists():
+            return False
+        age = datetime.now(UTC).timestamp() - self.path.stat().st_mtime
+        return age < self.stale_after.total_seconds()
+
+    def acquire(self) -> bool:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        if self.path.exists() and not self.held():
+            self.path.unlink(missing_ok=True)  # 오래된 잠금
+        try:
+            fd = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError:
+            return False
+        with os.fdopen(fd, "w") as f:
+            f.write(f"{os.getpid()} {datetime.now(UTC).isoformat(timespec='seconds')}")
+        return True
+
+    def release(self) -> None:
+        self.path.unlink(missing_ok=True)
 
 
 def scan_new_proxies(

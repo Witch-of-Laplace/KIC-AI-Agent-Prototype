@@ -74,7 +74,12 @@ def resolve_cik(client: EdgarClient, *, cik: str | None, ticker: str | None) -> 
 
 
 def fetch_real_meeting(
-    query: str, *, cache_dir: Path, offline: bool, year: int | None = None
+    query: str,
+    *,
+    cache_dir: Path,
+    offline: bool,
+    year: int | None = None,
+    accession: str | None = None,
 ) -> FetchedMeeting:
     """`query`는 티커(AAPL) 또는 숫자 CIK. 안건·주총일이 없으면 MeetingRunError."""
     q = query.strip()
@@ -83,7 +88,7 @@ def fetch_real_meeting(
     client = make_client(cache_dir, offline=offline)
     cik = resolve_cik(client, cik=q if q.isdigit() else None, ticker=None if q.isdigit() else q)
     provider = EdgarSecProvider(client)
-    bundle = provider.fetch_meeting(cik, year=year)
+    bundle = provider.fetch_meeting(cik, year=year, accession=accession)
     warnings = list(provider.agenda_warnings.get(bundle.meeting_id, []))
     report = provider.pretier_reports.get(bundle.meeting_id)
     if report is not None:
