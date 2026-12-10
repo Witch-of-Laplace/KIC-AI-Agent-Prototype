@@ -821,7 +821,11 @@ def _read_label_tables(parsed: ParsedDef14A, roster: list[DirectorRecord]) -> No
         owners: list[DirectorRecord | None] = []
         for i, line in enumerate(lines):
             if _BOARDS_LINE.fullmatch(line.strip()):
-                para = next((x for x in lines[i + 1 :] if len(x) > 80), "")
+                # 글머리표 줄(본문에 함께 실린 목록 항목)은 약력 문단이 아니다
+                para = next(
+                    (x for x in lines[i + 1 :] if len(x) > 80 and x.lstrip()[:1] not in _BULLET),
+                    "",
+                )
                 who = _mentioned(roster, _SENT.split(para)[0]) if para else []
                 owners.append(who[0] if len(who) == 1 else None)
         if not owners:
@@ -844,7 +848,10 @@ def _read_label_tables(parsed: ParsedDef14A, roster: list[DirectorRecord]) -> No
                 text = (
                     vals[0] if len(vals) == 1 and vals[0].lower() in _DASH else "•" + "•".join(vals)
                 )
-                _set_boards(rec, text, SourceRef(doc_id=t.doc_id, section=t.section))
+                # 근거는 한 줄 표가 아니라 섹션: 목록 항목이 본문에 함께 실려 라벨·값·이사 이름이
+                # 한 조각에 있다 (한 줄 표만 주면 감사가 누구의 값인지 확인 못 함, #150 TMO)
+                src = SourceRef(doc_id=t.section_doc_id, section=t.section)
+                _set_boards(rec, text, src)
 
 
 def _new_nominees(parsed: ParsedDef14A, roster: list[DirectorRecord]) -> list[DirectorRecord]:

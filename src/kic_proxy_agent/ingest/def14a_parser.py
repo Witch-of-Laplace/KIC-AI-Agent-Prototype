@@ -258,6 +258,8 @@ class ParsedDef14A(BaseModel):
             out.append(_chunk(s.doc_id, s.name, s.page, "section", s.text))
             owners = {s.doc_id}
             for t in (t for t in self.tables if t.section_doc_id == s.doc_id):
+                if is_page_footer(t.rows):
+                    continue  # 쪽 꼬리말은 검색 조각으로 두지 않는다 (표 자체는 추출기용으로 남김)
                 owners.add(t.doc_id)
                 text = "\n".join(" | ".join(r) for r in t.rows)
                 out.append(_chunk(t.doc_id, s.name, t.page, "table", text))
@@ -593,6 +595,24 @@ def proposal_heading(text: str, bare_ok: bool = False) -> str | None:
     return None
 
 
+_NAV_LINK = re.compile(r"(?:back\s+to\s+|return\s+to\s+)?(?:table\s+of\s+)?contents", re.IGNORECASE)
+# 쪽 꼬리말 표: 한 줄, 쪽 번호 칸 + "… Proxy Statement" 칸 ("2025 Proxy Statement |  | 3")
+_PAGE_NO = re.compile(r"(?:[A-Z]-)?\d{1,3}|[ivxlc]{1,6}", re.IGNORECASE)
+
+
+def is_page_footer(rows: list[list[str]]) -> bool:
+    """쪽 머리말·꼬리말 표면 True. 근거로 쓰이지 않고 검색에서 'proxy statement' 질의만 가로챈다."""
+    if len(rows) != 1:
+        return False
+    cells = [c.strip("\u200b\ufeff |") for c in rows[0]]
+    cells = [c for c in cells if c]
+    return (
+        1 <= len(cells) <= 3
+        and any(_PAGE_NO.fullmatch(c) for c in cells)
+        and any("proxy statement" in c.lower() and len(c) <= 80 for c in cells)
+    )
+
+
 def _visible(item: _Para | _Table) -> str:
     return item.text.strip("\u200b\ufeff ") if isinstance(item, _Para) else ""
 
@@ -701,6 +721,24 @@ def _proposal_marks(items: list[_Para | _Table]) -> tuple[dict[int, str], set[in
     return marks, skip
 
 
+_BULLETS = {"•", "●", "▪", "◦", "■", "·", "–", "-", "o"}
+
+
+def _bullet_row(item: _Table) -> _Para | None:
+    """글머리표 한 줄짜리 표(`• Chubb Limited`)면 글 칸을 돌려준다.
+
+    이사 약력의 겸직·경력 목록이 이런 표로 되어 있어, 표 조각으로 떼면 "Other current directorships:"
+    제목과 후보 약력 본문에서 떨어져 누구의 값인지 알 수 없다 (감사 확신도 저하 → 재조사 반복, #150).
+    """
+    rows = [r for r in item.rows if any(c.text for c in r)]
+    if len(rows) != 1:
+        return None
+    cells = [c for c in rows[0] if c.text]
+    if len(cells) != 2 or cells[0].text not in _BULLETS or cells[1].text in _BULLETS:
+        return None
+    return cells[1]
+
+
 def _marker_id(marker: str) -> str:
     m = marker.strip("()")
     return _SYMBOLS.get(m, m.upper())
@@ -779,6 +817,10 @@ def parse_def14a(html: str | bytes, prefix: str = "SEC") -> ParsedDef14A:
     for i, item in enumerate(p.items):
         if id(item) in merged:
             continue
+        if isinstance(item, _Para) and item.linked and _NAV_LINK.fullmatch(_visible(item)):
+            # 쪽마다 반복되는 "Table of Contents" 목차 링크: 제목이 아니다. 제목으로 읽으면 본문이
+            # 쪽마다 'TABLE-OF-CONTENTS-n' 섹션으로 끊긴다 (파일럿 15곳 중 7곳, #150)
+            continue
         title = marks.get(id(item)) or _heading_text(item)  # 합친 안건 헤딩이 먼저 (#123)
         soft = False
         if (
@@ -832,6 +874,12 @@ def parse_def14a(html: str | bytes, prefix: str = "SEC") -> ParsedDef14A:
                 owner.extend((m, t, item.page, [item]) for m, t in fn_rows)
                 fn_open = True
                 continue
+            bullet = _bullet_row(item)
+            if bullet is not None:
+                # 목록 항목은 본문에도 넣는다 (제목·약력과 같은 조각). 표는 추출기용으로 그대로 둔다
+                item_para = _Para(bullet.page)
+                item_para.runs = [("• ", False), *bullet.runs]
+                sec.paras.append(item_para)
             last_fns, fn_open = [], False
             sec.tables.append((item, last_fns))
             continue
