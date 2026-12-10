@@ -265,6 +265,26 @@ class EdgarSecProvider:
         self.parsed_documents: dict[str, ParsedDef14A] = {}  # 표 행·열·XBRL 사실 (#13·#14 입력)
         # meeting_id -> MeetingBundle. 파서(#12)가 agendas를 채우면 여기 bundle도 갱신한다.
         self.bundles: dict[str, MeetingBundle] = {}
+        self._public_keys: frozenset[str] | None = None  # SEC 상장사 이름 키 (겸직 문장 판단, #150)
+
+    def _public_company_keys(self) -> frozenset[str]:
+        """SEC company_tickers.json 이름 키 — 캐시에 있을 때만 읽는다 (수집 요청을 늘리지 않음).
+
+        캐시는 티커 조회(resolve_cik)나 `ingest batch` 온라인 실행이 채운다. 없으면 빈 집합 = 문장 읽기 생략.
+        """
+        if self._public_keys is None:
+            from kic_proxy_agent.ingest.security_map import (
+                COMPANY_TICKERS_URL,
+                load_public_company_keys,
+            )
+
+            self._public_keys = frozenset()
+            if self.client.cache_path(COMPANY_TICKERS_URL).exists():
+                try:
+                    self._public_keys = load_public_company_keys(self.client)
+                except (EdgarError, OSError, ValueError, KeyError):
+                    pass
+        return self._public_keys
 
     def fetch_meeting(
         self, meeting_ref: str, *, year: int | None = None, meeting_date: str | None = None
@@ -394,7 +414,9 @@ class EdgarSecProvider:
                     f"표본 주총일 {meeting_date}과 {gap}일 차이 — 다른 주총의 위임장"
                 )
         comp = self.comp_extractions[meeting_id] = extract_sct(parsed, self.comp_fallback)
-        dirs = self.director_extractions[meeting_id] = extract_directors(parsed)
+        dirs = self.director_extractions[meeting_id] = extract_directors(
+            parsed, self._public_company_keys(), company.name or ""
+        )
         mark_active_ceo(dirs, comp)
         built = build_agendas(parsed, directors=dirs, comp=comp)
         self.agenda_warnings[meeting_id] = built.warnings
