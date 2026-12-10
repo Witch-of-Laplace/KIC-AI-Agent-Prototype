@@ -22,6 +22,7 @@ USER kic
 
 ENV KIC_RUNTIME_DIR=/data/runtime \
     KIC_EDGAR_CACHE_DIR=/data/edgar \
+    KIC_FILINGS_DIR=/data/runtime/kic \
     PYTHONUNBUFFERED=1
 EXPOSE 8501
 HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \

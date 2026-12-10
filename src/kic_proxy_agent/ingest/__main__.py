@@ -23,6 +23,11 @@
 
     uv run python -m kic_proxy_agent.ingest precedents data/targets/pilot_15_2026.csv
 
+    uv run python -m kic_proxy_agent.ingest queue [--since 2026-01-01] [--top 100] [--offline]
+
+- queue: KIC 13F 최신 분기 보유 회사마다 새 DEF 14A를 찾아 대기열(data/runtime/proxy_queue.json,
+  KIC_RUNTIME_DIR이 있으면 그 아래)에 넣는다. 이미 넣은 접수번호는 건너뛴다 (#186, 하루 한 번)
+
 - precedents: 표본(cik, meeting_date)마다 작년 KIC N-PX 투표 선례 → rules.yaml 조항(L1→L2→L3)을
   data/cache/kic/npx_*.json만으로 조회해 회사별 요약을 출력 (네트워크 없음, #19)
 """
@@ -49,6 +54,12 @@ from kic_proxy_agent.ingest.edgar_client import (
 )
 from kic_proxy_agent.ingest.kic_context import load_kic_context
 from kic_proxy_agent.ingest.kic_filings import KIC_CIK, load_kic_filings
+from kic_proxy_agent.ingest.proxy_queue import (
+    QUEUE_FILE,
+    ProxyQueue,
+    holding_targets,
+    scan_new_proxies,
+)
 from kic_proxy_agent.ingest.security_map import OpenFigiClient, load_ticker_ciks, resolve_ciks
 from kic_proxy_agent.ingest.vote_results import load_vote_results
 from kic_proxy_agent.schemas import AgendaType
@@ -65,7 +76,9 @@ def _load_dotenv(path: Path = Path(".env")) -> None:
             os.environ["SEC_USER_AGENT"] = value.strip().strip('"').strip("'")
 
 
-DEFAULT_OUT = DEFAULT_CACHE_DIR.parent / "kic"
+# Docker에서는 볼륨 경로를 환경 변수로 준다 (#189·#186): 컨테이너를 다시 만들어도 캐시가 남게
+DEFAULT_OUT = Path(os.environ.get("KIC_FILINGS_DIR") or DEFAULT_CACHE_DIR.parent / "kic")
+EDGAR_CACHE_DIR = Path(os.environ.get("KIC_EDGAR_CACHE_DIR") or DEFAULT_CACHE_DIR)
 ERRORS = (EdgarError, LookupError, ValueError, KeyError, OSError, ET.ParseError)
 
 
@@ -133,7 +146,7 @@ def _vote_results(argv: list[str], client: EdgarClient) -> int:
 
 def _client_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--offline", action="store_true", help="캐시만 사용 (SEC 접속 없음)")
-    parser.add_argument("--cache-dir", type=Path, default=DEFAULT_CACHE_DIR)
+    parser.add_argument("--cache-dir", type=Path, default=EDGAR_CACHE_DIR)
 
 
 def _batch_client(argv: list[str]) -> EdgarClient:
@@ -220,7 +233,48 @@ def _precedents(argv: list[str]) -> int:
     return 0 if queried == len(entries) else 1
 
 
-SUBCOMMANDS = {"kic": _kic, "vote-results": _vote_results, "batch": _batch}
+def _runtime_dir() -> Path:
+    env = os.environ.get("KIC_RUNTIME_DIR")
+    return Path(env) if env else DEFAULT_CACHE_DIR.parent.parent / "runtime"
+
+
+def _queue(argv: list[str], client: EdgarClient) -> int:
+    parser = argparse.ArgumentParser(description="13F 보유 종목의 새 DEF 14A → 분석 대기열 (#186)")
+    parser.add_argument("--since", required=True, help="이 날짜(YYYY-MM-DD) 이후 공시만")
+    parser.add_argument("--top", type=int, default=None, help="비중 큰 회사 N곳만 조회")
+    parser.add_argument(
+        "--kic-dir", type=Path, default=DEFAULT_OUT, help="13F 캐시 (ingest kic 결과)"
+    )
+    parser.add_argument("--queue", type=Path, default=None, help="대기열 파일 (기본 runtime 폴더)")
+    _client_options(parser)  # 클라이언트는 main에서 _batch_client로 만든다
+    args = parser.parse_args(argv)
+    holdings = load_kic_context(args.kic_dir).holdings
+    if not holdings:
+        print(f"[실패] 13F 캐시가 없습니다: {args.kic_dir} (먼저 `ingest kic`)", file=sys.stderr)
+        return 1
+    targets, unmapped = holding_targets(holdings, top=args.top)
+    if not targets:
+        print(
+            f"[실패] 최신 13F 분기에 CIK가 연결된 종목이 없습니다 (미연결 {unmapped}행)",
+            file=sys.stderr,
+        )
+        return 1
+    queue = ProxyQueue(args.queue or _runtime_dir() / QUEUE_FILE)
+    result = scan_new_proxies(client, targets, queue, since=args.since)
+    for item in result.added:
+        print(
+            f"[새 공시] {item.filing_date} {item.ticker or item.cik} {item.issuer_name} → {item.source_url}"
+        )
+    for err in result.errors:
+        print(f"[조회 실패] {err}", file=sys.stderr)
+    print(
+        f"조회 {result.checked}곳 (13F {targets[0].report_period}, CIK 미연결 {unmapped}행) · "
+        f"새 공시 {len(result.added)}건 · 실패 {len(result.errors)}곳 · 대기열 {len(queue.items())}건 → {queue.path}"
+    )
+    return 1 if result.errors and not result.added and len(result.errors) == result.checked else 0
+
+
+SUBCOMMANDS = {"kic": _kic, "vote-results": _vote_results, "batch": _batch, "queue": _queue}
 
 
 def main(
@@ -240,7 +294,7 @@ def main(
             _load_dotenv()
             if client is not None:
                 edgar = client
-            elif argv[0] == "batch":
+            elif argv[0] in ("batch", "queue"):
                 edgar = _batch_client(argv[1:])
             else:
                 edgar = EdgarClient()
