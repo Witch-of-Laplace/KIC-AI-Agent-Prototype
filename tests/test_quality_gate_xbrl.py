@@ -95,7 +95,15 @@ FAILURES = [
         None,
     ),
     ("sct_total_unparsable", HTML.replace("<td>10,800,000</td>", "<td>n/a</td>"), None),
-    ("sct_sum_mismatch", HTML.replace("<td>2,500,000</td>", "<td>2,600,000</td>"), None),
+    # CEO 행 합계 오류 (#150 결정 1: 다른 행만 깨진 표는 test_gate_policy_150에서 통과)
+    (
+        "sct_sum_mismatch",
+        HTML.replace(
+            "<td>1,000,000</td><td>&#8212;</td><td>6,000,000",
+            "<td>1,100,000</td><td>&#8212;</td><td>6,000,000",
+        ),
+        None,
+    ),
     (
         "sct_table_shifted",
         HTML.replace("<td>&#8212;</td><td>500,000</td>", "<td>500,000</td>"),
