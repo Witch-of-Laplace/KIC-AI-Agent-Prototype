@@ -53,6 +53,12 @@ from kic_proxy_agent.engine.approval import (
     reviewer_options,
     validate_approval,
 )
+from kic_proxy_agent.engine.history import (
+    STATUS_KO,
+    all_precedents,
+    decision_rows,
+    precedent_citations,
+)
 from kic_proxy_agent.engine.tier_engine import RuleEngine
 from kic_proxy_agent.graph.meeting_graph import build_meeting_graph
 from kic_proxy_agent.llm.client import MockAgentLLMClient
@@ -60,6 +66,7 @@ from kic_proxy_agent.schemas import HumanAction, HumanDecision, Tier, VoteChoice
 from kic_proxy_agent.tools.sec_ingest import SampleSecProvider
 
 RUNTIME_DIR_ENV = "KIC_RUNTIME_DIR"
+MODE_LABEL = {"live": "직접 실행 (Mock)", "cache": "저장된 결과 보기", "history": "지난 결정"}
 REVIEWERS_ENV = "KIC_REVIEWERS"
 
 
@@ -266,10 +273,15 @@ def main() -> None:
     with st.sidebar:
         mode = st.radio(
             "실행 모드",
-            options=["live", "cache"],
-            format_func=lambda m: "직접 실행 (Mock)" if m == "live" else "저장된 결과 보기",
+            options=["live", "cache", "history"],
+            format_func=MODE_LABEL.get,
             horizontal=True,
+            key="mode",
         )
+    if mode == "history":
+        graph, _ = get_graph()
+        _render_history(graph)
+        return
     if mode == "cache":
         state = _load_cached_state()
         graph, cfg, readonly = None, None, True
@@ -333,6 +345,86 @@ def _save_progress(state) -> None:
     updated = run.with_state(state)
     if (updated.decided, updated.finished) != (run.decided, run.finished):
         st.session_state.run = record_progress(runs, run, state)
+
+
+def _open_from_history(graph, record: RunRecord) -> None:
+    """지난 결정 화면에서 인용한 실행으로 이동 (버튼 콜백이라 위젯 그리기 전에 mode를 바꿀 수 있다)."""
+    if _open_run(graph, record):
+        st.session_state.mode = "live"
+
+
+def _render_history(graph) -> None:
+    """지난 결정·선례·감사 로그 (#184, 읽기 전용)."""
+    memory, runs = st.session_state.memory, st.session_state.runs
+    records = runs.list_runs()
+    companies = {r.meeting_id: r.company_name or r.meeting_ref for r in records if r.meeting_id}
+    logs = memory.list_audit_logs()
+    st.subheader("지난 결정")
+    if err := st.session_state.pop("open_error", None):
+        st.error(err)
+    t_dec, t_prec, t_audit = st.tabs(["결정 이력", "선례", "감사 로그"])
+    with t_dec:
+        rows = decision_rows(logs, companies)
+        if rows:
+            st.dataframe(rows, hide_index=True, width="stretch")
+        else:
+            st.info("아직 저장된 담당자 결정이 없습니다.")
+    with t_prec:
+        status = st.selectbox(
+            "상태",
+            options=[None, *STATUS_KO],
+            format_func=lambda v: "전체" if v is None else STATUS_KO[v],
+            key="prec_status",
+        )
+        by_thread = {r.thread_id: r for r in records}
+        openable = [r for r in records if not r.error and r.agenda_total]
+        # 다시 그릴 때마다 모든 체크포인트를 읽지 않게, 실행 목록·진행이 바뀔 때만 다시 계산
+        cache_key = tuple((r.thread_id, r.decided, r.finished) for r in openable)
+        if st.session_state.get("cited_key") != cache_key:
+            st.session_state.cited = precedent_citations(
+                (r, resume_state(graph, r)) for r in openable
+            )
+            st.session_state.cited_key = cache_key
+        cited = st.session_state.cited
+        precedents = all_precedents(memory, status)
+        if not precedents:
+            st.info("해당 상태의 선례가 없습니다.")
+        for prec in precedents:
+            title = (
+                f"{prec.company_name} · {prec.year} · {prec.agenda_type.value} · {prec.vote.value}"
+            )
+            with st.expander(f"[{STATUS_KO[prec.status]}] {title}"):
+                st.text(prec.rationale)
+                st.caption(f"{prec.precedent_id} · 규칙 {', '.join(prec.rule_ids) or '-'}")
+                for i, c in enumerate(cited.get(prec.precedent_id, [])):
+                    st.button(
+                        f"인용: {c.company} {c.agenda_id} 열기",
+                        key=f"cite_{prec.precedent_id}_{i}",
+                        on_click=_open_from_history,
+                        args=(graph, by_thread[c.thread_id]),
+                    )
+    with t_audit:
+        meeting = st.selectbox(
+            "주총",
+            options=[None, *companies],
+            format_func=lambda m: "전체" if m is None else companies[m],
+            key="audit_meeting",
+        )
+        entries = [e for e in logs if meeting is None or e.meeting_id == meeting]
+        st.dataframe(
+            [
+                {
+                    "시각": e.timestamp[:19].replace("T", " "),
+                    "회사": companies.get(e.meeting_id, e.meeting_id),
+                    "안건": e.agenda_id or "",
+                    "단계": e.block,
+                    "이벤트": e.event,
+                }
+                for e in entries
+            ],
+            hide_index=True,
+            width="stretch",
+        )
 
 
 def _close_run() -> None:
