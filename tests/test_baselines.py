@@ -66,7 +66,8 @@ def test_b1_deterministic_and_no_llm(meetings):
     assert smith.rule_ids == ["L1-DIR-02", "L1-DIR-03", "L3-DIR-01", "L3-DIR-02"]
     # B사 보수: YoY +50% & TSR 3.1% < 피어 16.5% -> L2-COMP-01
     assert preds["MTG-2026-BCORP-002:BG-02"].rule_ids == ["L2-COMP-01"]
-    assert preds["MTG-2026-BCORP-002:BG-02"].tier == Tier.TIER_1
+    # #150 결정 3: L2-COMP-01은 조사 힌트 — 반대 권고라 최소 Tier 2
+    assert preds["MTG-2026-BCORP-002:BG-02"].tier == Tier.TIER_2
     # 감사인 선임은 against 조항 없음
     assert preds["MTG-2026-ACORP-001:AG-04"].vote == VoteChoice.FOR
 

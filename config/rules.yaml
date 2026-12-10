@@ -1,4 +1,4 @@
-version: "0.3.0-mvp"
+version: "0.3.1-mvp"
 description: "KIC 의결권 직접 행사 규칙집 (3계층: L1 KIC 사례 > L2 KIC 투표 역추정 > L3 해외 보조)"
 
 # 무조건 Tier 1 승격 조건 (OR 구조, 기획서 p.6)
@@ -47,25 +47,28 @@ pre_tier_policy:
   tier3_random_sample_rate: 0.10
 
 # 보수 레드 플래그 6종 (기획서 p.6)
+# min_tier 3 = Tier를 올리지 않고 조사 힌트로만 쓴다(조사는 Tier 2 예산). 2024~25 KIC 보수안 투표 178건
+# (반대 64·찬성 114, 평가·파일럿 회사 제외)에서 두 해 모두 반대를 가려낸 플래그가 없었다 (#150).
+# RF-COMP-04는 그 표본에 0건이라 판단 근거가 없어 Tier 1을 유지한다.
 compensation_red_flags:
   - flag_id: "RF-COMP-01"
     name: "황금낙하산(Golden Parachute)"
     severity: "high"
-    min_tier: 1
+    min_tier: 3
     source_id: "KIC-SI2025-P31-COMP"
     version: "0.3.0"
     ref_source_ids: ["NBIM-GVG-2024", "CALPERS-2026.4-COMP", "SEC-14A-21"]
   - flag_id: "RF-COMP-02"
     name: "세금 대납(Excise Tax Gross-up)"
     severity: "high"
-    min_tier: 1
+    min_tier: 3
     source_id: "KIC-SI2025-P31-COMP"
     version: "0.3.0"
     ref_source_ids: ["CALPERS-2026.4-COMP"]
   - flag_id: "RF-COMP-03"
     name: "재량 성과급(Discretionary Bonus / One-off Special Award)"
     severity: "medium"
-    min_tier: 2
+    min_tier: 3
     source_id: "KIC-SI2025-P31-COMP"
     version: "0.3.0"
     ref_source_ids: ["CALPERS-2026.4-COMP"]
@@ -79,14 +82,14 @@ compensation_red_flags:
   - flag_id: "RF-COMP-05"
     name: "비교군 왜곡(Peer Group Distortion)"
     severity: "medium"
-    min_tier: 2
+    min_tier: 3
     source_id: "KIC-NPX-2024-2025"
     version: "0.3.0"
     ref_source_ids: ["CALPERS-2026.4-COMP", "SEC-REGSK-402"]
   - flag_id: "RF-COMP-06"
     name: "Non-GAAP 성과지표 왜곡"
     severity: "medium"
-    min_tier: 2
+    min_tier: 3
     source_id: "KIC-NPX-2024-2025"
     version: "0.3.0"
     ref_source_ids: ["SEC-REGSK-402"]
@@ -195,7 +198,9 @@ rules:
     thresholds:
       ceo_pay_yoy_pct: 20.0
     default_action: "against"
-    min_tier: 1
+    # 조사 힌트 (#150): 2024 반대 14.8%·찬성 12.9%, 2025 반대 10.8%·찬성 11.5% — 두 해 모두
+    # 1.25배 분리 기준 미달 (scripts/calibrate_red_flags.py). Tier는 올리지 않고 조사 예산만 Tier 2
+    min_tier: 3
 
   # L3: 해외 보조 지침 (NBIM / CalPERS, L1·L2가 빈 수치 기준)
   - rule_id: "L3-DIR-01"

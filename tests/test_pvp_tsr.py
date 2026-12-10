@@ -6,7 +6,7 @@ from kic_proxy_agent.engine.quality_gate import QualityGateResult
 from kic_proxy_agent.engine.tier_engine import RuleEngine
 from kic_proxy_agent.ingest.comp_extract import enrich_say_on_pay, extract_sct, pvp_tsr
 from kic_proxy_agent.ingest.def14a_parser import parse_def14a
-from kic_proxy_agent.schemas import AgendaItem, AgendaType, MeetingBundle, Tier
+from kic_proxy_agent.schemas import AgendaItem, AgendaType, MeetingBundle, Tier, VoteChoice
 
 FULL = (Path(__file__).parent / "fixtures" / "def14a_sct_full.htm").read_text(encoding="utf-8")
 
@@ -113,7 +113,10 @@ def test_l2_comp_01_fires_on_pay_jump_and_tsr_below_peer() -> None:
     out = enrich_say_on_pay(_say_on_pay(), parsed, extract_sct(parsed))
     assert out.extracted_facts["ceo_pay_yoy_pct"] == 116.0
     pre = _pre(out)
-    assert "L2-COMP-01" in pre.triggered_rule_ids and pre.pre_tier == Tier.TIER_1
+    assert "L2-COMP-01" in pre.triggered_rule_ids
+    # #150 결정 3: Tier를 올리지 않는 조사 힌트 (조사 예산은 Tier 2)
+    assert pre.pre_tier == Tier.TIER_3 and "L2-COMP-01" in pre.triggered_red_flags
+    assert any("조사 힌트" in r for r in pre.reasons)
 
 
 def test_l2_comp_01_not_fired_when_tsr_above_peer() -> None:
@@ -126,3 +129,31 @@ def test_l2_comp_01_not_fired_when_tsr_above_peer() -> None:
     parsed = parse_def14a(_html(rows, jump=True))
     pre = _pre(enrich_say_on_pay(_say_on_pay(), parsed, extract_sct(parsed)))
     assert "L2-COMP-01" not in pre.triggered_rule_ids
+
+
+def test_b1_against_from_hint_only_rule_is_at_least_tier2(monkeypatch) -> None:
+    """#150 리뷰: L2-COMP-01만 켜진 보수안 — B1은 반대인데 사전 Tier는 3 → B1 Tier는 최소 2."""
+    from kic_proxy_agent.engine import baselines
+    from kic_proxy_agent.engine.baselines import predict_b1
+    from kic_proxy_agent.schemas import QualityGateResult
+
+    # 원문 청크 없는 합성 bundle이라 게이트를 통과시켜 규칙 효과만 본다
+    monkeypatch.setattr(baselines, "run_quality_gate", lambda _m: QualityGateResult(passed=True))
+
+    parsed = parse_def14a(_html(BOTH, jump=True))
+    agenda = enrich_say_on_pay(_say_on_pay(), parsed, extract_sct(parsed))
+    bundle = MeetingBundle(
+        meeting_id="MTG-T",
+        cik="0000000001",
+        company_name="합성 회사",
+        ticker="SYN",
+        meeting_date="2026-05-14",
+        filing_url="https://www.sec.gov/x",
+        filing_hash="h",
+        collected_at="2026-04-01T00:00:00+00:00",
+        documents=[],
+        agendas=[agenda],
+    )
+    pred = predict_b1([bundle])[0]
+    assert "L2-COMP-01" in pred.rule_ids and pred.vote == VoteChoice.AGAINST
+    assert pred.tier == Tier.TIER_2

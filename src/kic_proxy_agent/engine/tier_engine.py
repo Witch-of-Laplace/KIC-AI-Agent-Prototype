@@ -151,6 +151,12 @@ class RuleEngine:
             return SearchBudget(max_search_turns=2, draft_samples=3, skip_investigation=False)
         return SearchBudget(**raw)
 
+    def investigation_tier(self, pre_tier: PreTierResult) -> Tier:
+        """조사·초안 예산을 정할 Tier. 레드 플래그가 켜진 안건은 Tier 3여도 Tier 2만큼 조사한다 (#150)."""
+        if pre_tier.triggered_red_flags:
+            return escalate_tier(pre_tier.pre_tier, Tier.TIER_2)
+        return pre_tier.pre_tier
+
     def should_sample_tier3(
         self,
         meeting_id: str,
@@ -263,7 +269,8 @@ class RuleEngine:
                     red_flags.append(rf_id)
                     tier = escalate_tier(tier, Tier(rf["min_tier"]))
                     rule_ids.append(rf_id)
-                    reasons.append(f"보수 레드 플래그 탐지: {rf['name']} ({rf_id})")
+                    hint = " — Tier 상향 없이 조사 힌트" if int(rf["min_tier"]) == 3 else ""
+                    reasons.append(f"보수 레드 플래그 탐지: {rf['name']} ({rf_id}){hint}")
 
             yoy = agenda.extracted_facts.get("ceo_pay_yoy_pct")
             tsr = agenda.extracted_facts.get("company_tsr_pct")
@@ -275,10 +282,15 @@ class RuleEngine:
                 and yoy >= th.ceo_pay_yoy_pct
                 and tsr < peer_tsr
             ):
-                tier = escalate_tier(tier, Tier.TIER_1)
+                # min_tier는 규칙집에서 (2024~25 반대·찬성 발동률이 해마다 뒤집혀 조사 힌트로, #150)
+                l2_tier = Tier(int(self._rules_by_id.get("L2-COMP-01", {}).get("min_tier", 1)))
+                tier = escalate_tier(tier, l2_tier)
                 rule_ids.append("L2-COMP-01")
+                red_flags.append("L2-COMP-01")  # 힌트여도 조사 예산은 Tier 2 수준으로
+                hint = " — Tier 상향 없이 조사 힌트" if l2_tier == Tier.TIER_3 else ""
                 reasons.append(
-                    f"CEO 보수 YoY +{yoy:.1f}% 급증 & TSR({tsr:.1f}%) < 피어 중앙값({peer_tsr:.1f}%) -> Tier 1"
+                    f"CEO 보수 YoY +{yoy:.1f}% 급증 & TSR({tsr:.1f}%) < 피어 중앙값({peer_tsr:.1f}%)"
+                    f" -> Tier {int(l2_tier)}{hint}"
                 )
 
         # 4. 이사 선임 규칙 판정 (L1 5대 사유 + L3 겸직·출석률)

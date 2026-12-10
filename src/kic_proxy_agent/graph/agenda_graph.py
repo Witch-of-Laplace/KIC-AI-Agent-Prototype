@@ -245,7 +245,9 @@ def build_agenda_graph(
             or state.get("is_replan")
         )
         mapped_rules = rule_engine.map_rules_for_agenda(agenda.agenda_type)
-        budget = _effective_budget(pre_tier.pre_tier, force_investigate=force_inv)
+        budget = _effective_budget(
+            rule_engine.investigation_tier(pre_tier), force_investigate=force_inv
+        )
         precedents = _prior_company_votes(meeting, agenda.agenda_type, memory)
         lessons = (
             memory.query_lessons(agenda.agenda_type, only_confirmed=True)
@@ -332,7 +334,9 @@ def build_agenda_graph(
             or state.get("human_instruction")
             or state.get("additional_filing_note")
         )
-        budget = _effective_budget(state["pre_tier"].pre_tier, force_investigate=force_inv)
+        budget = _effective_budget(
+            rule_engine.investigation_tier(state["pre_tier"]), force_investigate=force_inv
+        )
 
         prev_evs = list(state.get("evidences", []))
         prev_ids = {e.doc_id for e in prev_evs}
@@ -378,7 +382,8 @@ def build_agenda_graph(
 
         # 3. 기본 연결 문서는 전부 보존하고 추가 검색 근거만 Tier별 상한 적용(#150)
         # shortcut: SAY_ON_PAY은 #31 ResponseCache 보존 위해 기존 순서 유지, 본실험 종료 후 해제
-        extra_cap = _MAX_RETRIEVED_BY_TIER.get(state["pre_tier"].pre_tier, 4)
+        # 레드 플래그 조사 힌트가 켜진 안건은 Tier 3여도 Tier 2 상한 (investigation_tier)
+        extra_cap = _MAX_RETRIEVED_BY_TIER.get(rule_engine.investigation_tier(state["pre_tier"]), 4)
         prev_non_src = [e for e in prev_evs if e.doc_id not in src_ids]
         draft = None if is_sop else state.get("selected_draft")
         if draft is not None and prev_non_src:
@@ -428,7 +433,7 @@ def build_agenda_graph(
         meeting = state["meeting"]
         agenda = state["agenda"]
         plan = state["plan"]
-        budget = _effective_budget(state["pre_tier"].pre_tier)
+        budget = _effective_budget(rule_engine.investigation_tier(state["pre_tier"]))
         evidences = state.get("evidences", [])
         mapped_rules = rule_engine.map_rules_for_agenda(agenda.agenda_type)
         m_cik = _safe_cik(meeting.cik)

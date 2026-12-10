@@ -1144,7 +1144,7 @@ def run_b1_plus(
 ) -> tuple[EvalMetrics, list[EvalCase]]:
     """B1+(LLM 0회): 규칙 엔진 + 추출 피처(TSR·전년 저지지율·레드플래그 6종·작년 KIC 반대 선례) 종합 (#150)."""
     from kic_proxy_agent.engine.quality_gate import run_quality_gate
-    from kic_proxy_agent.engine.tier_engine import RuleEngine
+    from kic_proxy_agent.engine.tier_engine import RuleEngine, escalate_tier
 
     eng = rule_engine or RuleEngine()
     against_rules = {
@@ -1175,11 +1175,17 @@ def run_b1_plus(
                 if (has_rule or has_rf or has_low_sup or has_prior_ag)
                 else VoteChoice.FOR
             )
+            # 반대 초안은 finalize_tier처럼 최소 Tier 2 — 검토량 없이 포착만 세지 않게 (#150)
+            tier = (
+                escalate_tier(pre.pre_tier, Tier.TIER_2)
+                if vote == VoteChoice.AGAINST
+                else pre.pre_tier
+            )
             cases.append(
                 EvalCase(
                     case_id=cid,
                     ground_truth_kic_vote=labels[cid],
-                    predicted_tier=pre.pre_tier,
+                    predicted_tier=tier,
                     predicted_vote=vote,
                     supported_claims=0,
                     total_claims=0,
