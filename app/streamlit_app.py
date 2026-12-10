@@ -781,7 +781,16 @@ def _render_state(graph, cfg, state, readonly: bool) -> None:
         deliverable = state["deliverable"]
         st.success("모든 안건을 승인했습니다. 결재 요약과 투표 지시 파일을 받을 수 있습니다.")
         st.markdown(_md(deliverable.executive_summary_md))
-        csv_text = render_vote_instruction_csv(deliverable)
+        deadline = st.date_input(
+            "내부 처리 기한 (선택, 담당자가 직접 입력 — 파일에만 적힘)",
+            value=None,
+            key=f"deadline_{deliverable.meeting_id}",
+        )
+        csv_text = render_vote_instruction_csv(
+            deliverable,
+            decisions=state.get("human_decisions") or {},
+            internal_deadline=deadline.isoformat() if deadline else None,
+        )
         col_md, col_csv = st.columns(2)
         col_md.download_button(
             label="결재 요약 받기 (Markdown)",
