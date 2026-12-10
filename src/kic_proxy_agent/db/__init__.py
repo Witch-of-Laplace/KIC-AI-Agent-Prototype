@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from kic_proxy_agent.db.file_checkpointer import FileCheckpointSaver
+from kic_proxy_agent.db.runs import LocalJsonRunStore, RunStore
 from kic_proxy_agent.tools.memory import LocalJsonMemoryStore, MemoryStore
 
 
@@ -22,6 +23,11 @@ def make_memory_store(*, base_dir: Path | None = None, dsn: str | None = None) -
     from kic_proxy_agent.db.postgres_store import PostgresMemoryStore
 
     return PostgresMemoryStore(dsn)
+
+
+def make_run_store(*, base_dir: Path | None = None) -> RunStore:
+    """실행 기록 저장소 (#181). Postgres 구현은 다음 단계에서 DATABASE_URL로 고른다."""
+    return LocalJsonRunStore(base_dir=base_dir)
 
 
 def close_checkpointer(saver: object) -> None:
