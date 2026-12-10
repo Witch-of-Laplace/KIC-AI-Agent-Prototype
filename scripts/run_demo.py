@@ -28,14 +28,15 @@ from kic_proxy_agent.tools.memory import LocalJsonMemoryStore
 from kic_proxy_agent.tools.sec_ingest import SampleSecProvider
 
 
-def _write_deliverable(out_dir: Path, deliverable) -> tuple[Path, Path]:
+def _write_deliverable(out_dir: Path, deliverable, decisions=None) -> tuple[Path, Path]:
     out_dir.mkdir(parents=True, exist_ok=True)
     md_path = out_dir / f"{deliverable.meeting_id}_summary.md"
     md_path.write_text(deliverable.executive_summary_md, encoding="utf-8")
 
     csv_path = out_dir / f"{deliverable.meeting_id}_voting_instructions.csv"
     # utf-8-sig: Excel에서 한글이 깨지지 않게 BOM 포함, 줄바꿈은 렌더러가 CRLF로 쓴다
-    csv_path.write_bytes(render_vote_instruction_csv(deliverable).encode("utf-8-sig"))
+    csv_text = render_vote_instruction_csv(deliverable, decisions=decisions)  # 결정 시각 열 (#187)
+    csv_path.write_bytes(csv_text.encode("utf-8-sig"))
     return md_path, csv_path
 
 
@@ -155,7 +156,7 @@ def main() -> None:
     )
     deliv_a = final_a["deliverable"]
     out_dir = ROOT / "outputs"
-    md_a, csv_a = _write_deliverable(out_dir, deliv_a)
+    md_a, csv_a = _write_deliverable(out_dir, deliv_a, final_a["human_decisions"])
     print(deliv_a.executive_summary_md)
     print(
         f"\n-> A사 확정 선례: {deliv_a.saved_precedent_ids} | "
@@ -219,7 +220,7 @@ def main() -> None:
         config=cfg_b,
     )
     deliv_b = final_b["deliverable"]
-    md_b, csv_b = _write_deliverable(out_dir, deliv_b)
+    md_b, csv_b = _write_deliverable(out_dir, deliv_b, final_b["human_decisions"])
     print("\n" + deliv_b.executive_summary_md)
     print("\n" + "-" * 76)
     print(f"총 감사 로그 기록 수: {len(memory.list_audit_logs())}건")

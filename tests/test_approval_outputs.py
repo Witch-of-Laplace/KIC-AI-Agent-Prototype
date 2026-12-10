@@ -107,7 +107,13 @@ def test_vote_instruction_csv_one_row_per_agenda(approved_acorp: dict) -> None:
     deliverable, meeting = approved_acorp["deliverable"], approved_acorp["meeting"]
     rows = _read(ap.render_vote_instruction_csv(deliverable))
     # 기존 컬럼 이름·순서 유지, 새 컬럼은 끝에 추가만
-    assert list(rows[0].keys()) == [*LEGACY_COLUMNS, "agenda_id", "agenda_type"]
+    assert list(rows[0].keys()) == [
+        *LEGACY_COLUMNS,
+        "agenda_id",
+        "agenda_type",
+        "decided_at",
+        "internal_deadline",
+    ]
     assert [r["agenda_id"] for r in rows] == [a.agenda_id for a in meeting.agendas]
     doc_ids = {d.doc_id for d in meeting.documents}
     for r in rows:

@@ -148,7 +148,9 @@ def run_meeting(
     result.deliverable = deliverable
     md = deliverable.executive_summary_md.encode("utf-8")
     # utf-8-sig: Excel 한글, 줄바꿈은 렌더러가 CRLF로 쓴다 (run_demo.py와 같은 형식)
-    csv = render_vote_instruction_csv(deliverable).encode("utf-8-sig")
+    csv = render_vote_instruction_csv(deliverable, decisions=state.get("human_decisions")).encode(
+        "utf-8-sig"
+    )
     result.written += [
         _write(out_dir, f"{stem}_summary.md", md),
         _write(out_dir, f"{stem}_voting_instructions.csv", csv),

@@ -384,6 +384,9 @@ class VotingInstructionRow(BaseModel):
     # 이슈 #25: CSV 끝에 덧붙이는 안건 식별 컬럼 (기존 컬럼 순서·이름 유지)
     agenda_id: str | None = None
     agenda_type: AgendaType | None = None
+    # 이슈 #187: 결정 시각(HumanDecision.decided_at)과 담당자가 직접 넣는 내부 처리 기한 (없으면 빈 칸)
+    decided_at: str | None = None
+    internal_deadline: str | None = None
 
 
 class FinalDeliverable(BaseModel):

@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import io
 from collections.abc import Mapping
+from datetime import date
 
 from kic_proxy_agent.schemas import (
     AgendaAnalysisResult,
@@ -200,13 +201,42 @@ def csv_safe(value: object) -> str:
     return "'" + text if text.startswith(_FORMULA_PREFIXES) else text
 
 
-def render_vote_instruction_csv(deliverable: FinalDeliverable) -> str:
+def validate_internal_deadline(value: str | None) -> str | None:
+    """담당자가 직접 넣는 내부 처리 기한 (#187). 비우면 None, 넣으면 YYYY-MM-DD만 받는다."""
+    if value is None or not str(value).strip():
+        return None
+    text = str(value).strip()
+    try:
+        return date.fromisoformat(text).isoformat()
+    except ValueError as exc:
+        raise ApprovalError(f"내부 처리 기한은 YYYY-MM-DD 형식이어야 합니다: {text}") from exc
+
+
+def render_vote_instruction_csv(
+    deliverable: FinalDeliverable,
+    *,
+    decisions: Mapping[str, HumanDecision] | None = None,
+    internal_deadline: str | None = None,
+) -> str:
     """투표 지시 CSV (대행사 플랫폼 업로드용 파일만, 제출 기능 없음). 단일 출처는
-    FinalDeliverable.voting_instructions이며 안건당 1행, 줄바꿈은 CRLF."""
+    FinalDeliverable.voting_instructions이며 안건당 1행, 줄바꿈은 CRLF.
+
+    decisions를 주면 안건별 결정 시각(decided_at)을, internal_deadline을 주면 담당자가 넣은
+    내부 처리 기한을 채운다. 둘 다 없으면 빈 칸 (값을 지어내지 않는다).
+    """
+    deadline = validate_internal_deadline(internal_deadline)
+    decisions = decisions or {}
     buf = io.StringIO()
     writer = csv.DictWriter(buf, fieldnames=CSV_COLUMNS)
     writer.writeheader()
     for row in deliverable.voting_instructions:
+        dec = decisions.get(row.agenda_id or "")
+        row = row.model_copy(
+            update={
+                "decided_at": row.decided_at or (dec.decided_at if dec else None),
+                "internal_deadline": row.internal_deadline or deadline,
+            }
+        )
         dumped = row.model_dump(mode="json")
         dumped["evidence_ids"] = ";".join(row.evidence_ids)
         dumped["rule_ids"] = ";".join(row.rule_ids)
