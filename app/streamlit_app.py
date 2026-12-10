@@ -35,7 +35,14 @@ from langgraph.types import Command
 from streamlit.errors import StreamlitSecretNotFoundError
 
 from kic_proxy_agent.db import make_checkpointer, make_memory_store, make_run_store
-from kic_proxy_agent.db.runs import RunRecord, record_progress, resume_state, run_config, start_run
+from kic_proxy_agent.db.runs import (
+    RunRecord,
+    inbox,
+    record_progress,
+    resume_state,
+    run_config,
+    start_run,
+)
 from kic_proxy_agent.engine.approval import (
     ApprovalError,
     evidence_locations,
@@ -302,11 +309,19 @@ def _load_cached_state():
     return state
 
 
-def _open_run(graph, record: RunRecord) -> None:
+def _open_run(graph, record: RunRecord) -> bool:
+    state = resume_state(graph, record)
+    if not state:  # 체크포인트 파일이 지워졌거나 DB 설정이 바뀐 경우
+        st.session_state.open_error = (
+            f"{record.company_name or record.meeting_ref} 실행의 체크포인트를 찾지 못했습니다. "
+            "다시 분석해 주세요."
+        )
+        return False
     st.session_state.run = record
     st.session_state.thread_cfg = run_config(record.thread_id)
     st.session_state.meeting_ref = record.meeting_ref
-    st.session_state.state = resume_state(graph, record)
+    st.session_state.state = state
+    return True
 
 
 def _save_progress(state) -> None:
@@ -320,27 +335,44 @@ def _save_progress(state) -> None:
         st.session_state.run = record_progress(runs, run, state)
 
 
-def _run_label(r: RunRecord) -> str:
-    name = r.company_name or r.meeting_ref
-    when = r.started_at.astimezone().strftime("%m-%d %H:%M")
-    tail = f"실패: {r.error[:30]}" if r.error else f"{r.status} {r.progress}"
-    return f"{name} #{r.run_seq} · {when} · {tail}"
+def _close_run() -> None:
+    st.session_state.run = None
+    st.session_state.thread_cfg = None
+    st.session_state.state = None
 
 
-def _resume_sidebar(graph) -> None:
-    """앱을 다시 켜도 지난 실행을 골라 같은 체크포인트에서 이어서 승인한다 (#181)."""
+def _render_inbox(graph) -> None:
+    """작업함 (#182): 분석한 주총을 Tier 1 건수 → 13F 비중 → 주총일 순으로 보여 주고 줄을 열면 승인 화면."""
     runs = st.session_state.get("runs")
-    if runs is None:
-        return
-    # 분석 도중 꺼진 실행(안건 0건)은 승인 대기에 닿지 못해 이어서 할 수 없다
-    records = [r for r in runs.list_runs() if not r.error and r.agenda_total]
+    records = inbox(runs.list_runs()) if runs is not None else []
+    st.subheader("주총 작업함")
+    if err := st.session_state.pop("open_error", None):
+        st.error(err)
     if not records:
+        st.info(
+            "아직 분석한 주총이 없습니다. 좌측 사이드바에서 주총을 고르고 '주총 분석 시작'을 눌러주세요."
+        )
         return
-    st.header("이어서 하기")
-    pick = st.selectbox("지난 실행", options=records, format_func=_run_label, key="resume_pick")
-    if st.button("이 실행 열기"):
-        _open_run(graph, pick)
-        st.rerun()
+    widths = [3, 1, 1.4, 1.2, 0.7, 0.7, 0.7, 1.4, 0.8]
+    head = ["회사", "티커", "주총일", "13F 비중", "T1", "T2", "T3", "상태", ""]
+    for col, text in zip(st.columns(widths), head, strict=True):
+        col.caption(text)
+    for r in records:
+        cols = st.columns(widths)
+        cols[0].text(r.company_name or r.meeting_ref)  # 회사명의 _ * [ ] 가 서식으로 바뀌지 않게
+        cols[1].write(r.ticker or "-")
+        cols[2].write(r.meeting_date or "-")
+        cols[3].write(_short_weight(r.holding_weight_bps or 0.0))
+        for k, col in zip(("1", "2", "3"), cols[4:7], strict=True):
+            col.write(str(r.tier_counts.get(k, 0)))
+        if r.error:
+            cols[7].write("실패")
+            cols[8].caption(r.error[:40])
+            continue
+        cols[7].write(r.status if r.status != "진행 중" else f"진행 중 {r.progress}")
+        if cols[8].button("열기", key=f"open_{r.thread_id}"):
+            _open_run(graph, r)
+            st.rerun()
 
 
 def _run_live_sidebar(graph):
@@ -384,15 +416,20 @@ def _run_live_sidebar(graph):
                 st.error(f"데모 캐시 저장 실패: {exc}")
             else:
                 st.success(f"저장: {path}")
-        _resume_sidebar(graph)
         st.session_state.reviewer_name = _reviewer_sidebar()
     return st.session_state.state
 
 
 def _render_state(graph, cfg, state, readonly: bool) -> None:
     if not state:
-        st.info("좌측 사이드바에서 대상 주총을 선택하고 '주총 분석 시작'을 눌러주세요.")
+        if readonly:
+            st.info("좌측 사이드바에서 저장된 결과를 골라주세요.")
+        else:
+            _render_inbox(graph)
         return
+    if not readonly and st.button("← 목록으로", key="back_to_inbox"):
+        _close_run()
+        st.rerun()
 
     meeting = state["meeting"]
     if state.get("pending_human_questions"):

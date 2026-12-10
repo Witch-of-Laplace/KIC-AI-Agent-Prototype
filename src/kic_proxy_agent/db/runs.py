@@ -145,6 +145,34 @@ class LocalJsonRunStore:
             return record
 
 
+def inbox(records: list[RunRecord]) -> list[RunRecord]:
+    """작업함 (#182): 주총마다 가장 최근 실행 하나, Tier 1 건수 → 13F 비중 → 주총일 순.
+
+    분석 도중 꺼진 실행(안건 0건, 실패 사유 없음)은 승인 대기에 닿지 못해 뺀다. 실패는 사유와 함께 남기되,
+    같은 주총에 열 수 있는 실행이 있으면 그쪽을 보여 준다 (재분석 실패로 진행 중인 승인이 가려지지 않게).
+    13F 비중이 없거나 0이면 맨 뒤로 (0은 미연결과 구분되지 않는다). 주총일이 없으면 같은 순위 안에서 뒤로.
+    """
+    latest: dict[str, RunRecord] = {}
+    for r in records:
+        if not r.error and not r.agenda_total:
+            continue
+        cur = latest.get(r.meeting_ref)
+        if cur is None or (bool(r.error), -r.started_at.timestamp()) < (
+            bool(cur.error),
+            -cur.started_at.timestamp(),
+        ):
+            latest[r.meeting_ref] = r
+    return sorted(
+        latest.values(),
+        key=lambda r: (
+            -r.tier_counts.get("1", 0),
+            -(r.holding_weight_bps or 0.0),
+            r.meeting_date or "9999-12-31",
+            r.meeting_ref,
+        ),
+    )
+
+
 def run_config(thread_id: str) -> dict:
     return {"configurable": {"thread_id": thread_id}}
 
@@ -185,6 +213,7 @@ __all__ = [
     "RunRecord",
     "RunStatus",
     "RunStore",
+    "inbox",
     "record_progress",
     "resume_state",
     "run_config",

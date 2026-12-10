@@ -10,7 +10,7 @@ from kic_proxy_agent.db.runs import LocalJsonRunStore
 
 
 def test_streamlit_resume_after_restart(monkeypatch, tmp_path: Path) -> None:
-    """화면: 분석 시작 → 앱 재시작(새 세션) → '이어서 하기'로 같은 실행을 연다."""
+    """화면: 분석 시작 → 앱 재시작(새 세션) → 작업함에서 같은 실행을 연다."""
     testing = pytest.importorskip("streamlit.testing.v1")
     import streamlit as st
 
@@ -27,7 +27,7 @@ def test_streamlit_resume_after_restart(monkeypatch, tmp_path: Path) -> None:
     at2 = testing.AppTest.from_file(app, default_timeout=60)
     at2.run()
     assert at2.session_state["state"] is None
-    next(b for b in at2.button if b.label == "이 실행 열기").click().run()
+    at2.button(key="open_meeting:acorp:1").click().run()
     assert not at2.exception
     assert at2.session_state["run"].thread_id == "meeting:acorp:1"
     assert at2.session_state["state"]["agenda_results"]
