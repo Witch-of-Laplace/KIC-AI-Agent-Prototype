@@ -14,7 +14,6 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -27,16 +26,13 @@ from langgraph.types import Command
 from kic_proxy_agent.engine.approval import render_vote_instruction_csv
 from kic_proxy_agent.engine.tier_engine import RuleEngine
 from kic_proxy_agent.graph.meeting_graph import build_meeting_graph
-from kic_proxy_agent.ingest.edgar_client import (
-    DEFAULT_CACHE_DIR,
-    OFFLINE_USER_AGENT,
-    EdgarClient,
-    EdgarError,
-    cache_only_transport,
-    recording_transport,
-    urllib_transport,
+from kic_proxy_agent.ingest.edgar_client import DEFAULT_CACHE_DIR, EdgarError
+from kic_proxy_agent.ingest.real_meeting import FetchedProvider as _FetchedProvider
+from kic_proxy_agent.ingest.real_meeting import (  # 앱(#185)과 같이 쓴다
+    MeetingRunError,
+    make_client,
+    resolve_cik,
 )
-from kic_proxy_agent.ingest.security_map import load_ticker_ciks, normalize_ticker
 from kic_proxy_agent.llm.claude_cli import ClaudeCLIQuotaError
 from kic_proxy_agent.llm.client import MockAgentLLMClient
 from kic_proxy_agent.schemas import FinalDeliverable, HumanAction, HumanDecision, MeetingBundle
@@ -50,24 +46,6 @@ DEMO_RATIONALE = (
 MAX_APPROVAL_ROUNDS = 5
 
 
-class MeetingRunError(RuntimeError):
-    """그래프를 끝까지 돌릴 수 없는 실데이터 상태 (원인 메시지 포함)."""
-
-
-class _FetchedProvider:
-    """이미 받은 bundle을 그래프에 넘기는 SecIngestionProvider (같은 실행에서 재수집 없음)."""
-
-    def __init__(self, provider: EdgarSecProvider, bundle: MeetingBundle) -> None:
-        self.provider = provider
-        self.bundle = bundle
-
-    def fetch_meeting(self, meeting_ref: str) -> MeetingBundle:
-        return self.bundle
-
-    def check_additional_filings(self, meeting_id: str) -> list[str]:
-        return self.provider.check_additional_filings(meeting_id, self.bundle)
-
-
 @dataclass
 class RunResult:
     bundle: MeetingBundle
@@ -76,32 +54,6 @@ class RunResult:
     deliverable: FinalDeliverable | None = None
     written: list[Path] = field(default_factory=list)
     approval_state: dict | None = None  # 첫 Block 12 승인 대기 상태 (데모 캐시용, #34)
-
-
-def make_client(
-    cache_dir: Path, *, offline: bool, transport: Callable | None = None
-) -> EdgarClient:
-    """--offline이면 캐시만 읽고, 아니면 받은 응답(submissions 포함)을 캐시에 남긴다."""
-    if offline:
-        return EdgarClient(
-            user_agent=OFFLINE_USER_AGENT,
-            cache_dir=cache_dir,
-            transport=cache_only_transport(cache_dir),
-        )
-    return EdgarClient(
-        cache_dir=cache_dir,
-        transport=recording_transport(cache_dir, transport or urllib_transport),
-    )
-
-
-def resolve_cik(client: EdgarClient, *, cik: str | None, ticker: str | None) -> str:
-    if cik:
-        return str(int(cik))
-    t = normalize_ticker(ticker or "")
-    ciks = load_ticker_ciks(client)
-    if t not in ciks:
-        raise MeetingRunError(f"ticker {t}의 CIK를 company_tickers.json에서 찾지 못함")
-    return ciks[t]
 
 
 def demo_decisions(state: dict) -> list[dict]:
