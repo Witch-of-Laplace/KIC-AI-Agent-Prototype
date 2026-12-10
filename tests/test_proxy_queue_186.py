@@ -98,3 +98,24 @@ def test_cli_queue_writes_file_and_skips_on_rerun(tmp_path: Path, capsys) -> Non
     assert main(args, client=client) == 0
     assert "새 공시 0건" in capsys.readouterr().out
     assert len(json.loads(qfile.read_text(encoding="utf-8"))) == 2
+
+
+def test_cli_queue_fails_when_no_mapped_holdings(tmp_path: Path, capsys) -> None:
+    from kic_proxy_agent.ingest.__main__ import main
+
+    kic_dir = tmp_path / "kic"
+    kic_dir.mkdir()
+    rows = [_holding(None, "2026-03-31", 1.0, "000000ZZ1").model_dump()]
+    (kic_dir / "13f_2026-03-31.json").write_text(json.dumps({"holdings": rows}), encoding="utf-8")
+    client, _ = _client(tmp_path)
+    args = [
+        "queue",
+        "--since",
+        "2026-01-01",
+        "--kic-dir",
+        str(kic_dir),
+        "--queue",
+        str(tmp_path / "q"),
+    ]
+    assert main(args, client=client) == 1
+    assert "CIK가 연결된 종목이 없습니다" in capsys.readouterr().err

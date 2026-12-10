@@ -76,7 +76,9 @@ def _load_dotenv(path: Path = Path(".env")) -> None:
             os.environ["SEC_USER_AGENT"] = value.strip().strip('"').strip("'")
 
 
-DEFAULT_OUT = DEFAULT_CACHE_DIR.parent / "kic"
+# Docker에서는 볼륨 경로를 환경 변수로 준다 (#189·#186): 컨테이너를 다시 만들어도 캐시가 남게
+DEFAULT_OUT = Path(os.environ.get("KIC_FILINGS_DIR") or DEFAULT_CACHE_DIR.parent / "kic")
+EDGAR_CACHE_DIR = Path(os.environ.get("KIC_EDGAR_CACHE_DIR") or DEFAULT_CACHE_DIR)
 ERRORS = (EdgarError, LookupError, ValueError, KeyError, OSError, ET.ParseError)
 
 
@@ -144,7 +146,7 @@ def _vote_results(argv: list[str], client: EdgarClient) -> int:
 
 def _client_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--offline", action="store_true", help="캐시만 사용 (SEC 접속 없음)")
-    parser.add_argument("--cache-dir", type=Path, default=DEFAULT_CACHE_DIR)
+    parser.add_argument("--cache-dir", type=Path, default=EDGAR_CACHE_DIR)
 
 
 def _batch_client(argv: list[str]) -> EdgarClient:
@@ -251,6 +253,12 @@ def _queue(argv: list[str], client: EdgarClient) -> int:
         print(f"[실패] 13F 캐시가 없습니다: {args.kic_dir} (먼저 `ingest kic`)", file=sys.stderr)
         return 1
     targets, unmapped = holding_targets(holdings, top=args.top)
+    if not targets:
+        print(
+            f"[실패] 최신 13F 분기에 CIK가 연결된 종목이 없습니다 (미연결 {unmapped}행)",
+            file=sys.stderr,
+        )
+        return 1
     queue = ProxyQueue(args.queue or _runtime_dir() / QUEUE_FILE)
     result = scan_new_proxies(client, targets, queue, since=args.since)
     for item in result.added:
@@ -260,7 +268,7 @@ def _queue(argv: list[str], client: EdgarClient) -> int:
     for err in result.errors:
         print(f"[조회 실패] {err}", file=sys.stderr)
     print(
-        f"조회 {result.checked}곳 (13F {targets[0].report_period if targets else '-'}, CIK 미연결 {unmapped}행) · "
+        f"조회 {result.checked}곳 (13F {targets[0].report_period}, CIK 미연결 {unmapped}행) · "
         f"새 공시 {len(result.added)}건 · 실패 {len(result.errors)}곳 · 대기열 {len(queue.items())}건 → {queue.path}"
     )
     return 1 if result.errors and not result.added and len(result.errors) == result.checked else 0

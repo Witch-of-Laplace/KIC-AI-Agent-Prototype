@@ -105,6 +105,8 @@ uv run python app/demo_cache.py --bundle-from data/cache/demo  # data/demo_cache
 새 주총 공시 자동 수집 (#186): 13F 최신 분기 보유 회사마다 SEC 공시 목록을 조회해 새 DEF 14A를 대기열(`proxy_queue.json`, runtime 폴더)에 넣는다. 이미 넣은 접수번호는 건너뛴다. 13F 캐시가 먼저 있어야 한다(`ingest kic`).
 
 ```bash
+# 처음 한 번 + 분기마다 (13F 공시 뒤): KIC 13F·N-PX를 받아 CUSIP→CIK 연결 (볼륨 /data/runtime/kic에 남는다)
+docker compose exec -T app python -m kic_proxy_agent.ingest kic
 # 하루 한 번 (예: 매일 07:00, 서버 crontab). 보유 640여 곳 조회에 1~2분 (SEC 초당 10건 제한)
 0 7 * * * cd /srv/kic && docker compose exec -T app python -m kic_proxy_agent.ingest queue --since "$(date -d '-60 days' +\%F)"
 # 로컬 시험: 비중 상위 20곳만
