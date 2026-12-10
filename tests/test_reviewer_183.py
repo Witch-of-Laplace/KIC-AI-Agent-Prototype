@@ -96,7 +96,7 @@ def test_secrets_errors_are_told_apart(monkeypatch, message, expected) -> None:
     import importlib.util
 
     errors = pytest.importorskip("streamlit.errors")  # CI에는 ui extra가 없다
-    StreamlitSecretNotFoundError = errors.StreamlitSecretNotFoundError  # noqa: N806
+    StreamlitSecretNotFoundError = errors.StreamlitSecretNotFoundError
 
     spec = importlib.util.spec_from_file_location("kic_app_183", APP)
     app = importlib.util.module_from_spec(spec)
