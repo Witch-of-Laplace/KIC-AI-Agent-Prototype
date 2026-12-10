@@ -1,0 +1,128 @@
+"""대기열 자동 분석 (#207): 13F 보유 종목의 새 DEF 14A(#186)를 찾아 분석까지 돌려 작업함에 올린다.
+
+하루 한 번(cron·작업 스케줄러) 돌리는 명령이다. 화면과 같은 저장소(runtime 폴더 또는 DATABASE_URL)에
+실행 기록을 남기므로, 담당자는 다음 날 작업함에서 바로 검토를 시작한다.
+
+    uv run python app/queue_worker.py --scan --since 2026-01-01 --top 100 --limit 10
+    uv run python app/queue_worker.py --limit 5 --offline        # 수집 없이 대기 건만, 캐시만
+
+- LLM은 화면과 같은 KIC_APP_LLM(기본 mock)을 따른다. real은 구독·API를 쓰므로 --limit을 작게 둔다.
+- 투표를 제출하지 않는다. 결과는 승인 대기 상태로 작업함에 뜬다.
+- 한 번에 한 곳만 돈다 (runtime 폴더의 proxy_queue.lock). 다른 워커나 화면 버튼이 돌고 있으면 바로 끝난다.
+
+종료 코드 (cron이 실패를 알아채게):
+    0  모두 완료, 분석할 대기 건 없음, 또는 다른 곳이 이미 분석 중
+    1  수집(--scan) 실패, 또는 한 건 이상 분석 실패
+    2  인자 오류
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+for p in (ROOT / "src", ROOT / "app"):
+    if str(p) not in sys.path:
+        sys.path.insert(0, str(p))
+
+from real_jobs import queue_job, run_queue
+
+from kic_proxy_agent.db import make_checkpointer, make_memory_store, make_run_store
+from kic_proxy_agent.engine.tier_engine import RuleEngine
+from kic_proxy_agent.ingest.edgar_client import DEFAULT_CACHE_DIR
+from kic_proxy_agent.ingest.proxy_queue import LOCK_FILE, QUEUE_FILE, ProxyQueue, QueueLock
+from kic_proxy_agent.llm.client import MockAgentLLMClient
+
+
+def runtime_dir() -> Path:
+    return Path(os.environ.get("KIC_RUNTIME_DIR") or ROOT / "data" / "runtime")
+
+
+def make_llm():
+    """화면(_app_llm)과 같은 규칙: KIC_APP_LLM=real일 때만 실제 LLM."""
+    if os.environ.get("KIC_APP_LLM", "mock").strip().lower() == "real":
+        from kic_proxy_agent.llm.real_client import RealAgentLLMClient
+
+        return RealAgentLLMClient(), "real"
+    return MockAgentLLMClient(), "mock"
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="대기열의 새 위임장을 분석해 작업함에 올린다 (#207)"
+    )
+    parser.add_argument(
+        "--scan", action="store_true", help="먼저 13F 보유 종목의 새 DEF 14A를 찾는다"
+    )
+    parser.add_argument("--since", default=None, help="--scan: 이 날짜(YYYY-MM-DD) 이후 공시만")
+    parser.add_argument("--top", type=int, default=None, help="--scan: 비중 큰 회사 N곳만")
+    parser.add_argument("--limit", type=int, default=5, help="이번에 분석할 최대 건수 (기본 5)")
+    parser.add_argument("--offline", action="store_true", help="EDGAR 캐시만 사용 (네트워크 없음)")
+    parser.add_argument("--retry-failed", action="store_true", help="'실패' 건도 다시 대기로")
+    args = parser.parse_args(argv)
+    if args.limit < 1:
+        parser.error("--limit은 1 이상이어야 합니다")
+    if args.scan and not args.since:
+        parser.error("--scan에는 --since가 필요합니다")
+
+    base = runtime_dir()
+    queue = ProxyQueue(base / QUEUE_FILE)
+    lock = QueueLock(base / LOCK_FILE)
+    if not lock.acquire():
+        print(f"다른 곳에서 대기열을 분석 중입니다 → {lock.path}")
+        return 0
+    try:
+        return _run(args, base, queue)
+    finally:
+        lock.release()
+
+
+def _run(args, base: Path, queue: ProxyQueue) -> int:
+    scan_failed = False
+    if args.scan:
+        from kic_proxy_agent.ingest.__main__ import main as ingest_main
+
+        scan = ["queue", "--since", args.since, "--queue", str(queue.path)]
+        scan += ["--top", str(args.top)] if args.top else []
+        scan += ["--offline"] if args.offline else []
+        if ingest_main(scan) != 0:
+            scan_failed = True
+            print("[실패] 대기열 수집이 실패했습니다. 대기 건만 분석합니다.", file=sys.stderr)
+
+    # 지난 실행이 중간에 죽어 오래 '분석 중'으로 남은 건은 다시 대기로
+    queue.reset_stale(retry_failed=args.retry_failed)
+    items = queue.pending(args.limit)
+    if not items:
+        print(f"분석할 대기 건이 없습니다 → {queue.path}")
+        return 1 if scan_failed else 0
+
+    llm, llm_name = make_llm()
+    jobs = [queue_job(i, offline=args.offline, llm=llm_name) for i in items]
+    run_queue(
+        jobs,
+        queue,
+        memory=make_memory_store(base_dir=base / "memory"),
+        checkpointer=make_checkpointer(path=base / "checkpoints.pkl"),
+        runs=make_run_store(base_dir=base),
+        llm=llm,
+        cache_dir=Path(os.environ.get("KIC_EDGAR_CACHE_DIR") or DEFAULT_CACHE_DIR),
+        rules_version=RuleEngine().rules_version,
+    )
+    for item, job in zip(items, jobs, strict=True):
+        label = item.ticker or item.cik
+        print(
+            f"[{job.status}] {item.filing_date} {label} {item.issuer_name}"
+            + (f" — {job.error}" if job.error else "")
+        )
+    failed = sum(1 for j in jobs if j.status != "완료")
+    print(
+        f"분석 {len(jobs)}건 · 완료 {len(jobs) - failed} · 실패 {failed} (LLM {llm_name}) → 작업함"
+    )
+    return 1 if failed or scan_failed else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
