@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import threading
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal, Protocol
@@ -178,15 +179,33 @@ def run_config(thread_id: str) -> dict:
 
 
 def start_run(
-    graph, runs: RunStore, *, meeting_ref: str, user_goal: str, **meta: Any
+    graph,
+    runs: RunStore,
+    *,
+    meeting_ref: str,
+    user_goal: str,
+    on_step: Callable[[str], None] | None = None,
+    **meta: Any,
 ) -> tuple[RunRecord, dict]:
-    """새 실행 번호로 thread를 만들고 그래프를 돌린 뒤 기록을 남긴다. 실패도 사유와 함께 남긴다."""
+    """새 실행 번호로 thread를 만들고 그래프를 돌린 뒤 기록을 남긴다. 실패도 사유와 함께 남긴다.
+
+    on_step을 주면 끝난 그래프 노드 이름을 하나씩 알린다 (화면 진행 표시, #185).
+    """
     record = runs.reserve_run(meeting_ref, **meta)  # 분석 중에 앱이 꺼져도 실행이 목록에 남는다
+    cfg = run_config(record.thread_id)
+    inputs = {"meeting_ref": meeting_ref, "user_goal": user_goal}
     try:
-        state = graph.invoke(
-            {"meeting_ref": meeting_ref, "user_goal": user_goal},
-            config=run_config(record.thread_id),
-        )
+        if on_step is None:
+            state = graph.invoke(inputs, config=cfg)
+        else:
+            for update in graph.stream(inputs, config=cfg, stream_mode="updates"):
+                for node in update:
+                    if not node.startswith("__"):
+                        on_step(node)
+            snapshot = graph.get_state(cfg)
+            for node in snapshot.next:  # 승인·질문 대기로 멈춘 단계도 알린다
+                on_step(node)
+            state = dict(snapshot.values)
     except Exception as exc:
         runs.save_run(record.model_copy(update={"error": f"{type(exc).__name__}: {exc}"}))
         raise
