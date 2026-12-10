@@ -267,16 +267,25 @@ class EdgarSecProvider:
         self.bundles: dict[str, MeetingBundle] = {}
 
     def fetch_meeting(
-        self, meeting_ref: str, *, year: int | None = None, meeting_date: str | None = None
+        self,
+        meeting_ref: str,
+        *,
+        year: int | None = None,
+        meeting_date: str | None = None,
+        accession: str | None = None,
     ) -> MeetingBundle:
         """meeting_ref = CIK. 가장 최근 DEF 14A 기준.
 
         - `meeting_date`(YYYY-MM-DD, 예: N-PX 주총일)가 있으면 그 주총일 이전 1년 안에 접수된
           DEF 14A 중 가장 최근 것 (N-PX 연도는 7월~6월이라 접수 연도와 다를 수 있다).
         - 아니면 `year`가 있으면 그해 접수분 중 최근, 둘 다 없으면 최신.
+        - `accession`(접수번호, 대기열 #207)이 있으면 그 공시만 쓴다.
         """
         company = list_filings(self.client, meeting_ref)
-        if meeting_date:
+        if accession:
+            candidates = [f for f in company.filings if f.accession_number == accession]
+            when = f" (접수번호 {accession})"
+        elif meeting_date:
             since = _year_before(meeting_date)
             candidates = [f for f in company.filings if since <= f.filing_date <= meeting_date]
             when = f" (주총일 {meeting_date} 이전 1년 접수)"
