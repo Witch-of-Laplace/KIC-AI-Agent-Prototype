@@ -748,6 +748,18 @@ def _label_value(v: str) -> str:
     return re.split(r"\s+(?=[A-Z][A-Za-z ]{2,40}:)", _LABEL_STOP.sub("", v), maxsplit=1)[0]
 
 
+def _boards_capture(text: str, m: re.Match[str]) -> str:
+    """라벨 다음 줄부터 '• …' 줄이 이어지면(본문에 함께 실린 글머리표 표) 그 줄을 모두 값으로 모은다."""
+    if "\n" not in text[m.start(0) : m.start(1)] or not m.group(1).startswith("•"):
+        return m.group(1)
+    vals = []
+    for line in text[m.start(1) :].split("\n"):
+        if not line.startswith("•"):
+            break
+        vals.append(line[1:].strip())
+    return "•" + "•".join(vals)
+
+
 def _read_bio(
     rec: DirectorRecord,
     text: str,
@@ -756,7 +768,7 @@ def _read_bio(
     context: str = "",
 ) -> None:
     if m := _BOARDS_LABEL.search(text):
-        _set_boards(rec, _label_value(m.group(1)), src, context)
+        _set_boards(rec, _label_value(_boards_capture(text, m)), src, context)
     if (m := _COMMITTEES_LABEL.search(text)) and "committees" not in rec.sources:
         _set_committees(rec, _label_value(m.group(1)), src, known)
     if m := _INDEP_LABEL.search(text):
@@ -800,6 +812,11 @@ def _bio_lines(rows: list[list[str]]) -> list[str]:
 # 문단 하나뿐인 라벨 줄 (값은 뒤따르는 작은 표들, TMO)
 _BOARDS_LINE = re.compile(
     r"other\s+current\s+(?:public\s+(?:company\s+)?)?(?:boards?|directorships?)\s*:", re.IGNORECASE
+)
+
+
+_SECTION_CITE_MAX = (
+    2500  # LLM 프롬프트의 서술형 섹션 발췌 상한 (llm/real_client.DEFAULT_MAX_SNIPPET_CHARS)
 )
 
 
@@ -850,7 +867,9 @@ def _read_label_tables(parsed: ParsedDef14A, roster: list[DirectorRecord]) -> No
                 )
                 # 근거는 한 줄 표가 아니라 섹션: 목록 항목이 본문에 함께 실려 라벨·값·이사 이름이
                 # 한 조각에 있다 (한 줄 표만 주면 감사가 누구의 값인지 확인 못 함, #150 TMO)
-                src = SourceRef(doc_id=t.section_doc_id, section=t.section)
+                # 섹션이 LLM 발췌 상한보다 길면 뒤쪽 이사 줄이 잘릴 수 있어 그때는 표를 그대로 단다
+                sid = t.section_doc_id if len(s.text) <= _SECTION_CITE_MAX else t.doc_id
+                src = SourceRef(doc_id=sid, section=t.section)
                 _set_boards(rec, text, src)
 
 

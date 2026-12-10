@@ -69,3 +69,20 @@ def test_page_footer_tables_are_not_chunks() -> None:
     assert len(parsed.tables) == 2  # 추출기용 표는 그대로
     texts = [c.text for c in parsed.to_chunks() if c.kind == "table"]
     assert texts == ["Name | Salary\nA | 1"]
+
+
+def test_bio_heading_label_collects_every_bullet_line() -> None:
+    """이사 이름이 제목인 약력: 'Other Public Company Boards:' 다음 글머리표 표 두 개 → 두 곳 모두."""
+    html = (
+        "<p><b>Election of Directors</b></p>"
+        "<table><tr><th>Nominee</th><th>Independent</th></tr>"
+        "<tr><td>Nelson J. Chai</td><td></td></tr></table>"
+        "<p><b>Nelson J. Chai</b></p><p>Other Public Company Boards:</p>"
+        + _bullet("Chubb Limited")
+        + _bullet("Uber Technologies, Inc.")
+        + "<p>Mr. Chai served as Chief Financial Officer of Uber Technologies, Inc. from 2018 to "
+        "2024 and before that led The Warranty Group.</p>"
+    )
+    chai = extract_directors(parse_def14a(html)).get("Nelson J. Chai")
+    assert chai.outside_board_names == ["Chubb Limited", "Uber Technologies, Inc."]
+    assert chai.outside_boards == 2
