@@ -29,6 +29,19 @@ class ApprovalError(ValueError):
     """사유 없는 승인 등 Block 12 입력 오류."""
 
 
+DEFAULT_REVIEWER = "스튜어드십 담당자"
+
+
+def reviewer_options(raw: str | None) -> list[str]:
+    """담당자 목록 (#183): `KIC_REVIEWERS`처럼 쉼표로 구분한 이름. 비면 기본 담당자 하나."""
+    names: list[str] = []
+    for part in (raw or "").split(","):
+        name = " ".join(part.split())
+        if name and name not in names:
+            names.append(name)
+    return names or [DEFAULT_REVIEWER]
+
+
 def is_finished(state: Mapping) -> bool:
     """Block 13 결재 요약(deliverable)이 나왔으면 그래프가 끝난 것이라 재조사·승인을 잠근다."""
     return bool(state.get("deliverable"))

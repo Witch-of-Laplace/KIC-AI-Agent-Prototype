@@ -32,6 +32,7 @@ from demo_cache import (
     save_cache,
 )
 from langgraph.types import Command
+from streamlit.errors import StreamlitSecretNotFoundError
 
 from kic_proxy_agent.db import make_checkpointer, make_memory_store, make_run_store
 from kic_proxy_agent.db.runs import RunRecord, record_progress, resume_state, run_config, start_run
@@ -42,6 +43,7 @@ from kic_proxy_agent.engine.approval import (
     format_location_md,
     is_finished,
     render_vote_instruction_csv,
+    reviewer_options,
     validate_approval,
 )
 from kic_proxy_agent.engine.tier_engine import RuleEngine
@@ -51,6 +53,56 @@ from kic_proxy_agent.schemas import HumanAction, HumanDecision, Tier, VoteChoice
 from kic_proxy_agent.tools.sec_ingest import SampleSecProvider
 
 RUNTIME_DIR_ENV = "KIC_RUNTIME_DIR"
+REVIEWERS_ENV = "KIC_REVIEWERS"
+
+
+def _auth_config() -> str:
+    """`.streamlit/secrets.toml`의 [auth] 상태: "off"(파일·섹션 없음) / "on" / "broken"."""
+    try:
+        has_auth = "auth" in st.secrets
+    except StreamlitSecretNotFoundError as exc:  # FileNotFoundError의 하위 클래스라 먼저 잡는다
+        # 파일이 없을 때와 TOML 오류를 같은 예외로 낸다: 오류면 로그인 없이 승인되지 않게 잠근다
+        return "off" if str(exc).startswith("No secrets found") else "broken"
+    except FileNotFoundError:
+        return "off"
+    return "on" if has_auth else "off"
+
+
+def _reviewer_sidebar() -> str | None:
+    """승인·감사 로그·CSV에 남을 담당자 (#183). 로그인을 켰는데 안 했으면 None → 승인 잠금."""
+    st.header("담당자")
+    auth = _auth_config()
+    if auth == "broken":
+        st.error("secrets.toml을 읽지 못했습니다. 고치기 전에는 승인을 저장할 수 없습니다.")
+        return None
+    if auth == "on":
+        try:
+            import authlib  # noqa: F401  st.login이 쓰는 OIDC 라이브러리
+        except ImportError:
+            st.error("로그인을 켰지만 Authlib이 없습니다: `uv pip install Authlib>=1.3.2`")
+            return None
+        if not st.user.is_logged_in:
+            st.button("로그인", on_click=st.login)
+            st.caption("로그인해야 승인을 저장할 수 있습니다.")
+            return None
+        name = st.user.get("name") or st.user.get("email") or st.user.get("sub")
+        if not name:
+            st.error("로그인 정보에 이름·메일이 없어 담당자를 정할 수 없습니다.")
+            return None
+        st.caption(f"{name} (로그인)")
+        st.button("로그아웃", on_click=st.logout)
+        return name
+    options = reviewer_options(os.environ.get(REVIEWERS_ENV))
+    keep = st.session_state.get("reviewer_pick")  # 캐시 모드에 다녀와도 고른 담당자를 유지
+    picked = st.selectbox(
+        "승인 담당자",
+        options=options,
+        index=options.index(keep) if keep in options else 0,
+        key="reviewer",
+        help=f"목록은 환경 변수 {REVIEWERS_ENV}(쉼표 구분)로 바꿉니다.",
+    )
+    st.session_state.reviewer_pick = picked
+    return picked
 
 
 def _runtime_dir() -> Path:
@@ -333,6 +385,7 @@ def _run_live_sidebar(graph):
             else:
                 st.success(f"저장: {path}")
         _resume_sidebar(graph)
+        st.session_state.reviewer_name = _reviewer_sidebar()
     return st.session_state.state
 
 
@@ -367,6 +420,10 @@ def _render_state(graph, cfg, state, readonly: bool) -> None:
 
     # 그래프가 END에 도달해 결재 요약이 나오면 종료된 thread로 resume하지 않도록 버튼을 잠근다
     finished = is_finished(state)
+    reviewer = st.session_state.get("reviewer_name")
+    no_reviewer = reviewer is None and not readonly
+    if no_reviewer:
+        st.warning("담당자를 정해야 승인·재조사를 저장할 수 있습니다 (사이드바 '담당자').")
     if finished:
         st.info("이 주총은 승인이 끝났습니다. 다시 검토하려면 사이드바에서 분석을 새로 시작하세요.")
 
@@ -466,14 +523,16 @@ def _render_state(graph, cfg, state, readonly: bool) -> None:
                         key=f"instr_{wid}",
                     )
                     if st.button(
-                        "해당 안건만 재조사", key=f"reinv_{wid}", disabled=readonly or finished
+                        "해당 안건만 재조사",
+                        key=f"reinv_{wid}",
+                        disabled=readonly or finished or no_reviewer,
                     ):
                         st.session_state.state = graph.invoke(
                             Command(
                                 resume=[
                                     HumanDecision(
                                         agenda_id=aid,
-                                        reviewer="스튜어드십 담당자",
+                                        reviewer=reviewer,
                                         action=HumanAction.REQUEST_REINVESTIGATION,
                                         follow_up_instruction=follow_up or "추가 근거 확인",
                                     ).model_dump()
@@ -496,7 +555,7 @@ def _render_state(graph, cfg, state, readonly: bool) -> None:
                         key=f"approve_{wid}",
                         type="primary",
                         width="stretch",
-                        disabled=readonly or finished or reason_error is not None,
+                        disabled=readonly or finished or no_reviewer or reason_error is not None,
                     ):
                         changed = (
                             VoteChoice(vote_choice) != res.selected_draft.recommended_vote
@@ -507,7 +566,7 @@ def _render_state(graph, cfg, state, readonly: bool) -> None:
                                 resume=[
                                     HumanDecision(
                                         agenda_id=aid,
-                                        reviewer="스튜어드십 담당자",
+                                        reviewer=reviewer,
                                         action=(
                                             HumanAction.OVERRIDE if changed else HumanAction.APPROVE
                                         ),
