@@ -17,6 +17,14 @@ from typing import Any
 from kic_proxy_agent.db.runs import RunStore, start_run
 from kic_proxy_agent.engine.tier_engine import RuleEngine
 from kic_proxy_agent.graph.meeting_graph import build_meeting_graph
+from kic_proxy_agent.ingest.proxy_queue import (
+    DONE,
+    FAILED,
+    RUNNING,
+    ProxyQueue,
+    QueueItem,
+    QueueLock,
+)
 from kic_proxy_agent.ingest.real_meeting import FetchedProvider, fetch_real_meeting
 from kic_proxy_agent.ingest.security_map import normalize_ticker
 
@@ -38,10 +46,12 @@ class Job:
     llm: str
     job_id: str = field(default_factory=lambda: uuid.uuid4().hex[:8])
     started_at: datetime = field(default_factory=lambda: datetime.now(UTC))
-    status: str = "수집 중"  # 수집 중 / 분석 중 / 완료 / 실패
+    status: str = "수집 중"  # (대기) / 수집 중 / 분석 중 / 완료 / 실패
     steps: list[str] = field(default_factory=list)
     error: str | None = None
     thread_id: str | None = None
+    year: int | None = None  # 접수 연도 (없으면 최신 DEF 14A)
+    accession: str | None = None  # 대기열 공시 접수번호 (#207): 그 공시만 분석한다
 
     @property
     def done(self) -> bool:
@@ -68,6 +78,7 @@ def run_job(
         "llm": job.llm,
         "rules_version": rules_version,
     }
+    job.status = "수집 중"
     job.steps.append("수집")
     try:
         _run(
@@ -91,7 +102,17 @@ def _failure_ref(query: str) -> str:
 
 def _run(job: Job, meta: dict, *, memory, checkpointer, runs: RunStore, llm, cache_dir) -> None:
     try:
-        fetched = fetch_real_meeting(job.query, cache_dir=cache_dir, offline=job.offline)
+        fetched = fetch_real_meeting(
+            job.query,
+            cache_dir=cache_dir,
+            offline=job.offline,
+            year=job.year,
+            accession=job.accession,
+        )
+        if job.accession and job.accession not in fetched.bundle.meeting_id:
+            raise RuntimeError(
+                f"대기열 공시 {job.accession} 대신 {fetched.bundle.meeting_id}를 읽었습니다"
+            )
     except Exception as exc:  # noqa: BLE001  파서 예외까지 실패로 기록
         error = f"{type(exc).__name__}: {exc}"
         failed = runs.reserve_run(_failure_ref(job.query), **meta)
@@ -142,3 +163,47 @@ class JobBoard:
 
     def running(self) -> list[Job]:
         return [j for j in self.jobs() if not j.done]
+
+
+# --- 대기열 → 분석 (#207) ---------------------------------------------------------
+
+
+def queue_job(item: QueueItem, *, offline: bool, llm: str) -> Job:
+    """대기열 항목 하나를 분석 작업으로. CIK로 찾고 그 공시의 접수 연도·접수번호를 고정한다."""
+    return Job(
+        query=item.cik.strip(),  # 숫자가 아니면 분석 단계에서 그 건만 실패로 남는다
+        offline=offline,
+        llm=llm,
+        accession=item.accession_number,
+    )
+
+
+def run_queue_item(job: Job, queue: ProxyQueue, **deps) -> None:
+    """대기열 상태를 '분석 중'으로 바꾸고 분석한 뒤 결과(실행 기록·실패 사유)를 대기열에 적는다."""
+    queue.update(job.accession, status=RUNNING)
+    run_job(job, **deps)
+    if job.status == "완료":
+        queue.update(job.accession, status=DONE, thread_id=job.thread_id, error=None)
+    else:
+        queue.update(job.accession, status=FAILED, thread_id=job.thread_id, error=job.error)
+
+
+def run_queue(jobs: list[Job], queue: ProxyQueue, *, lock: QueueLock | None = None, **deps) -> None:
+    """여러 건을 차례로 (SEC 접속 한도·LLM 사용량 때문에 동시에 돌리지 않는다).
+
+    한 건에서 대기열 파일 쓰기 등 예외가 나도 그 건만 실패로 남기고 다음 건으로 넘어간다.
+    `lock`을 주면 끝날 때 푼다 (화면 버튼이 잡은 잠금).
+    """
+    try:
+        for job in jobs:
+            try:
+                run_queue_item(job, queue, **deps)
+            except Exception as exc:  # noqa: BLE001
+                job.error, job.status = f"{type(exc).__name__}: {exc}", "실패"
+                try:
+                    queue.update(job.accession, status=FAILED, error=job.error)
+                except Exception:  # noqa: BLE001, S110  대기열 파일 자체를 못 쓰면 작업 목록에만 남는다
+                    pass
+    finally:
+        if lock is not None:
+            lock.release()
