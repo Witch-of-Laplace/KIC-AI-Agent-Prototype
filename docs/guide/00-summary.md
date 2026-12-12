@@ -124,10 +124,71 @@ A사 주총에는 안건이 4개 있습니다. 그중 임원 보수 안건을 �
 **"공시를 통째로 AI에 넣으면 안 되나요?"**
 그 방식도 비교 대상(B2)으로 넣었고, 106곳 중 30곳에서 돌릴 계획입니다. 한 번에 넣는 양은 35만 자로 제한해서 더 긴 문서는 앞부분만 들어갑니다. 테슬라는 약 126만 자이고 보수 표가 61만 자 부근에 있어 AI가 그 표를 보지 못합니다. 이 제한이 B2에 불리할 수 있다는 점은 한계로 함께 밝힙니다. 어느 쪽이 얼마나 나은지는 본실험 결과가 나온 뒤 숫자로 답합니다.
 
+## 🔧 기술 심화: 시스템 구조 (면접·질의응답용)
+
+### 한 문단으로 설명하기
+
+"LangGraph로 만든 **상태 그래프(StateGraph)** 입니다. 주총 단위 그래프가 수집·품질 게이트 → 안건별 하위 그래프(병렬) → 종합 점검 → 사람 승인 → 산출물 순서로 돌고, 사람 승인은 그래프를 **일시정지(interrupt)** 했다가 체크포인트에서 이어 갑니다. LLM이 맡는 건 계획·초안·감사·종합 네 곳뿐이고, 등급·숫자·인용 검증은 모두 결정적인 코드입니다. 외부 의존성(SEC 수집, LLM, 저장소)은 인터페이스(Protocol) 뒤에 숨겨 Mock과 실제 구현을 바꿔 끼울 수 있게 했습니다."
+
+### 그래프 두 층
+
+| 층 | 노드 | 파일 |
+|---|---|---|
+| 주총 그래프 | `ingest_and_gate`(블록 1~5) → `run_agendas`(안건별 하위 그래프, 최대 4개 동시) → `synthesis`(11) → `human_approval`(12, interrupt) → `generate_deliverable`(13). 공개 자료로 답이 안 나오면 `ask_human_question`(interrupt) | `graph/meeting_graph.py` |
+| 안건 그래프 | `pre_classify` → `planner`(6) → `investigator`(7) → `drafter`(8) → `auditor`(9) → `finalize_tier`(10). 감사 결과에 따라 `planner`로 되돌아가거나(재계획) `recalculate`(숫자 재계산) 후 다시 초안 | `graph/agenda_graph.py` |
+
+- **왜 두 층인가:** 안건끼리는 서로 독립이라 병렬로 돌리고(`ThreadPoolExecutor`), 안건 사이의 모순 점검과 사람 승인은 주총 단위에서 한 번에 합니다.
+- **상태(State):** 그래프가 넘겨받는 값 묶음입니다(`graph/state.py`). 노드는 상태를 받아 바뀐 부분만 돌려줍니다.
+
+### 사람이 끼어드는 방식: interrupt와 체크포인트
+
+- 블록 12에서 LangGraph `interrupt()`로 그래프를 멈추고, 승인 화면이 담당자의 결정을 `Command(resume=결정목록)`으로 넘기면 멈춘 자리부터 이어 갑니다.
+- 멈춘 상태는 **체크포인터**에 저장합니다. DB가 있으면 `PostgresSaver`, 없으면 파일(`FileCheckpointSaver`) 또는 메모리입니다(`db/__init__.py`). 그래서 앱을 껐다 켜도 같은 `thread_id`로 승인을 이어 갈 수 있습니다.
+- 승인 화면은 `validate_approval`(사유 5자 이상)로 사유 없는 승인을 막습니다. 그래프 쪽에서도 사유가 5자 미만이면 그 결정을 선례로 확정하지 않고 후보로만 남깁니다(`meeting_graph.py`의 `generate_deliverable`).
+
+### 바꿔 끼우는 구조 (Protocol)
+
+| 인터페이스 | 연습용(Mock) | 실제 |
+|---|---|---|
+| `SecIngestionProvider` (수집) | `SampleSecProvider` — 가상 A사·B사 | `EdgarSecProvider` — SEC EDGAR, 응답은 해시로 캐시 |
+| `AgentLLMClient` (LLM) | `MockAgentLLMClient` — 정해진 답 | `RealAgentLLMClient` — 실제 LLM |
+| `MemoryStore` (선례·교훈·감사 로그) | `LocalJsonMemoryStore` | `PostgresMemoryStore` |
+
+- 테스트는 전부 Mock으로 돌아 네트워크·LLM 비용 없이 900개 넘는 테스트(912개)가 몇 분 안에 끝납니다.
+- 실제 구현(`RealAgentLLMClient`)은 계획·초안·종합은 Claude, 감사는 GPT로 나눠(서로 다른 모델이 교차 검토) 기본값을 잡아 두었고, 키가 없으면 Mock으로 돌아갑니다. 구독형 Claude CLI로 돌리는 방식(`LLM_BACKEND=claude_cli`)도 있습니다. 모델은 환경 변수로 바꿀 수 있고, 최종적으로 어느 API를 쓸지는 아직 정하지 않았습니다. 다른 공급자도 `AgentLLMClient`만 맞추면 끼울 수 있습니다.
+
+### 핵심 불변식은 코드로 막는다
+
+| 불변식 | 어디서 막나 |
+|---|---|
+| 등급은 올리기만 (단조 상향) | `tier_engine.py`의 `escalate_tier` — `min(현재, 후보)`만 허용. 등급 숫자가 작을수록 위험하므로 Agent는 내릴 수 없음. 내리는 것은 블록 12에서 담당자가 사유를 붙여 수정(override)할 때만 |
+| 인용 없는 주장 불가 | `llm/client.py`의 `validate_citations_deterministic` — 초안의 모든 주장에 실제로 있는 원문 ID와 규칙 ID가 있어야 함. 없거나 지어낸 ID면 감사 실패. Mock·실제 LLM 모두 같은 함수 |
+| 재계획 최대 2회 | `agenda_graph.py`의 `max_replan` — 넘으면 판단을 보류하고 Tier 1로. 품질 게이트에 걸린 안건은 첫 분석에서 1회까지(담당자 재조사 요청 등으로 다시 돌 때는 2회) |
+| 사유 없는 선례 미확정 | 승인 사유가 있어야 선례로 확정, 없으면 후보로만 남김 (`meeting_graph.py`) |
+
+**면접 포인트:** "AI에게 지키라고 부탁한 규칙"과 "코드가 강제하는 규칙"을 구분해서 말하세요. 프롬프트에도 "인용하라"고 쓰지만, 믿는 것은 프롬프트가 아니라 그 뒤의 검증 함수입니다.
+
+### 꼬리 질문
+
+**Q. 왜 LangGraph를 썼나요? 그냥 함수를 순서대로 부르면 안 되나요?**
+세 가지가 필요했습니다. ① 감사 실패 시 계획으로 **되돌아가는 반복**과 그 횟수 제한, ② 사람 승인을 기다리는 **일시정지와 재개**, ③ 중간에 끊겨도 이어 가는 **체크포인트**입니다. 함수 호출로도 만들 수 있지만, 이 세 가지를 직접 구현하면 상태 저장 형식과 재개 지점을 모두 손으로 관리해야 합니다.
+
+**Q. LLM이 틀린 숫자를 말하면 어떻게 되나요?**
+숫자는 LLM이 만들지 않습니다. 원문에서 코드가 뽑고(블록 3), 품질 게이트가 XBRL로 대조하며(블록 4), 감사 단계에서 수치 오류가 의심되면 `recalculate` 노드가 코드로 다시 계산한 뒤 초안을 다시 쓰게 합니다. LLM은 숫자를 해석하고 근거를 인용할 뿐입니다.
+
+**Q. 병렬로 돌리면 LLM 호출 비용이 커지지 않나요?**
+병렬은 시간을 줄일 뿐 호출 수는 같습니다. 비용은 호출 수와 넣는 글자 수로 정해집니다. 그래서 공시 전체가 아니라 검색으로 고른 조각만 넣고(블록 7), 근거가 더 늘지 않을 재계획은 일찍 끊습니다. 실측 토큰 사용량은 [#150](https://github.com/Witch-of-Laplace/KIC-AI-Agent-Prototype/issues/150)에 기록합니다.
+
+**Q. 이 시스템이 틀리면 누구 책임인가요?**
+최종 결정은 사람이 합니다. 시스템은 등급을 낮추거나 투표를 제출할 수 없고, 모든 결정은 담당자·사유·근거·시각과 함께 감사 로그와 행사 기록(N-PX 형식)으로 남아 나중에 누가 무엇을 보고 결정했는지 추적할 수 있습니다.
+
 ## 근거
 
 - 원칙과 측정값: [프로젝트 README](../../README.md) 2절, 4절
 - 흐름: `src/kic_proxy_agent/graph/meeting_graph.py`, `src/kic_proxy_agent/graph/agenda_graph.py`
+- 인터페이스: `tools/sec_ingest.py`, `llm/client.py`, `tools/memory.py`의 Protocol
+- 불변식: `engine/tier_engine.py`의 `escalate_tier`, `llm/client.py`의 `validate_citations_deterministic`, `engine/approval.py`의 `validate_approval`
+- 체크포인터: `src/kic_proxy_agent/db/__init__.py`
 - 등급 규칙: `src/kic_proxy_agent/engine/tier_engine.py`, `config/rules.yaml`
 - A사: `data/samples/sample_meeting_acorp.json`, 실행 결과 `data/demo_cache/acorp.json.gz`
 - 기준선으로 돌아오는 경우: `tests/test_meeting_invariants.py`
