@@ -41,8 +41,8 @@
 | [블록 5 사전 Tier](block-05-pre-tier.md) | ⚙️ 코드 | 규칙으로 위험 등급 매기기 | 완료 |
 | [블록 6 Planner](block-06-planner.md) | 🤖 AI | 무엇을 조사할지 계획 | 완료 |
 | [블록 7 Investigator](block-07-investigator.md) | ⚙️ 코드 | 원문에서 근거 찾기 | 완료 |
-| 블록 8 Drafter | 🤖 AI | 찬반 초안 쓰기 | 예정 |
-| 블록 9 Auditor | 🤖 AI | 초안 검토, 부족하면 되돌리기 | 예정 |
+| [블록 8 Drafter](block-08-drafter.md) | 🤖 AI | 찬반 초안 쓰기 | 완료 |
+| [블록 9 Auditor](block-09-auditor.md) | 🤖 AI | 초안 검토, 부족하면 되돌리기 | 완료 |
 | 블록 10 Tier 확정 | ⚙️ 코드 | 조사 결과로 등급 올리기 | 예정 |
 | 블록 11 Synthesis | 🤖 AI | 안건끼리 모순이 없는지 점검 | 예정 |
 | 블록 12 담당자 승인 | 🙋 사람 | 사람이 결정 | 예정 |
