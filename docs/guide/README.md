@@ -39,8 +39,8 @@
 | [블록 3 추출](block-03-extract.md) | ⚙️ 코드 | 필요한 숫자와 사실 뽑기 | 완료 |
 | [블록 4 품질 게이트](block-04-quality-gate.md) | ⚙️ 코드 | 뽑은 숫자를 믿어도 되는지 확인 | 견본 |
 | [블록 5 사전 Tier](block-05-pre-tier.md) | ⚙️ 코드 | 규칙으로 위험 등급 매기기 | 완료 |
-| 블록 6 Planner | 🤖 AI | 무엇을 조사할지 계획 | 예정 |
-| 블록 7 Investigator | ⚙️ 코드 | 원문에서 근거 찾기 | 예정 |
+| [블록 6 Planner](block-06-planner.md) | 🤖 AI | 무엇을 조사할지 계획 | 완료 |
+| [블록 7 Investigator](block-07-investigator.md) | ⚙️ 코드 | 원문에서 근거 찾기 | 완료 |
 | 블록 8 Drafter | 🤖 AI | 찬반 초안 쓰기 | 예정 |
 | 블록 9 Auditor | 🤖 AI | 초안 검토, 부족하면 되돌리기 | 예정 |
 | 블록 10 Tier 확정 | ⚙️ 코드 | 조사 결과로 등급 올리기 | 예정 |
