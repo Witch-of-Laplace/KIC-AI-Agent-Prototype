@@ -730,14 +730,24 @@ def build_agenda_graph(
         reasons = list(out.escalation_reasons)
         judgment_deferred = out.judgment_deferred
 
-        # REDRAFT 1샘플 재작성 후에도 이전 패스의 반대·불일치 신호를 단조 상향으로 유지 (#150)
-        if state.get("had_against_sample") and final_tier == Tier.TIER_3:
+        # REDRAFT 1샘플 재작성 후에도 이전 패스의 반대·불일치 신호를 단조 상향으로 유지 (#150, #226)
+        had_against = bool(state.get("had_against_sample")) or any(
+            d.recommended_vote == VoteChoice.AGAINST for d in state["draft_samples"]
+        )
+        had_disagreement = bool(state.get("had_sample_disagreement")) or (
+            len({d.recommended_vote for d in state["draft_samples"]}) > 1
+        )
+        min_agreement = min(
+            float(state.get("min_sample_agreement", 1.0)),
+            _sample_agreement(state["draft_samples"]),
+        )
+        if had_against and final_tier == Tier.TIER_3:
             final_tier = escalate_tier(final_tier, Tier.TIER_2)
             reasons.append("이전 초안 패스에서 반대(AGAINST) 의견 관측 -> 최소 Tier 2 유지")
-        if state.get("had_sample_disagreement") and final_tier != Tier.TIER_1:
+        if had_disagreement and final_tier != Tier.TIER_1:
             final_tier = escalate_tier(final_tier, Tier.TIER_1)
             reasons.append("이전 초안 패스에서 찬반 불일치 관측 -> Tier 1 상향 유지")
-        if float(state.get("min_sample_agreement", 1.0)) < 0.70 and not judgment_deferred:
+        if min_agreement < 0.70 and not judgment_deferred:
             final_tier = escalate_tier(final_tier, Tier.TIER_1)
             judgment_deferred = True
             reasons.append("이전 초안 패스 합의도 낮음(<0.70) -> 판단 보류 및 Tier 1 유지")
@@ -750,6 +760,11 @@ def build_agenda_graph(
             if audit.repair_action == RepairAction.REPLAN_SEARCH:
                 audit = audit.model_copy(update={"repair_action": RepairAction.ESCALATE_TIER1})
             reasons.append("재탐색 신규 근거 0건 -> 동일 근거 재작성 생략 후 보류 확정")
+
+        # 최종 등급이 Tier 3가 아니면 무작위 표본 검사 표시·사유를 해제한다 (#226)
+        tier3_sampled = out.tier3_audit_sampled if final_tier == Tier.TIER_3 else False
+        if out.tier3_audit_sampled and not tier3_sampled:
+            reasons = [r for r in reasons if r != "Tier 3 무작위 표본 검사(10%) 대상으로 선정"]
 
         result = AgendaAnalysisResult(
             agenda=agenda,
@@ -766,9 +781,12 @@ def build_agenda_graph(
             judgment_deferred=judgment_deferred,
             differs_from_agency=out.differs_from_agency,
             agency_rec_diff=out.agency_rec_diff,
-            tier3_audit_sampled=out.tier3_audit_sampled,
+            tier3_audit_sampled=tier3_sampled,
             needs_human_question=state["plan"].question_for_human,
             human_question_answer=state.get("human_question_answer"),
+            min_sample_agreement=min_agreement,
+            had_sample_disagreement=had_disagreement,
+            had_against_sample=had_against,
         )
         claims = state["selected_draft"].claims
         memory.append_audit_log(
@@ -783,12 +801,12 @@ def build_agenda_graph(
                     "judgment_deferred": judgment_deferred,
                     "replan_count": state.get("replan_count", 0),
                     "sample_agreement": _sample_agreement(state["draft_samples"]),
-                    "min_sample_agreement": float(state.get("min_sample_agreement", 1.0)),
+                    "min_sample_agreement": min_agreement,
                     "claims_count": len(claims),
                     "evidence_id_count": sum(len(c.evidence_ids) for c in claims),
                     "rule_id_count": sum(len(c.rule_ids) for c in claims),
                     "differs_from_agency": out.differs_from_agency,
-                    "tier3_audit_sampled": out.tier3_audit_sampled,
+                    "tier3_audit_sampled": tier3_sampled,
                     "escalation_reasons": reasons,
                 },
             )

@@ -30,7 +30,7 @@ from kic_proxy_agent.engine.approval import (
 )
 from kic_proxy_agent.engine.quality_gate import run_quality_gate
 from kic_proxy_agent.engine.tier_engine import RuleEngine, escalate_tier
-from kic_proxy_agent.graph.agenda_graph import build_agenda_graph
+from kic_proxy_agent.graph.agenda_graph import _sample_agreement, build_agenda_graph
 from kic_proxy_agent.graph.state import MeetingGraphState
 from kic_proxy_agent.llm.client import AgentLLMClient, retry_with_backoff
 from kic_proxy_agent.llm.runtime import is_retryable_llm_error
@@ -45,6 +45,7 @@ from kic_proxy_agent.schemas import (
     Precedent,
     PrecedentStatus,
     Tier,
+    VoteChoice,
     VotingInstructionRow,
 )
 from kic_proxy_agent.tools.memory import MemoryStore
@@ -159,11 +160,21 @@ def build_meeting_graph(
                 "created_lesson_ids": list(lesson_ids_by_agenda.get(agenda.agenda_id, [])),
             }
             if prev is not None:
+                prev_samples = prev.draft_samples or []
                 payload["pre_tier"] = prev.pre_tier
                 payload["plan"] = prev.plan
                 payload["draft_samples"] = prev.draft_samples
                 payload["selected_draft"] = prev.selected_draft
                 payload["recalculated_metrics"] = prev.recalculated_metrics
+                payload["had_against_sample"] = prev.had_against_sample or any(
+                    d.recommended_vote == VoteChoice.AGAINST for d in prev_samples
+                )
+                payload["had_sample_disagreement"] = prev.had_sample_disagreement or (
+                    len({d.recommended_vote for d in prev_samples}) > 1
+                )
+                payload["min_sample_agreement"] = min(
+                    float(prev.min_sample_agreement), _sample_agreement(prev_samples)
+                )
                 payload["replan_count"] = 0
                 payload["redraft_count"] = 0
                 payload["max_replan"] = 2
@@ -273,10 +284,16 @@ def build_meeting_graph(
                     note = "Block 11 Synthesis 주총 단위 일관성 점검 연동 상향"
                     if note not in reasons:
                         reasons.append(note)
+                    tier3_sampled = cur.tier3_audit_sampled if new_tier == Tier.TIER_3 else False
+                    if cur.tier3_audit_sampled and not tier3_sampled:
+                        reasons = [
+                            r for r in reasons if r != "Tier 3 무작위 표본 검사(10%) 대상으로 선정"
+                        ]
                     results[aid] = cur.model_copy(
                         update={
                             "final_tier": new_tier,
                             "tier_escalation_reasons": reasons,
+                            "tier3_audit_sampled": tier3_sampled,
                         }
                     )
 

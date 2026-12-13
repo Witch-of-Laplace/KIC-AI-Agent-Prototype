@@ -214,6 +214,8 @@ def test_leakage_masking_covers_company_alias_prior_votes_and_negative_perturbat
     labels = labels_from_meetings([mtg])
     metrics, _ = run_agenda_eval([mtg], labels, llm=llm, anonymize=True, memory=mem)
     assert metrics.total_cases == len(labels)
-    seeded = mem.query_precedents(mtg.cik, mtg.agendas[2].agenda_type)
+    assert mem.query_precedents(mtg.cik, mtg.agendas[2].agenda_type) == []
+    seeded = mem.query_precedents("[CIK_MASKED]", mtg.agendas[2].agenda_type)
     assert len(seeded) == 1
     assert seeded[0].company_name == "[COMPANY_MASKED]"
+    assert seeded[0].company_cik == "[CIK_MASKED]"

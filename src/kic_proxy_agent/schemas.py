@@ -293,6 +293,10 @@ class AgendaAnalysisResult(BaseModel):
     # Block 6·7 담당자 질문 및 수신된 답변 (기획서 p.5~6)
     needs_human_question: str | None = None
     human_question_answer: str | None = None
+    # 이전 초안 패스 단조 상향 신호 (종합 재검증·재조사 재진입 시 전달, #226)
+    min_sample_agreement: float = 1.0
+    had_sample_disagreement: bool = False
+    had_against_sample: bool = False
 
 
 class SynthesisIssue(BaseModel):

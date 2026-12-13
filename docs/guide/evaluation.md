@@ -72,7 +72,7 @@ N-PX의 안건 설명은 자유 문장이라 우리 안건과 짝을 맞춰야 �
 
 LLM이 회사 이름을 보고 "이 회사는 KIC가 반대했었지"를 기억으로 맞히면 평가가 무의미합니다.
 
-1. **마스킹(`anonymize_meeting_for_eval`):** 회사명·티커를 `[COMPANY_MASKED]`·`[TICKER]`로, 원문·선례 ID 안의 CIK·접수번호·URL·임원명·연도도 가립니다(선례의 `company_cik` 칸은 남아 있어 보완이 필요).
+1. **마스킹(`anonymize_meeting_for_eval`):** 회사명·티커·CIK를 `[COMPANY_MASKED]`·`[TICKER]`·`[CIK_MASKED]`로, 원문·선례(`company_cik` 포함)·선례 ID 안의 CIK·접수번호·URL·임원명·연도도 함께 가립니다(#226).
 2. **수치 교란(`perturb_compensation_yoy`):** 보수 증가율을 일부러 바꾸고 보수표·XBRL·원문 금액을 같이 바꿉니다. 판단이 바뀐 숫자를 따라가면 원문을 읽은 것이고, 그대로면 기억에 의존한 것입니다.
 3. **시간 경계:** 작년 투표는 주총일 이전 것만, 13F는 45일 시차를 반영합니다.
 
