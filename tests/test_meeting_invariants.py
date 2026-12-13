@@ -216,3 +216,140 @@ def test_diagnose_pretier_cli_reports_ceiling_and_triggers(tmp_path: Path) -> No
         (bdir / f"{int(m.cik)}_2026.meeting.json").write_text(m.model_dump_json(), encoding="utf-8")
     out_p = tmp_path / "diag.json"
     assert dp.main(["--batch-dir", str(bdir), "--out", str(out_p)]) == 0 and out_p.exists()
+
+
+def test_recheck_preserves_prior_signals_and_clears_tier3_sampling_on_escalation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#226: 재검증 시 이전 패스 신호(반대·불일치) 유지 + Tier 3 상향 뒤 표본 표시 해제 검증."""
+    from kic_proxy_agent.schemas import AuditFailureType, VoteChoice
+
+    monkeypatch.setattr(RuleEngine, "should_sample_tier3", lambda self, mid, aid: True)
+
+    class _LowWeightSec(SampleSecProvider):
+        def fetch_meeting(self, meeting_ref: str = "acorp"):
+            return (
+                super()
+                .fetch_meeting(meeting_ref)
+                .model_copy(update={"kic_holding_weight_bps": 5.0})
+            )
+
+    class _RedraftThenResolveLLM(MockAgentLLMClient):
+        def __init__(self) -> None:
+            super().__init__()
+            self._ag01_drafts = 0
+            self._ag02_drafts = 0
+            self._syn_calls = 0
+
+        def draft_votes(self, agenda, *args, **kwargs):
+            out = super().draft_votes(agenda, *args, **kwargs)
+            if agenda.agenda_id == "AG-01":
+                self._ag01_drafts += 1
+                if self._ag01_drafts == 1:
+                    return [out[0].model_copy(update={"recommended_vote": VoteChoice.AGAINST})]
+                return [out[0].model_copy(update={"recommended_vote": VoteChoice.FOR})]
+            if agenda.agenda_id == "AG-02":
+                self._ag02_drafts += 1
+                if self._ag02_drafts == 1:
+                    return [
+                        out[0].model_copy(
+                            update={"sample_index": 1, "recommended_vote": VoteChoice.FOR}
+                        ),
+                        out[0].model_copy(
+                            update={"sample_index": 2, "recommended_vote": VoteChoice.AGAINST}
+                        ),
+                    ]
+                return [
+                    out[0].model_copy(
+                        update={"sample_index": 1, "recommended_vote": VoteChoice.FOR}
+                    )
+                ]
+            return out
+
+        def audit_draft(self, agenda, draft, *args, **kwargs):
+            syn_fb = args[5] if len(args) > 5 else kwargs.get("synthesis_feedback")
+            if syn_fb:
+                return AuditResult(
+                    passed=True, repair_action=RepairAction.ACCEPT, confidence=0.95, notes="통과"
+                )
+            if agenda.agenda_id == "AG-01" and self._ag01_drafts == 1:
+                return AuditResult(
+                    passed=False,
+                    failure_type=AuditFailureType.CONTRADICTION,
+                    repair_action=RepairAction.REDRAFT,
+                    confidence=0.60,
+                    notes="재작성 유도",
+                )
+            if agenda.agenda_id == "AG-02" and self._ag02_drafts == 1:
+                return AuditResult(
+                    passed=False,
+                    failure_type=AuditFailureType.CONTRADICTION,
+                    repair_action=RepairAction.REDRAFT,
+                    confidence=0.60,
+                    notes="불일치 후 재작성",
+                )
+            return super().audit_draft(agenda, draft, *args, **kwargs)
+
+        def check_meeting_synthesis(self, *args, **kwargs):
+            self._syn_calls += 1
+            rep = super().check_meeting_synthesis(*args, **kwargs)
+            if self._syn_calls == 1:
+                return rep.model_copy(
+                    update={
+                        "has_contradiction": True,
+                        "recheck_agenda_ids": ["AG-01", "AG-02"],
+                    }
+                )
+            return rep.model_copy(
+                update={"has_contradiction": False, "issues": [], "recheck_agenda_ids": []}
+            )
+
+    g1 = build_meeting_graph(
+        sec_provider=_LowWeightSec(),
+        rule_engine=RuleEngine(),
+        llm=_RedraftThenResolveLLM(),
+        memory=LocalJsonMemoryStore(tmp_path / "m1"),
+    )
+    st1 = g1.invoke(
+        {"meeting_ref": "acorp", "user_goal": "재검증 신호 유지"},
+        config={"configurable": {"thread_id": "t226-1"}},
+    )
+    ag01 = st1["agenda_results"]["AG-01"]
+    assert ag01.pre_tier.pre_tier == Tier.TIER_3
+    assert [d.recommended_vote for d in ag01.draft_samples] == [VoteChoice.FOR]
+    assert ag01.had_against_sample is True
+    assert ag01.final_tier == Tier.TIER_2
+    assert ag01.tier3_audit_sampled is False
+    assert "Tier 3 무작위 표본 검사(10%) 대상으로 선정" not in ag01.tier_escalation_reasons
+
+    ag02 = st1["agenda_results"]["AG-02"]
+    assert ag02.had_sample_disagreement is True
+    assert ag02.min_sample_agreement == pytest.approx(0.5)
+    assert ag02.final_tier == Tier.TIER_1
+    assert ag02.judgment_deferred is True
+    assert ag02.tier3_audit_sampled is False
+
+    # Synthesis 미해소 연동 상향 시에도 Tier 3 표본 표시가 꺼져야 한다
+    class _UnresolvedSynLLM(MockAgentLLMClient):
+        def audit_draft(self, *args, **kwargs):
+            syn_fb = args[7] if len(args) > 7 else kwargs.get("synthesis_feedback")
+            if syn_fb:
+                return AuditResult(
+                    passed=True, repair_action=RepairAction.ACCEPT, confidence=0.95, notes="통과"
+                )
+            return super().audit_draft(*args, **kwargs)
+
+    g2 = build_meeting_graph(
+        sec_provider=_LowWeightSec(),
+        rule_engine=RuleEngine(),
+        llm=_UnresolvedSynLLM(),
+        memory=LocalJsonMemoryStore(tmp_path / "m2"),
+    )
+    st2 = g2.invoke(
+        {"meeting_ref": "acorp", "user_goal": "종합 상향 표본 해제"},
+        config={"configurable": {"thread_id": "t226-2"}},
+    )
+    ag01_syn = st2["agenda_results"]["AG-01"]
+    assert ag01_syn.final_tier == Tier.TIER_2
+    assert ag01_syn.tier3_audit_sampled is False
+    assert "Tier 3 무작위 표본 검사(10%) 대상으로 선정" not in ag01_syn.tier_escalation_reasons

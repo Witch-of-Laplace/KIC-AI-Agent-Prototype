@@ -260,3 +260,41 @@ def test_anonymize_none_peo_name_english_tickers_and_year_scoped_load(tmp_path: 
     mtgs, lbls = load_real_eval_dataset(bdir, csv_y)
     assert [m.meeting_id for m in mtgs] == ["MTG-0000072971-2026"]
     assert lbls == {"MTG-0000072971-2026:AG-SOP": VoteChoice.AGAINST}
+
+
+def test_anonymize_masks_bundle_and_precedent_cik_and_detects_cik_leaks() -> None:
+    """#226: 번들 cik과 선례 company_cik도 마스킹되고, 원시 CIK 잔류 시 누수 감사가 탐지한다."""
+    from kic_proxy_agent.graph.agenda_graph import _prior_company_votes
+    from kic_proxy_agent.schemas import Precedent, PrecedentStatus
+    from kic_proxy_agent.tools.memory import LocalJsonMemoryStore
+
+    prior = Precedent(
+        precedent_id="PREC-0000072971-2025",
+        company_cik="0000072971",
+        company_name="WELLS FARGO & COMPANY/MN",
+        year=2025,
+        agenda_type=AgendaType.SAY_ON_PAY,
+        vote=VoteChoice.AGAINST,
+        status=PrecedentStatus.CANDIDATE,
+        rationale="2025 Wells Fargo (WFC) CIK 0000072971 보수 반대",
+    )
+    raw = _real_style_bundle().model_copy(update={"prior_kic_votes": [prior]})
+    anon = anonymize_meeting_for_eval(raw)
+
+    assert anon.cik == "[CIK_MASKED]"
+    assert anon.prior_kic_votes[0].company_cik == "[CIK_MASKED]"
+    assert audit_anonymization_leaks(raw, anon) == []
+
+    # 동일 기업 선례 매칭은 마스킹 뒤에도 유지된다
+    matched = _prior_company_votes(anon, AgendaType.SAY_ON_PAY, LocalJsonMemoryStore())
+    assert len(matched) == 1 and matched[0].vote == VoteChoice.AGAINST
+
+    # 원시 CIK가 번들 또는 선례 칸에 남으면 누수 감사가 잡아야 한다
+    leaked_bundle = anon.model_copy(update={"cik": raw.cik})
+    assert "cik_leak" in audit_anonymization_leaks(raw, leaked_bundle)
+    leaked_prior = anon.model_copy(
+        update={
+            "prior_kic_votes": [anon.prior_kic_votes[0].model_copy(update={"company_cik": raw.cik})]
+        }
+    )
+    assert "cik_leak" in audit_anonymization_leaks(raw, leaked_prior)

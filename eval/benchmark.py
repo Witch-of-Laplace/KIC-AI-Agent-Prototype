@@ -531,7 +531,7 @@ def anonymize_meeting_for_eval(
     meeting: MeetingBundle, *, mask_people: bool = True
 ) -> MeetingBundle:
     """누수 방지(기획서 p.9): 기업명(EDGAR 약칭)·티커·URL/이메일·임원명·연도·선례·정답을 마스킹한다."""
-    masked_name, masked_ticker = "[COMPANY_MASKED]", "[TICKER]"
+    masked_name, masked_ticker, masked_cik = "[COMPANY_MASKED]", "[TICKER]", "[CIK_MASKED]"
     aliases = _company_aliases(meeting.company_name)
     company_re = (
         re.compile(rf"(?<!\w)(?:{'|'.join(re.escape(a) for a in aliases)})(?!\w)", re.IGNORECASE)
@@ -634,6 +634,7 @@ def anonymize_meeting_for_eval(
         p.model_copy(
             update={
                 "precedent_id": _mask(p.precedent_id),
+                "company_cik": masked_cik if p.company_cik else p.company_cik,
                 "company_name": masked_name,
                 "rationale": _mask(p.rationale),
             }
@@ -659,6 +660,7 @@ def anonymize_meeting_for_eval(
     return meeting.model_copy(
         update={
             "meeting_id": "MTG-MASKED",
+            "cik": masked_cik if meeting.cik else meeting.cik,
             "company_name": masked_name,
             "ticker": masked_ticker,
             "meeting_date": "20XX-MM-DD",
@@ -699,6 +701,7 @@ def audit_anonymization_leaks(
     doc_text = "\n".join(d.text for d in anon.documents)
     parts = [
         anon.meeting_id,
+        anon.cik,
         anon.company_name,
         anon.ticker,
         anon.meeting_date,
@@ -708,6 +711,10 @@ def audit_anonymization_leaks(
     parts += [d.section for d in anon.documents] + [a.title for a in anon.agendas]
     parts += [s for a in anon.agendas for s in _collect_fact_strings(a.extracted_facts)]
     parts += [p.name for p in anon.xbrl_reconciliation.peo_reconciliations if p.name]
+    for pr in anon.prior_kic_votes:
+        parts.extend(
+            x for x in (pr.precedent_id, pr.company_cik, pr.company_name, pr.rationale) if x
+        )
     corpus = "\n".join(parts)
     id_corpus = "\n".join(d.doc_id for d in anon.documents)
     id_and_text = f"{corpus}\n{id_corpus}"
