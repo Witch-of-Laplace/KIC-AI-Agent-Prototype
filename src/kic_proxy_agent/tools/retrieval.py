@@ -37,6 +37,11 @@ _CHROME_PAGE_RE = re.compile(
     r"\b(?:\d{1,3}|[ivxlcdm]{1,5}|[a-z]-\d{1,3})\b|[\u200b|•·\-—–]+",
     re.IGNORECASE,
 )
+_LONG_NAV_EXCLUDE_RE = re.compile(
+    r"\b(?:recommends?\s+a\s+vote|vote\s+required|quorum)\b",
+    re.IGNORECASE,
+)
+_LONG_NAV_MIN_REPEATS = 15
 
 
 def _chrome_signature(doc: DocumentChunk) -> str | None:
@@ -55,6 +60,19 @@ def _chrome_signature(doc: DocumentChunk) -> str | None:
     if doc.kind == "table" or (doc.kind == "section" and sig == "table of contents"):
         return sig
     return None
+
+
+def _long_chrome_signature(doc: DocumentChunk) -> str | None:
+    """81~350자 1줄 표 중 쪽마다 반복되는 상단 내비게이션 바 후보 키 반환(권고·정족수 안내는 제외)."""
+    if doc.kind != "table":
+        return None
+    txt = doc.text.strip()
+    if not (80 < len(txt) <= 350) or "\n" in txt or any(c in txt for c in "☐☑☒"):
+        return None
+    if _LONG_NAV_EXCLUDE_RE.search(txt):
+        return None
+    sig = " ".join(_CHROME_PAGE_RE.sub(" ", txt).lower().split())
+    return sig or None
 
 
 _STOPWORDS = frozenset(
@@ -225,12 +243,19 @@ class ReadOnlyToolkit:
 
         chrome_sigs = [_chrome_signature(doc) for doc in self._docs]
         sig_counts = Counter(sig for sig in chrome_sigs if sig)
+        long_sigs = [_long_chrome_signature(doc) for doc in self._docs]
+        long_counts = Counter(sig for sig in long_sigs if sig)
         self._is_chrome_chunk: list[bool] = [
-            sig is not None
-            and (
-                sig in ("", "table of contents") or "proxy statement" in sig or sig_counts[sig] >= 3
+            (
+                sig is not None
+                and (
+                    sig in ("", "table of contents")
+                    or "proxy statement" in sig
+                    or sig_counts[sig] >= 3
+                )
             )
-            for sig in chrome_sigs
+            or (lsig is not None and long_counts[lsig] >= _LONG_NAV_MIN_REPEATS)
+            for sig, lsig in zip(chrome_sigs, long_sigs, strict=True)
         ]
         self._avgdl = (sum(self._doc_len) / len(self._doc_len)) if self._doc_len else 1.0
 
