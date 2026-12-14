@@ -364,10 +364,14 @@ def build_agenda_graph(
         new_hits: list[EvidenceItem] = []
         seen_new: set[str] = set()
         is_sop = agenda.agenda_type == AgendaType.SAY_ON_PAY
+        prefer_footnotes = agenda.agenda_type not in (
+            AgendaType.SHAREHOLDER_PROPOSAL,
+            AgendaType.CHARTER_AMENDMENT,
+        )
         if not budget.skip_investigation and plan.planned_queries:
             toolkit = _get_toolkit(meeting)
             prop_anchor = None if is_sop else extract_proposal_anchor(agenda.source_doc_ids)
-            search_kw: dict[str, Any] = {"prefer_footnotes": True, "top_k": 2}
+            search_kw: dict[str, Any] = {"prefer_footnotes": prefer_footnotes, "top_k": 2}
             if prop_anchor is not None:
                 search_kw["anchor_proposal_prefix"] = prop_anchor
             for query in plan.planned_queries[: max(0, budget.max_search_turns)]:
