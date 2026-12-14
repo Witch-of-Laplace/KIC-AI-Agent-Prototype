@@ -641,3 +641,115 @@ def test_tiny_table_does_not_outrank_parent_opposition_section_and_narrative_age
     assert pref_by_type[s.AgendaType.SHAREHOLDER_PROPOSAL] is False
     assert pref_by_type[s.AgendaType.CHARTER_AMENDMENT] is False
     assert pref_by_type[s.AgendaType.SAY_ON_PAY] is True
+
+
+def test_numeric_guard_ignores_rule_threshold_yoy_and_replan_uses_single_sample(
+    tmp_path: Path,
+) -> None:
+    """#150: YoY 규칙 임계값 문구 오탐 차단 + REPLAN_SEARCH 재작성 1샘플 절감(단조 불일치 유지)."""
+    from kic_proxy_agent.llm import prompts as pr
+    from kic_proxy_agent.llm.client import check_numeric_consistency
+
+    ag = _ag(
+        "AG-SOP-NUM",
+        s.AgendaType.SAY_ON_PAY,
+        {
+            "ceo_pay_curr_usd": 79_923_350.0,
+            "ceo_pay_prev_usd": 30_449_599.0,
+            "ceo_pay_yoy_pct": 162.48,
+        },
+    )
+
+    def _draft_stmt(stmt: str) -> s.VoteDraft:
+        return s.VoteDraft(
+            agenda_id="AG-SOP-NUM",
+            sample_index=1,
+            recommended_vote=s.VoteChoice.AGAINST,
+            confidence=0.85,
+            summary="요약",
+            claims=[s.Claim(statement=stmt, evidence_ids=["D1"], rule_ids=["L2-COMP-01"])],
+            counter_argument="반론",
+        )
+
+    # 1. 실제 YoY(162.48%)와 L2-COMP-01 임계값(YoY 20% 이상)이 함께 적혀도 오탐하지 않음
+    assert (
+        check_numeric_consistency(
+            ag,
+            None,
+            draft=_draft_stmt(
+                "CEO 총보수는 162.48% YoY 급증해 L2-COMP-01 임계값(YoY 20% 이상)을 초과함."
+            ),
+        )
+        is None
+    )
+    assert (
+        check_numeric_consistency(
+            ag,
+            None,
+            draft=_draft_stmt("Reviewed L2-COMP-01 (20% YoY threshold) against SCT disclosures."),
+        )
+        is None
+    )
+    # 2. 실제 오계산(99.0% YoY vs 기준 162.48%)은 문장 끝에 '임계값 초과'가 있어도 정확히 차단
+    bad = check_numeric_consistency(
+        ag,
+        None,
+        draft=_draft_stmt("CEO 총보수가 99.0% YoY 급증해 임계값을 초과함."),
+    )
+    assert bad is not None and bad.failure_type == s.AuditFailureType.NUMERIC_ERROR
+
+    # 3. REPLAN_SEARCH 패스에서도 draft_samples=1로 절감하되 1차 샘플 분열은 단조 유지
+    base = SampleSecProvider().fetch_meeting("acorp")
+    d1 = s.DocumentChunk(doc_id="D1", section="S1", page=1, kind="section", text="base")
+    d2 = s.DocumentChunk(
+        doc_id="FN-NEW",
+        section="Footnote 2",
+        page=2,
+        kind="footnote",
+        text="extra retention detail",
+    )
+    sh = _ag("AG-SH-RP", s.AgendaType.SHAREHOLDER_PROPOSAL)
+    mtg = base.model_copy(update={"documents": [d1, d2], "agendas": [sh]})
+    budgets: list[int] = []
+
+    class _ReplanSplit(MockAgentLLMClient):
+        def plan_investigation(self, *a: Any, **kw: Any) -> s.InvestigationPlan:
+            p = super().plan_investigation(*a, **kw)
+            q = ["extra retention detail"] if len(budgets) > 0 else ["base"]
+            return p.model_copy(update={"planned_queries": q})
+
+        def draft_votes(self, *a: Any, **kw: Any) -> list[s.VoteDraft]:
+            budgets.append((a[1] if len(a) > 1 else kw["plan"]).budget.draft_samples)
+            if len(budgets) == 1:
+                return [
+                    _vd("AG-SH-RP", s.VoteChoice.FOR, 0.8, 1),
+                    _vd("AG-SH-RP", s.VoteChoice.AGAINST, 0.75, 2),
+                ]
+            return [_vd("AG-SH-RP", s.VoteChoice.FOR, 0.85, 1)]
+
+        def audit_draft(self, *a: Any, **kw: Any) -> s.AuditResult:
+            if len(budgets) == 1:
+                return s.AuditResult(
+                    passed=False,
+                    failure_type=s.AuditFailureType.MISSING_EVIDENCE,
+                    repair_action=s.RepairAction.REPLAN_SEARCH,
+                    confidence=0.55,
+                    notes="footnote missing",
+                    missing_queries=["extra retention detail"],
+                )
+            return s.AuditResult(
+                passed=True,
+                failure_type=s.AuditFailureType.NONE,
+                repair_action=s.RepairAction.ACCEPT,
+                confidence=0.85,
+                notes="ok",
+            )
+
+    res = build_agenda_graph(
+        rule_engine=RuleEngine(), llm=_ReplanSplit(), memory=LocalJsonMemoryStore(tmp_path)
+    ).invoke({"meeting": mtg, "agenda": sh, "quality_gate": run_quality_gate(mtg)})["result"]
+    assert budgets == [2, 1]
+    assert res.replan_count == 1
+    assert res.final_tier == s.Tier.TIER_1 and res.min_sample_agreement == 0.5
+    assert "QualityGate-verified" in pr.AUDITOR_SYSTEM_PROMPT
+    assert "screening signal" in pr.DRAFTER_SYSTEM_PROMPT
