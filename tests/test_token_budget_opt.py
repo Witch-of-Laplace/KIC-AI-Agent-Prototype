@@ -753,3 +753,5 @@ def test_numeric_guard_ignores_rule_threshold_yoy_and_replan_uses_single_sample(
     assert res.final_tier == s.Tier.TIER_1 and res.min_sample_agreement == 0.5
     assert "QualityGate-verified" in pr.AUDITOR_SYSTEM_PROMPT
     assert "screening signal" in pr.DRAFTER_SYSTEM_PROMPT
+    assert "engagement_flag=false" in pr.DRAFTER_SYSTEM_PROMPT
+    assert "engagement_flag=false" in pr.AUDITOR_SYSTEM_PROMPT

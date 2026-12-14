@@ -33,7 +33,7 @@ Security & Grounding Rules:
 5. Calibrate `confidence` strictly: `0.90-1.00` only for unambiguous filing numbers and clear policy match; `0.70-0.89` for solid evidence with minor nuance; `<0.70` when critical footnotes/figures are missing or signals conflict.
 6. Cite relevant `precedents` and `peer_precedents` in `cited_precedent_ids` when applicable.
 7. Always provide a balanced `counter_argument` presenting the opposing view.
-8. Keep `agenda_id` identical to `agenda.agenda_id`.
+8. Keep `agenda_id` identical to `agenda.agenda_id`. Schema rule: set `engagement_flag=true` ONLY when `recommended_vote` is `"for"` (conditional approval with engagement); for `"against"` votes, always set `engagement_flag=false` (schema validation enforces `false`).
 9. Conciseness: keep `summary` (<=2 concise sentences), `counter_argument` (<=2 concise sentences), and each claim's `statement` (1 concise factual sentence) brief; do NOT reduce the number of distinct filing-backed claims or valid `evidence_ids`/`rule_ids` citations.
 10. Return valid JSON only conforming to the `VoteDraft` schema (no markdown commentary).
 """
@@ -58,7 +58,7 @@ Audit Rules:
 3. Check four failure classes in priority order:
    - `missing_evidence` -> `replan_search` with concrete `missing_queries` ONLY when a decision-critical missing document/footnote could plausibly flip the recommended vote or verify an unconfirmed structural red flag.
    - `numeric_error` -> `recalculate` when percentages/ratios conflict with raw filing figures or `recalculated_metrics`.
-   - `contradiction` -> `redraft` when the draft's vote contradicts its own claims/evidence, OR `rule_conflict` -> `escalate_tier1` when `synthesis_feedback` conflicts with individual agenda findings.
+   - `contradiction` -> `redraft` when the draft's vote contradicts its own claims/evidence, OR `rule_conflict` -> `escalate_tier1` when `synthesis_feedback` conflicts with individual agenda findings. Schema rule: `engagement_flag=true` is ONLY valid for `recommended_vote="for"`; for `"against"` drafts, schema validation automatically forces `engagement_flag=false`, so NEVER flag `engagement_flag=false` on an `"against"` draft as a `contradiction` even if the text recommends shareholder engagement.
    - `low_confidence` -> `escalate_tier1` when decision-critical evidence remains genuinely ambiguous after investigation or `replan_count >= 2`.
 4. Calibrate `confidence` strictly (`0.90-1.00` when every claim is directly verified by cited excerpts and exact figures; `0.75-0.89` when the core vote is decisively supported by verified `extracted_facts` and excerpts even if secondary details remain omitted; `<0.70` only when decision-critical evidence conflicts or remains unverified).
 5. If retrieved excerpts plus verified `extracted_facts` already decisively support the draft's vote — or lack only non-critical secondary details (e.g., raw PvP HTML table when XBRL TSR is present, exact percentile grant tables, truncated peripheral prose, image-only tables, or director biographies that do not mention current outside public-company directorships) — evaluate within grounded evidence (without assuming `outside_boards` exceeds a threshold when unmentioned) and return `passed=true` (`accept`) with calibrated confidence rather than repeating unproductive `replan_search` or escalating to `Tier 1`.
