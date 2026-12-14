@@ -168,6 +168,14 @@ _CLAIM_YOY_RE = re.compile(
     r"(?:([+-]?\d+(?:\.\d+)?)\s*%\s*YoY|YoY\s*([+-]?\d+(?:\.\d+)?)\s*%)",
     re.IGNORECASE,
 )
+_YOY_THRESHOLD_PRE_RE = re.compile(
+    r"(?:threshold|임계값?|기준|상한|>=|>|≤|<=|l2-comp-\d+)\s*[\(:]?\s*$",
+    re.IGNORECASE,
+)
+_YOY_THRESHOLD_POST_RE = re.compile(
+    r"^\s*(?:threshold|임계값?|기준|이상|초과|\))",
+    re.IGNORECASE,
+)
 
 
 def check_numeric_consistency(
@@ -225,7 +233,19 @@ def check_numeric_consistency(
                 expected_yoy = _to_float(facts.get("ceo_pay_yoy_pct"))
         if expected_yoy is not None:
             for cl in draft.claims:
-                for m in _CLAIM_YOY_RE.finditer(cl.statement):
+                matches = list(_CLAIM_YOY_RE.finditer(cl.statement))
+                if not matches:
+                    continue
+                parsed_vals = [
+                    v for m in matches if (v := _to_float(m.group(1) or m.group(2))) is not None
+                ]
+                if any(abs(v - expected_yoy) <= 1.5 for v in parsed_vals):
+                    continue
+                for m in matches:
+                    pre = cl.statement[max(0, m.start() - 18) : m.start()]
+                    post = cl.statement[m.end() : min(len(cl.statement), m.end() + 16)]
+                    if _YOY_THRESHOLD_PRE_RE.search(pre) or _YOY_THRESHOLD_POST_RE.search(post):
+                        continue
                     stated = _to_float(m.group(1) or m.group(2))
                     if stated is not None and abs(stated - expected_yoy) > 1.5:
                         action = (

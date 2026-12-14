@@ -459,8 +459,12 @@ def build_agenda_graph(
                 parts.append(f"invalid_ids={','.join(audit.invalid_ids)}")
             audit_feedback = " | ".join(p for p in parts if p)
 
-        # REDRAFT·RECALCULATE 재작성은 1샘플만 생성하되 이전 패스의 불일치/반대 신호는 단조 유지 (#150)
-        effective_samples = 1 if state.get("redraft_count", 0) > 0 else max(1, budget.draft_samples)
+        # REDRAFT·RECALCULATE·REPLAN 재작성은 1샘플만 생성하되 이전 패스의 불일치/반대 신호는 단조 유지 (#150)
+        effective_samples = (
+            1
+            if (state.get("redraft_count", 0) > 0 or state.get("replan_count", 0) > 0)
+            else max(1, budget.draft_samples)
+        )
         effective_plan = (
             plan.model_copy(
                 update={"budget": budget.model_copy(update={"draft_samples": effective_samples})}
