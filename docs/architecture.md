@@ -1,0 +1,312 @@
+# KIC 의결권 직접 행사 지원 Agent (`kic-proxy-agent`) — 시스템 아키텍처 및 기술 설계 문서
+
+> 기준 커밋: `main` (`23592b2`) · 모든 구조·스키마·지표는 현재 저장소 코드 및 기록 문서(`README.md`, `docs/decisions.md`, `pyproject.toml`)를 근거로 작성했습니다.
+
+---
+
+## 1. 프로젝트 개요 (Overview)
+
+- **프로젝트명 & 한 줄 소개**: **KIC 의결권 직접 행사 지원 Agent (`kic-proxy-agent`)** — 미국 상장사 위임장 설명서(SEC DEF 14A)를 결정론적으로 파싱·검증하고 멀티 역할 AI 에이전트로 교차 분석하여, 담당자가 깊게 검토해야 할 고위험 안건만 선별(위험 상향은 Agent가, 하향과 최종 결정은 사람이)하는 스튜어드십 의사결정 지원 시스템.
+- **개발 기간 및 인원**: `[작성 필요: 2026.XX ~ 2026.XX]` / 총 2명 (팀 독서삼매경: 김영건 — 블록 1~5 수집·파싱·추출·엔진·저장소·UI·산출물 / 박승호 — 블록 6~9·11 조사·초안·감사·종합·LLM·검색·평가 하네스)
+- **기획 배경 (Problem Statement)**:
+  - **기존 방식의 한계**: 수십만~백만 자에 달하는 영문 SEC DEF 14A 공시에서 보수 요약표(SCT), 각주(일회성 보상·조기 귀속·세금 대납 등), 이사 겸직·출석률, 주주제안 반대 논거를 제한된 인력이 주총 시즌에 전수 검토하기 어렵습니다. 반대로 범용 LLM에 공시를 통째로 넣으면(B2 방식) 긴 문서 후반부 누락, 수치 환각, 근거 출처 부재, 비용 폭증이 발생하며, 의결권 대행 자문사 권고에만 의존할 경우 국부펀드 고유 정책(KIC L1 원칙)과의 정합성 확보가 어렵습니다.
+  - **기술적·비즈니스적 목표**: (1) 코드 기반 파싱·Inline XBRL 교차 대조·규칙 엔진으로 수치 신뢰성과 재현성을 강제하고, (2) 사전 위험 분류(Tier 1~3)로 일상 안건 조사를 생략해 LLM 비용을 절감하면서 고위험 안건에만 심층 탐색·교차 감사·주총 단위 일관성 점검을 집중하며, (3) Human-in-the-Loop 승인·감사 로그·선례/교훈 메모리를 통해 설명 가능하고 감사 추적이 가능한 의결권 행사 산출물(결재 요약 MD, 대행사 업로드용 CSV, N-PX XML 초안)을 생성합니다.
+- **핵심 기능 요약**:
+  1. **결정론적 SEC 공시 수집·파싱·XBRL 검증 파이프라인 (Block 1~5)**: KIC 13F 보유 종목 기반 DEF 14A 자동 감지·대기열화, 표준 라이브러리 HTML/Inline XBRL 파싱(`doc_id` 결정론 부여), SCT·이사·TSR·8-K 5.07 추출 및 XBRL 수치 대조 품질 게이트, 3계층 규칙(`L1 > L2 > L3`) 사전 Tier 분류.
+  2. **멀티 역할 자기 수리 AI 조사·교차 감사·주총 종합 (Block 6~11)**: LangGraph 기반 안건 병렬 실행(Planner → Read-Only 하이브리드 검색 Investigator → Drafter → 이종/상위 모델 Auditor 교차 검증·자기 수리 루프 → 코드 단조 상향 Tier 확정 → 주총 단위 Synthesis 일관성 점검).
+  3. **Human-in-the-Loop 승인 워크벤치 및 감사 추적 산출물 (Block 12~13 & Memory)**: LangGraph `interrupt()` 기반 승인 대기·재개, 재조사 지시·사람 전용 Tier 하향·사유 필수 선례/교훈 확정, 수식 주입 방지 투표 지시 CSV 및 N-PX XML 초안 생성(실제 투표 자동 제출 금지).
+
+---
+
+## 2. 기술 스택 (Tech Stack)
+
+| 계층 | 기술 / 라이브러리 | 선택 근거 (Why) |
+|---|---|---|
+| **Backend / Core** | Python `>=3.11` (운영·CI `3.12`), `pydantic>=2.7,<3.0`, `pyyaml>=6.0`, 표준 라이브러리 `html.parser`·`urllib.request`·`concurrent.futures` | Pydantic v2 스키마로 전 블록 입출력·체크포인트 직렬화·LLM JSON 검증을 단일 모델로 강제하며, 파서·EDGAR 클라이언트를 표준 라이브러리 중심으로 구현해 외부 네이티브 의존성·CI 설치 리스크를 최소화함. |
+| **Data / AI** | `langgraph>=0.2.0`, `langchain-core>=0.3.0`, `anthropic>=0.39.0`, `openai>=1.50.0`, Claude Code CLI(`llm/claude_cli.py`), 내장 하이브리드 검색(`tools/retrieval.py`: BM25 + 문자 3-gram + 선택적 `dense_scorer` RRF) | LangGraph의 조건부 라우팅·체크포인트·`interrupt()`로 자기 수리 루프(재계획·재계산·재작성)와 사람 승인 대기/재개를 상태 머신으로 표현하고, `AgentLLMClient` Protocol로 API(Claude/GPT)·구독 CLI(Sonnet/Opus/Haiku)·Mock을 코드 변경 없이 교체함. |
+| **Database / Storage** | `pgvector/pgvector:pg16`, `psycopg[binary]>=3.2.0`, `pgvector>=0.3.0`, `langgraph-checkpoint-postgres>=2.0.0`, 로컬 JSON/JSONL + `FileCheckpointSaver` | `DATABASE_URL` 유무에 따라 Postgres(`PostgresMemoryStore`·`PostgresRunStore`·`PostgresVoteRecordStore`·`PostgresSaver`)와 로컬 JSON/파일 체크포인터로 자동 전환해 DB 없는 테스트·데모와 운영 영속성을 동일 Protocol로 양립함. |
+| **UI / Infra / Tools** | `streamlit>=1.68.0`, Docker / Docker Compose, `uv`, `pytest>=8.0.0`, `ruff>=0.6.0`, GitHub Actions (`gitleaks`, 담당 파일 검사, `pgvector` 서비스 컨테이너), 선택 extra `langfuse>=2.50.0` | Streamlit으로 Block 12 승인 작업함·읽기 전용 데모 캐시(`data/demo_cache/*.json.gz`)를 단일 Python 코드베이스로 제공하고, Docker Compose + `app/queue_worker.py`(cron) + GitHub Actions CI로 재현 가능한 빌드·보안 검증을 자동화함. |
+
+---
+
+## 3. 시스템 아키텍처 (System Architecture)
+
+### 전체 계층별 아키텍처 흐름도
+
+```mermaid
+flowchart TD
+    subgraph EXT["External Sources & Clients"]
+        SEC["SEC EDGAR API (DEF 14A, DEFA14A, 8-K, 13F, N-PX)"]
+        OPENFIGI["OpenFIGI & SEC Tickers (CUSIP -> CIK)"]
+        USER["Stewardship Reviewer (Browser / CLI)"]
+        CRON["Scheduled Worker (app/queue_worker.py)"]
+    end
+
+    subgraph INGEST["Layer 1: Ingest, Parse & Extract (Blocks 1-3, Deterministic Code)"]
+        EC["EdgarClient (RateLimiter 10req/s, 3x Retry, SHA-256 Cache)"]
+        PQ["ProxyQueue & QueueLock (13F -> New DEF 14A Accession Dedup)"]
+        PARSE["def14a_parser.py (html.parser, Deterministic doc_id, Inline XBRL)"]
+        EXT3["Extractors (SCT Grid + Mini Fallback, Bio, PvP TSR, 8-K 5.07)"]
+    end
+
+    subgraph GATE["Layer 2: Quality Gate & Pre-Tier Engine (Blocks 4-5, Code)"]
+        QG["quality_gate.py (SCT vs XBRL PEO Reconciliation -> Fail = Tier 1)"]
+        TE["RuleEngine & red_flags.py (rules.yaml L1>L2>L3, 13F 45d, 548d)"]
+    end
+
+    subgraph GRAPH["Layer 3: LangGraph Orchestration & AI Engine (Blocks 6-11)"]
+        MG["meeting_graph.py (ThreadPoolExecutor Parallel Agenda Subgraphs)"]
+        subgraph SUB["agenda_graph.py (Per-Agenda Loop)"]
+            PL["Block 6: Planner (Tier Budget & Lesson Injection)"]
+            INV["Block 7: Investigator (ReadOnlyToolkit BM25 + 3-gram/Dense RRF)"]
+            DR["Block 8: Drafter (VoteDraft + Citation Hard Guard & Slim Repair)"]
+            AU["Block 9: Auditor (Cross-Review + Replan<=2 / Recalculate / Redraft)"]
+            FT["Block 10: Finalize Tier (Code Monotonic Escalation + T3 10% Sample)"]
+        end
+        SYN["Block 11: Synthesis (Cross-Agenda Contradiction -> Block 9 Recheck)"]
+    end
+
+    subgraph LLM["Layer 4: LLM Runtime & Cost Control"]
+        RC["RealAgentLLMClient / MockAgentLLMClient (Untrusted XML, Compact Schema)"]
+        CLI["Anthropic / OpenAI API or claude_cli (Sonnet / Opus / Haiku, CostTracker)"]
+    end
+
+    subgraph HITL["Layer 5: Human-in-the-Loop & Deliverables (Blocks 12-13)"]
+        UI["app/streamlit_app.py (Inbox, Tier 1-3 Cards, Reinvestigate, Override)"]
+        APP["Approval & Deliverable (interrupt(), Summary MD, Safe CSV, N-PX XML)"]
+    end
+
+    subgraph STORE["Layer 6: Persistence & Caches"]
+        PG["PostgreSQL + pgvector (precedents, lessons, audit_logs, runs, vote_records)"]
+        LOC["Local Fallback (JSON/JSONL, FileCheckpointSaver, Demo Cache .json.gz)"]
+        CACHE["Disk Caches (data/cache/edgar, data/cache/llm)"]
+    end
+
+    SEC --> EC
+    OPENFIGI --> EC
+    CRON --> PQ
+    PQ --> EC
+    EC <--> CACHE
+    EC --> PARSE --> EXT3 --> QG --> TE --> MG
+    MG --> PL --> INV --> DR --> AU
+    AU -->|"REPLAN_SEARCH (<=2)"| PL
+    AU -->|"RECALCULATE / REDRAFT"| DR
+    AU -->|"ACCEPT / ESCALATE_TIER1"| FT
+    FT --> SYN
+    SYN -->|"Contradiction Recheck"| AU
+    SYN --> APP
+    PL <--> RC
+    DR <--> RC
+    AU <--> RC
+    SYN <--> RC
+    RC <--> CLI
+    CLI <--> CACHE
+    USER <--> UI <--> APP
+    MG <--> PG
+    APP <--> PG
+    MG <--> LOC
+    APP <--> LOC
+    CRON --> MG
+```
+
+### 핵심 설계 의도 (Architecture Decisions)
+
+- **계층 및 모듈 분리 (Separation of Concerns & Protocol DI)**:
+  - **Protocol 기반 Stub ↔ Real 교체**: 수집(`SecIngestionProvider`), LLM(`AgentLLMClient`), 메모리(`MemoryStore`), 실행 이력(`RunStore`), 행사 기록(`VoteRecordStore`), SCT 저신뢰 폴백(`CompFallback`)을 모두 Python `Protocol`로 추상화했습니다. 덕분에 CI·단위 테스트·오프라인 데모는 API 키·SEC 네트워크·DB 없이도 전체 13개 블록을 끝까지 실행할 수 있습니다.
+  - **코드 결정 영역과 LLM 추론 영역의 엄격한 경계**: 원문 파싱(Block 2), 수치 추출·XBRL 대조(Block 3~4), 사전·최종 Tier 산정(Block 5·10), 인용 존재 검증 및 수치 일관성 검증(`validate_citations_deterministic`, `check_numeric_consistency`)은 100% 결정론적 코드가 담당합니다. LLM은 탐색 계획·근거 기반 초안·교차 감사·주총 종합에만 개입하며, Tier를 낮추는 권한이 구조적으로 없습니다(`escalate_tier`는 `min` 연산만 수행).
+  - **책임 경계 기반 패키지 구조**: `ingest/`(공시 수집·파싱·추출), `engine/`(게이트·규칙·승인·기준선), `graph/`(LangGraph 오케스트레이션), `llm/`(프롬프트·클라이언트·런타임·CLI), `tools/`(검색·메모리·수집 파사드), `db/`(Postgres/로컬 영속성·체크포인터), `app/`(Streamlit UI·워커), `eval/`(벤치마크·보정·라벨 채점)로 분리하며, GitHub Actions CI가 팀원별 담당 경로 침범을 자동 검사합니다.
+
+- **성능 및 안정성 (Concurrency, Caching, Fault Tolerance)**:
+  - **안건 병렬 실행과 스레드 안전성**: `meeting_graph.node_run_agendas_parallel`은 `ThreadPoolExecutor(max_workers=min(4, len(target_agendas)))`로 주총 내 여러 안건을 병렬 처리합니다. 공유 자원인 `PostgresMemoryStore`·`LocalJsonMemoryStore`·`ResponseCache`·`FileCheckpointSaver`·교훈 생성(`lesson_lock`)은 `threading.Lock`/`RLock`과 임시 파일 `os.replace()` 원자적 쓰기로 동시성 경합을 차단합니다.
+  - **SEC Fair Access 및 오프라인 재현성**: `EdgarClient`는 `RateLimiter(10 req/s × 1.1 여유)`·`SEC_USER_AGENT` 형식 강제·허용 호스트 화이트리스트(`sec.gov`)·HTTP `429/5xx` 지수 백오프 3회 재시도·URL SHA-256 디스크 캐시를 적용합니다. `recording_transport`와 `cache_only_transport(--offline)`로 동일 원문 바이트 기반 완전 재현이 가능합니다.
+  - **대기열 워커와 중복·장애 복구**: `ProxyQueue`는 EDGAR 접수번호(`accession_number`)를 키로 중복 진입을 차단하고, `QueueLock`은 `os.O_CREAT | os.O_EXCL` 락 파일로 cron 워커와 UI 간 중복 분석을 막으며, 비정상 종료로 6시간 이상 남은 `분석 중` 항목은 `reset_stale()`로 자동 복구합니다.
+  - **LLM 응답 캐시·한도 안전 중단·입력 경량화**: `ResponseCache`는 `(model, system, user, temperature, max_tokens)`의 SHA-256 키로 디스크 캐싱하고, `created_at` 등 변동 타임스탬프를 프롬프트에서 제외해 구독 한도(`ClaudeCLIQuotaError`)로 중단돼도 재시도 없이 즉시 중단한 뒤 다음 실행에서 기존 응답을 100% 재사용합니다. 또한 스키마 검증 실패 시 1회 자동 수리(`_schema_repair`)하되, 오염된 응답은 캐시에 기록하지 않습니다.
+
+---
+
+## 4. 데이터 모델링 / DB 스키마 (Data Modeling)
+
+### 핵심 엔티티 관계도 (PostgreSQL 테이블 + 핵심 도메인 모델)
+
+```mermaid
+erDiagram
+    RUNS {
+        text thread_id PK "GENERATED payload->>thread_id"
+        text meeting_ref "GENERATED"
+        int run_seq "GENERATED"
+        text started_at "GENERATED"
+        jsonb payload "RunRecord 전체 직렬화"
+    }
+
+    CHECKPOINTS {
+        text thread_id PK "LangGraph PostgresSaver"
+        text checkpoint_ns PK
+        text checkpoint_id PK
+        bytea checkpoint "JsonPlusSerializer(schemas allowlist)"
+    }
+
+    MEETING_BUNDLE {
+        string meeting_id PK
+        string cik "10-digit normalized"
+        string ticker
+        string meeting_date
+        string filing_hash "SHA-256 64 hex"
+        float kic_holding_weight_bps
+        bool is_proxy_contest
+    }
+
+    DOCUMENT_CHUNK {
+        string doc_id PK "Deterministic SEC/FN ID"
+        string section
+        int page "0 if unknown"
+        string kind "section | table | footnote"
+        string text
+    }
+
+    AGENDA_ITEM {
+        string agenda_id PK
+        string proposal_number
+        string agenda_type
+        string management_rec "Optional"
+        float prior_year_support_pct "Optional"
+        json extracted_facts
+    }
+
+    AGENDA_ANALYSIS_RESULT {
+        string agenda_id PK
+        int pre_tier "1 | 2 | 3"
+        int final_tier "1 | 2 | 3 (Monotonic)"
+        int replan_count "0..2"
+        bool judgment_deferred
+        bool tier3_audit_sampled
+        float min_sample_agreement
+        bool had_sample_disagreement
+        bool had_against_sample
+    }
+
+    PRECEDENTS {
+        bigserial seq
+        text precedent_id PK "GENERATED"
+        text company_cik "GENERATED"
+        text agenda_type "GENERATED"
+        text status "candidate | confirmed | excluded"
+        int year "GENERATED"
+        jsonb payload "Precedent 모델"
+        vector embedding "Optional pgvector"
+    }
+
+    LESSONS {
+        bigserial seq
+        text lesson_id PK "GENERATED"
+        text agenda_type "GENERATED"
+        bool confirmed "GENERATED"
+        jsonb payload "LessonMemory 모델"
+        vector embedding "Optional pgvector"
+    }
+
+    ESCALATED_AGENDA_TYPES {
+        text agenda_type PK "Tier 3 표본 오류 격상 유형"
+    }
+
+    AUDIT_LOGS {
+        bigserial seq PK
+        text meeting_id "GENERATED + INDEX"
+        jsonb payload "AuditLogEntry 모델"
+    }
+
+    VOTE_RECORDS {
+        bigserial seq PK
+        text record_key UK "SHA-256 (recorded_at 제외)"
+        text meeting_id "GENERATED + INDEX"
+        jsonb payload "VoteRecord (N-PX + 사유/근거)"
+    }
+
+    RUNS ||--|| CHECKPOINTS : "thread_id로 상태 재개"
+    RUNS ||--o| MEETING_BUNDLE : "주총 실행 대상"
+    MEETING_BUNDLE ||--|{ DOCUMENT_CHUNK : "contains"
+    MEETING_BUNDLE ||--|{ AGENDA_ITEM : "contains"
+    AGENDA_ITEM ||--|| AGENDA_ANALYSIS_RESULT : "analyzed_into"
+    MEETING_BUNDLE ||--o{ AUDIT_LOGS : "meeting_id 감사 추적"
+    MEETING_BUNDLE ||--o{ VOTE_RECORDS : "승인 시 append-only 기록"
+    MEETING_BUNDLE ||--o{ PRECEDENTS : "company_cik / agenda_type 참조"
+    AGENDA_ITEM }o--o{ LESSONS : "agenda_type 교훈 주입"
+    AGENDA_ITEM }o--o| ESCALATED_AGENDA_TYPES : "사전 Tier 최소 2 격상"
+```
+
+### 설계 포인트
+
+- **JSONB `payload` + `GENERATED ALWAYS AS ... STORED` 하이브리드 정규화**:
+  - `db/postgres_store.py`의 `precedents`, `lessons`, `audit_logs`, `runs`, `vote_records` 테이블은 Pydantic 모델 전체를 `payload JSONB`에 원본 저장하고, 조회·정렬·유니크 제약에 쓰이는 키(`precedent_id`, `company_cik`, `agenda_type`, `status`, `year`, `thread_id`, `meeting_id` 등)만 Postgres Stored Generated Column으로 투영합니다.
+  - 이 구조는 (1) Pydantic 스키마에 Optional 필드가 추가돼도 DDL 마이그레이션 없이 하위 호환되며, (2) 원본 JSON과 조회 인덱스 컬럼 간의 불일치가 구조적으로 불가능하고, (3) `LocalJsonMemoryStore`·`LocalJsonRunStore`·`LocalJsonVoteRecordStore`와 완전히 동일한 정렬·조회 의미론을 유지합니다.
+- **데이터 성격에 따른 저장소 분리 및 멱등성·인덱싱 전략**:
+  - **Append-Only 행사 원장 (`vote_records`)**: 승인 완료된 결정은 수정·삭제 없이 추가만 하며, `recorded_at`을 제외한 전체 결정 내용의 SHA-256(`record_key TEXT UNIQUE`)으로 동일 결정 중복 저장을 차단(`ON CONFLICT DO NOTHING`)하고 변경된 결정만 새 행으로 누적합니다.
+  - **감사 로그 (`audit_logs`) & `meeting_id` 인덱스**: Block 1~13의 모든 이벤트를 `BIGSERIAL seq` 순서로 기록하고 `audit_logs_meeting_idx`, `vote_records_meeting_idx` 인덱스로 주총 단위 조회를 가속합니다.
+  - **체크포인트 허용 목록 보안 (`file_checkpointer.py`)**: `PostgresSaver`·`FileCheckpointSaver`·`MemorySaver` 모두 `JsonPlusSerializer(allowed_msgpack_modules=...)`에 `kic_proxy_agent.schemas` 소속 `BaseModel`/`Enum`만 명시적으로 등록해 임의 클래스 역직렬화를 차단합니다.
+  - **벡터 검색 확장 슬롯 (`pgvector`)**: `PostgresMemoryStore` 초기화 시 `CREATE EXTENSION IF NOT EXISTS vector`가 가능하면 `precedents`·`lessons` 테이블에 `embedding vector` 컬럼을 미리 생성해 두어, 향후 의미 기반 선례/교훈 검색으로 무중단 확장할 수 있습니다.
+  - **2단계 접두사 디스크 캐시**: EDGAR 원문(`data/cache/edgar/<sha256[:2]>/<sha256>`)과 LLM 응답(`data/cache/llm/<sha256[:2]>/<sha256>.json`)은 해시 앞 2자리 하위 디렉터리로 샤딩해 대량 파일 시 파일시스템 탐색 저하를 방지합니다.
+
+---
+
+## 5. 핵심 구현 및 트러블슈팅 (Key Features & Troubleshooting)
+
+### 이슈 1: 비정형 SEC DEF 14A HTML·Inline XBRL 결정론 파싱 및 수치 환각 차단
+
+- **문제 (Problem)**:
+  - 미국 상장사 DEF 14A HTML은 표준 레이아웃이 없어 `colspan`/`rowspan` 병합 셀, 쪽마다 반복되는 `"Table of Contents"` 링크·꼬리말, 그림(이미지)으로 대체된 위원회 표(예: TMO), 동일 회계연도 복수 PEO 교체(예: AMZN·SNOW), 반올림 정밀도가 명시된 XBRL 사실(예: DKNG `decimals=-5`) 등 예외가 속출했습니다. 특히 TMO 실모델 실행에서는 쪽머리 목차 링크가 본문을 토막 내어 LLM 감사가 근거 부족 재탐색을 반복하는 토큰 폭증이 발생했습니다.
+- **해결 (Action)**:
+  - `ingest/def14a_parser.py`에서 외부 DOM 라이브러리 없이 표준 `HTMLParser`만으로 `colspan`/`rowspan`을 펼친 `ParsedTable.grid`, 결정론 `doc_id`(`SEC-{KEY}`, `{SEC}-TABLE-{n}`, `FN-{주인}-{마커}`), Inline XBRL(`ix:nonFraction`·`ix:nonNumeric`의 `scale`·`sign`·`contextRef` 차원)을 단일 패스로 파싱했습니다.
+  - `ingest/comp_extract.py`·`ingest/director_extract.py`·`engine/quality_gate.py`에서 구성 항목 합계 검증(`$1`), `ecd:IndividualAxis` 멤버별 PEO 매칭, XBRL `decimals` 반 단위(최대 0.5%) 허용치(`_tolerance`), 이미지 표 대체 원천(보수위원회 보고서 서명 `comp_committee_report`, SEC `company_tickers.json` 기반 약력 현재형 겸직 추출)을 구현하고, 파싱 실패·대조 불일치·nil 값은 추측 대신 `None` 처리 후 품질 게이트가 해당 안건을 무조건 Tier 1로 강제했습니다.
+  - PR #208에서 목차 링크·쪽 꼬리말 제거 및 글머리표 1행 표 본문 병합을 적용했습니다.
+- **결과 (Result)**:
+  - 사람 검수 정답 라벨 기준 **SCT 보수 추출 15/15(100%)**, **이사 겸직·출석 추출 123/123(100%)**, **평가 106곳 일괄 수집 `ok 98 / partial 8 / failed 0`** 및 `SAY_ON_PAY` 안건 인식 **106/106(100%)**을 달성했습니다.
+  - 청크 정제(#208)만으로 파일럿 15곳 조각 수가 `8,469 → 7,266`, 목차 오분할 섹션이 `464 → 13`으로 감소했고, TMO 실LLM 실행에서 호출 수 `87 → 38회`, 입력 토큰 `614,862 → 300,623(-51%)`, Tier 1 승격 `8 → 2건`으로 개선되었습니다.
+
+### 이슈 2: 하이브리드 근거 검색(BM25 + 문자 3-gram/Dense RRF) 및 다층 환각·인젝션 방어
+
+- **문제 (Problem)**:
+  - DEF 14A는 25만~114만 자에 달해 전체 본문을 LLM에 넣을 수 없으며, 단순 앞부분 절단은 CD&A 후반부의 일회성 보상·조기 귀속·주주제안 반대 논거를 유실시킵니다. 또한 공시 원문에 포함된 지시문(Prompt Injection)이나 미조회 문서·없는 규칙 ID 인용 환각, 그리고 여러 안건(예: Proposal 10 vs 11) 간 검색 오염이 발생할 수 있습니다.
+- **해결 (Action)**:
+  - `tools/retrieval.py`(`ReadOnlyToolkit`)는 **BM25(섹션·`doc_id` 2배 가중 + 도메인 동의어 0.35 가중) + 문자 3-gram 코사인 유사도 + 선택적 외부 `dense_scorer`를 RRF와 정규화 점수로 융합**하고, 명시적 각주 번호 앵커(`+0.35`), 안건별 `PROP-n` 범위 가산/감산(`+0.25 / -0.30`), 크롬(빈 청크·목차·반복 꼬리말) 글로벌 필터를 결합했습니다.
+  - `llm/real_client.py`는 서술형 섹션을 도입부 + 리스크/지배구조 키워드 밀집 윈도우 1~2개로 발췌(`_excerpt_section_snippet`, 2,500자; 표·각주는 4,000자)하고, 모든 원문 조각(인용 수리용 `evidence_index` 포함)을 `<untrusted_filing_data doc_id="..." section="...">` 태그로 격리했습니다.
+  - Drafter 직후 및 Auditor 진입 전 `validate_citations_deterministic()`과 `check_numeric_consistency()` 하드 가드를 코드로 강제해, 유효하지 않은 인용이나 수치 모순은 LLM 판단에 맡기지 않고 즉시 경량 인용 수리(`draft_votes_citation_repair`) 또는 결정론 수치 재계산(`node_recalculate`) 경로로 라우팅합니다.
+- **결과 (Result)**:
+  - 파일럿 15곳 사람 검수 각주 질의 세트에서 **Recall@5 32/32(100%)**를 달성했고, 크롬 필터 전역화(#212)로 파일럿 15곳 무스코프 `SAY_ON_PAY` 상위 5건 크롬 오염을 `24/225 → 0/225`로 제거했습니다.
+
+### 이슈 3: LangGraph `interrupt()` 기반 단조 상향 불변식 보강 및 무손실 토큰 효율화
+
+- **문제 (Problem)**:
+  - 자기 수리(`REDRAFT` 1샘플 재작성)나 Block 11 종합 재검증(`is_synthesis_recheck`)·담당자 재조사(`is_replan`)로 안건 서브그래프에 재진입할 때 이전 패스의 반대·찬반 불일치 신호가 유실되면 단조 상향 불변식이 깨질 수 있었고, Tier 3 표본 표시(`tier3_audit_sampled`)가 상향 뒤에도 잔존하는 빈틈(#226)이 있었습니다. 아울러 실모델(Sonnet/Opus) 다단계 호출 시 Pydantic 스키마 장식 키, 규칙 메타데이터, 26k자 인용 수리 재전송, 약력에 겸직 언급이 없는 이사의 반복 재탐색이 토큰을 낭비했습니다.
+- **해결 (Action)**:
+  - PR #227에서 `AgendaAnalysisResult`에 `min_sample_agreement`, `had_sample_disagreement`, `had_against_sample` 기본값 필드를 추가해 `meeting_graph._invoke_one` 재진입 시 전달하고, `node_finalize_tier`와 `node_synthesis` 양쪽에서 `final_tier != Tier.TIER_3`이면 `tier3_audit_sampled`와 선정 사유를 해제했습니다. 또한 `eval/benchmark.py`의 평가 마스킹에 `meeting.cik`과 `prior_kic_votes[].company_cik`을 포함했습니다.
+  - PR #228에서 판단 규칙·근거 발췌 상한·Opus `effort`·Tier 2 샘플 수는 유지한 채, (1) `AUDITOR_SYSTEM_PROMPT` Rule 5에 이사 약력 겸직 미언급 재탐색 방지 추가, (2) `_slim_rules_for_llm` 규칙 메타 슬림화, (3) `_compact_json_schema` 장식 키 제거(`properties` 하위 필드명 보존), (4) `draft_votes_citation_repair` 경량 페이로드화, (5) `_compact_payload`·`_wrap_evidences` 빈/중복 키 생략을 적용했습니다.
+- **결과 (Result)**:
+  - 단조 상향·표본 표시 해제·CIK 마스킹 회귀 테스트를 포함해 전체 CI(`ruff`, `gitleaks`, `pytest` + `pgvector` 컨테이너)가 녹색 통과했습니다.
+  - 비블라인드 실기업 6사 86안건(LLY·NVDA·ORCL·PANW·TSLA·WFC) 실측 기준 정상 경로 입력 프롬프트 `-8.6%`(`2,245,693 → 2,053,491`자: Planner `-16.8%`, Drafter `-11.5%`, Auditor `-4.2%`, Synthesis `-8.2%`), 인용 수리 발동 시 `-63.4%`(`950,275 → 347,682`자)의 무손실 절감을 확인했습니다.
+
+---
+
+## 6. 성과 및 향후 고도화 방향 (Retrospective & Future Work)
+
+### 정량적·정성적 성과
+
+- **코드베이스 확인 정량 지표 (`README.md` §4, `docs/decisions.md`, PR #208·#228 실측)**:
+  - 데이터 매칭·추출·검색: N-PX 안건 매칭 검수 **97/100(97.00%)**, 평가 106곳 `SAY_ON_PAY` 매칭 **106/106(100%)**, SCT 보수 추출 **15/15(100%)**, 이사 추출 **123/123(100%)**, 각주 검색 Recall@5 **32/32(100%)**, 평가 106곳 일괄 수집 **ok 98 / partial 8 / failed 0**, 누수 방지 검증 **누수 0/15**·수치 교란 동기화 **13/13**.
+  - 비용·토큰 효율화: 파서 청크 정제(#208)로 TMO 실LLM 입력 토큰 **-51%**(호출 87→38회, Tier 1 8→2건), 무손실 프롬프트·스키마 최적화(#228)로 6사 86안건 정상 경로 **-8.6%** / 인용 수리 **-63.4%**.
+  - 아키텍처 완성도: 13개 블록 전 구간 Mock/실데이터 완주(15/15), Postgres+pgvector / 로컬 JSON 이중 백엔드, Docker Compose 배포, append-only N-PX 행사 원장 및 XML 초안, CI 자동 검증 구축 완료.
+- **최종 본실험 및 외부 평가 성과**:
+  - `[작성 필요: 평가 106곳 실 LLM 본실험 B0~B3·B2′ 포착률(목표 >=90%)·사람 검토량(목표 <=60%, Tier 1 <=20%)·B3−B2′ McNemar p-value·소거 4종·비용 절감률 결과]`
+  - `[작성 필요: 주장 50건 2인 교차 근거 지지율(목표 >=90%) 및 Cohen's κ 결과]`
+  - `[작성 필요: 공모전 심사/수상 결과 및 발표 시연 피드백]`
+
+### 한계점 및 향후 고도화 계획
+
+- **현재 버전의 MVP 트레이드오프 (의도적 단순화)**:
+  1. **이종 모델 교차 검토의 단일 벤더 대체**: API 키 없이 Claude 구독 CLI(`LLM_BACKEND=claude_cli`)로 본실험을 수행할 때 GPT 감사를 Claude Opus로 대체해 공급자 다양성이 축소되었습니다(API 경로의 `ModelRole.GPT` 슬롯은 유지됨).
+  2. **공시 감지 범위 및 대기열 구현**: `ProxyQueue`는 KIC 13F 보유 종목을 대상으로 EDGAR `submissions`를 폴링하는 JSON + `O_EXCL` 락 파일 구조이며, 실제 운용사·대행사 주총 피드(Broadridge 등)와 연동되지는 않았습니다.
+  3. **이미지 기반 표·헤딩 미인식**: 표준 `html.parser`만 사용하므로 공시 내 이미지 표/그래프는 직접 읽지 못하고 대체 텍스트 원천(보수위원회 보고서 서명, XBRL 등)이 없으면 빈 값(`None`)·Tier 1 보류로 처리합니다.
+  4. **투표 실제 제출 제외 및 가상 대행사 권고**: 보안·통제 원칙(`AGENTS.md`)에 따라 실제 의결권 제출 기능은 구현하지 않고 업로드용 CSV·N-PX XML 초안만 생성하며, 대행사 권고 2차 검증은 샘플 데이터에서만 시연합니다.
+- **향후 점진적 고도화 방향**:
+  - **확장성 (Scalability)**: `scan_new_proxies`를 기관 주총 피드(Broadridge/ISS Webhook·SFTP) 어댑터로 교체하고, `ProxyQueue`를 Postgres 테이블(`SKIP LOCKED`) 또는 분산 작업 큐로 승격해 수백~수천 개 주총의 동시 처리를 지원합니다.
+  - **검색·파싱 고도화**: `PostgresMemoryStore`에 미리 생성된 `pgvector` `embedding` 컬럼과 `ReadOnlyToolkit(dense_scorer=...)` 훅을 연결해 의미 기반 선례/각주 검색을 활성화하고, 품질 게이트 실패(이미지 표 등) 건에만 제한적으로 멀티모달(Vision) 추출 + 셀 좌표/XBRL 결정론 재검증 폴백을 추가합니다.
+  - **장애 대응·관측 가능성 (Resilience & Observability)**: `pyproject.toml`에 정의된 `obs` extra(`langfuse>=2.50.0`)를 `RealAgentLLMClient`에 연결해 블록별 지연 시간·토큰·재계획률·감사 실패 분포를 실시간 추적하고, 멀티 프로바이더(Anthropic + OpenAI) 폴백 라우팅으로 단일 벤더 장애에 대응합니다.
+  - **운영 연계 (Platform Integration)**: 실제 대행사 플랫폼 연계 시 현행 CSV 업로드 방식(Stage B)에서 시작해, 대행사 Sandbox/Enterprise API 어댑터 + 이중 결재(Maker-Checker) + Dry-Run 검증 + 멱등성 키(`record_key`)를 갖춘 단계적 연동(Stage A)으로 안전하게 확장할 수 있습니다.
