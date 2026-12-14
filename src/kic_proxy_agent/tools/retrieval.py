@@ -40,10 +40,15 @@ _CHROME_PAGE_RE = re.compile(
 
 
 def _chrome_signature(doc: DocumentChunk) -> str | None:
-    """빈 청크, 짧은 1줄 페이지 머리·꼬리표(table), 또는 'Table of Contents' 링크 청크 키 반환."""
+    """빈 청크, 짧은 1줄 페이지 머리·꼬리표(table), 또는 'Table of Contents' 링크·목차 표 키 반환."""
     txt = doc.text.strip()
     if not txt:
         return ""
+    if doc.kind == "table" and (
+        doc.section.strip().lower() == "table of contents"
+        or "table-of-contents" in doc.doc_id.lower()
+    ):
+        return "table of contents"
     if len(txt) > 80 or "\n" in txt or any(c in txt for c in "☐☑☒"):
         return None
     sig = " ".join(_CHROME_PAGE_RE.sub(" ", txt).lower().split())

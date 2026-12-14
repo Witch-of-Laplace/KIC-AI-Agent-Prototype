@@ -392,3 +392,65 @@ def test_zero_loss_payload_schema_rule_and_citation_repair_slimming() -> None:
         json.dumps(draft_p, ensure_ascii=False)
     )
     assert "outside_boards" in pr.AUDITOR_SYSTEM_PROMPT
+
+
+def test_compact_table_snippet_preserves_sparse_matrix_and_filters_toc_tables() -> None:
+    """#150: 표 여백 열 압축(희소 행렬 정렬 보존) + 다중 행 목차 표 크롬 필터(본문 섹션 보존) 검증."""
+    from kic_proxy_agent.tools.retrieval import ReadOnlyToolkit
+
+    # 1. 희소 위원회 행렬: 공통 빈 여백 열만 제거하고 실제 빈 값 칸은 100% 보존
+    matrix = (
+        "Director |  | Audit |  | Comp |  | Nom | \n"
+        "Alice Smith |  |  |  | X |  |  | \n"
+        "Bob Jones |  | X |  |  |  | X | "
+    )
+    assert rc._compact_table_snippet(matrix) == (
+        "Director | Audit | Comp | Nom\nAlice Smith |  | X | \nBob Jones | X |  | X"
+    )
+
+    # 2. SCT 통화 분리 칸('$ | 1,785,534') 결합 및 여백 파이프 제거
+    sct = (
+        "Name |  | Year |  | Salary |  |  | Total | \n"
+        "CEO |  | 2025 |  | $ | 1,785,534 |  |  | $ | 79,923,350 | "
+    )
+    compact_sct = rc._compact_table_snippet(sct)
+    assert "$1,785,534" in compact_sct and "$79,923,350" in compact_sct
+    assert " |  | " not in compact_sct
+
+    # 3. 다중 행 목차 표(kind=table)는 크롬으로 제외하되 같은 섹션 본문(kind=section)은 보존
+    base = SampleSecProvider().fetch_meeting("acorp")
+    docs = [
+        s.DocumentChunk(
+            doc_id="SEC-TABLE-OF-CONTENTS-TABLE-1",
+            section="Table of contents",
+            page=2,
+            kind="table",
+            text=(
+                "Company overview |  | 4\n"
+                "Shareholder engagement say on pay |  | 6\n"
+                "Executive compensation |  | 31\n" * 4
+            ),
+        ),
+        s.DocumentChunk(
+            doc_id="SEC-TABLE-OF-CONTENTS-2",
+            section="Table of contents",
+            page=29,
+            kind="section",
+            text="Our executive compensation program incorporates shareholder engagement feedback.",
+        ),
+        s.DocumentChunk(
+            doc_id="SEC-EXECUTIVE-COMPENSATION-2",
+            section="EXECUTIVE COMPENSATION",
+            page=32,
+            kind="section",
+            text="In 2025, say on pay received 36% support followed by shareholder engagement.",
+        ),
+    ]
+    tk = ReadOnlyToolkit(base.model_copy(update={"documents": docs}), RuleEngine())
+    hits = tk.search_sections_and_footnotes(
+        "say on pay shareholder engagement executive compensation", top_k=3
+    )
+    hit_ids = [h.doc_id for h in hits]
+    assert "SEC-TABLE-OF-CONTENTS-TABLE-1" not in hit_ids
+    assert "SEC-EXECUTIVE-COMPENSATION-2" in hit_ids
+    assert "SEC-TABLE-OF-CONTENTS-2" in hit_ids

@@ -11,6 +11,7 @@ import logging
 import os
 import re
 import time
+from collections import defaultdict
 from collections.abc import Callable
 from functools import lru_cache
 from pathlib import Path
@@ -247,6 +248,65 @@ def _compact_payload(data: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _compact_table_snippet(text: str) -> str:
+    """표 원문의 열 정렬을 유지하면서 공통 빈 여백 열·통화 분리 칸·제로폭 공백만 압축한다 (#150)."""
+    if "|" not in text:
+        return text
+    parsed: list[tuple[bool, list[str] | str]] = []
+    groups: dict[int, list[list[str]]] = defaultdict(list)
+
+    for ln in text.splitlines():
+        clean_ln = ln.replace("\u200b", "")
+        if "|" not in clean_ln:
+            s_ln = clean_ln.strip()
+            if s_ln:
+                parsed.append((False, s_ln))
+            continue
+        cells = [c.strip() for c in clean_ln.split("|")]
+        if not any(cells):
+            continue
+        merged: list[str] = []
+        i = 0
+        while i < len(cells):
+            c = cells[i]
+            if c == "$" and i + 1 < len(cells) and cells[i + 1]:
+                merged.append("$" + cells[i + 1])
+                i += 2
+            elif c == "%" and merged and merged[-1]:
+                merged[-1] = merged[-1] + "%"
+                i += 1
+            else:
+                merged.append(c)
+                i += 1
+        parsed.append((True, merged))
+        groups[len(merged)].append(merged)
+
+    keep_cols: dict[int, list[int]] = {}
+    for w, rows in groups.items():
+        if len(rows) >= 2:
+            keep_cols[w] = [j for j in range(w) if any(r[j] for r in rows)]
+        else:
+            r = rows[0]
+            lo = 0
+            while lo < w and not r[lo]:
+                lo += 1
+            hi = w
+            while hi > lo and not r[hi - 1]:
+                hi -= 1
+            keep_cols[w] = list(range(lo, hi))
+
+    out_lines: list[str] = []
+    for is_row, val in parsed:
+        if not is_row:
+            out_lines.append(val)  # type: ignore[arg-type]
+        else:
+            row = val  # type: ignore[assignment]
+            kept = [row[j] for j in keep_cols[len(row)]]
+            if any(kept):
+                out_lines.append(" | ".join(kept))
+    return "\n".join(out_lines)
+
+
 def _wrap_evidences(
     evidences: list[s.EvidenceItem],
     *,
@@ -276,7 +336,10 @@ def _wrap_evidences(
                 e.doc_id,
                 e.section,
                 (
-                    _truncate_snippet(e.snippet, table_limit)
+                    _truncate_snippet(
+                        _compact_table_snippet(e.snippet) if e.kind == "table" else e.snippet,
+                        table_limit,
+                    )
                     if e.kind in ("table", "footnote")
                     else _excerpt_section_snippet(e.snippet, max_snippet_chars, signal_re=sig_re)
                 ),
