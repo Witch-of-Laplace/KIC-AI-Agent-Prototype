@@ -328,3 +328,67 @@ def test_gate_failed_pre_tier1_caps_max_replan_at_one(tmp_path: Path) -> None:
         rule_engine=RuleEngine(), llm=_AlwaysReplan(), memory=LocalJsonMemoryStore(tmp_path / "ok")
     ).invoke({"meeting": mtg, "agenda": ag, "quality_gate": qg_ok})["result"]
     assert r_ok.replan_count == 2 and r_ok.final_tier == s.Tier.TIER_1
+
+
+def test_zero_loss_payload_schema_rule_and_citation_repair_slimming() -> None:
+    """#150 무손실 토큰 절감: 스키마 장식 제거(필드명 보존)·규칙 메타 슬림·빈 선택 키 생략·수리 페이로드 경량화."""
+    from kic_proxy_agent.llm import prompts as pr
+
+    # 1. JSON Schema 장식(title·description) 제거하되 properties 하위 필드명(SynthesisIssue.description)은 100% 보존
+    syn_schema = rc._compact_json_schema(s.SynthesisReport.model_json_schema())
+    syn_json = json.dumps(syn_schema, ensure_ascii=False)
+    assert '"title"' not in syn_json
+    assert "description" in syn_schema["$defs"]["SynthesisIssue"]["properties"]
+    assert "required" in syn_schema and "enum" in json.dumps(
+        rc._compact_json_schema(s.VoteDraft.model_json_schema())
+    )
+
+    # 2. 규칙 메타 슬림화: source_id·version·agenda_type·min_tier 제거, 판단 핵심 키 유지
+    eng = RuleEngine()
+    dir_rules = eng.map_rules_for_agenda(s.AgendaType.DIRECTOR_ELECTION)
+    slim_rules = rc._slim_rules_for_llm(dir_rules)
+    assert len(slim_rules) == len(dir_rules)
+    assert all(
+        "rule_id" in r and "condition" in r and "source_id" not in r and "version" not in r
+        for r in slim_rules
+    )
+    assert any("thresholds" in r for r in slim_rules)
+
+    # 3. draft_votes 빈 선택 키 생략 + citation_repair 경량화 + <untrusted_filing_data> 격리 유지
+    seen: list[dict[str, Any]] = []
+
+    def _caller(model: str, _sp: str, up: str, _t: float, _k: int) -> RawLLMResponse:
+        p = json.loads(up)
+        seen.append(p)
+        if "invalid_ids" in p:
+            ok_d = _vd("AG-SOP", s.VoteChoice.FOR, 0.9)
+            return RawLLMResponse(ok_d.model_dump_json(), model, 50, 30)
+        bad_c = s.Claim(statement="bad", evidence_ids=["FAKE-DOC"], rule_ids=["L1-COMP-01"])
+        bad_d = _vd("AG-SOP", s.VoteChoice.FOR, 0.9).model_copy(update={"claims": [bad_c]})
+        return RawLLMResponse(bad_d.model_dump_json(), model, 50, 30)
+
+    cli = RealAgentLLMClient(callers={ModelRole.CLAUDE: _caller}, use_cache=False)
+    ag = _ag("AG-SOP", s.AgendaType.SAY_ON_PAY)
+    bgt = s.SearchBudget(max_search_turns=2, draft_samples=1, skip_investigation=False)
+    plan = s.InvestigationPlan(
+        agenda_id="AG-SOP",
+        hypothesis="h",
+        required_evidence=["D1"],
+        planned_queries=[],
+        mapped_rule_ids=["L1-COMP-01"],
+        budget=bgt,
+    )
+    evs = [s.EvidenceItem(doc_id="D1", section="SCT", page=0, kind="table", snippet="S" * 3500)]
+    cli.draft_votes(ag, plan, evs, [], [], eng.map_rules_for_agenda(s.AgendaType.SAY_ON_PAY))
+
+    assert len(seen) == 2
+    draft_p, repair_p = seen
+    for empty_k in ("precedents", "peer_precedents", "human_instruction", "audit_feedback"):
+        assert empty_k not in draft_p
+    assert "section" not in draft_p["evidences"][0] and "page" not in draft_p["evidences"][0]
+    assert "mapped_rules" not in repair_p and "evidences" not in repair_p
+    assert "<untrusted_filing_data" in repair_p["evidence_index"][0]["content"]
+    assert len(json.dumps(repair_p, ensure_ascii=False)) < len(
+        json.dumps(draft_p, ensure_ascii=False)
+    )
+    assert "outside_boards" in pr.AUDITOR_SYSTEM_PROMPT

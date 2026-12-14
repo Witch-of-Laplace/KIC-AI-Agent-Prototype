@@ -40,6 +40,22 @@ _TRUNC_SUFFIX = "\n...[truncated]"
 _EXCERPT_SEP = "\n...[excerpt]...\n"
 _COMP_RED_FLAG_IDS = tuple(f"RF-COMP-0{i}" for i in range(1, 7))
 _INTERNAL_FACT_KEYS = frozenset({"fact_sources", "tsr_sources", "ceo_pay_sources"})
+_LLM_RULE_KEYS = ("rule_id", "level", "title", "condition", "thresholds", "default_action")
+_OPTIONAL_PAYLOAD_KEYS = frozenset(
+    {
+        "precedents",
+        "peer_precedents",
+        "lessons",
+        "replan_reason",
+        "human_instruction",
+        "human_question_answer",
+        "missing_queries",
+        "additional_filing_note",
+        "recalculated_metrics",
+        "audit_feedback",
+        "synthesis_feedback",
+    }
+)
 _SECTION_SIGNAL_RE = re.compile(
     r"\b(?:say[- ]?on[- ]?pay|(?:shareholder|stockholder)\s+(?:engagement|outreach|feedback)|"
     r"responsiveness|one[- ]?time|special\s+(?:grant|award|retention|bonus)|"
@@ -191,7 +207,7 @@ def _non_empty_evidences(evidences: list[s.EvidenceItem]) -> list[s.EvidenceItem
 
 
 def _slim_agenda_for_llm(ag: s.AgendaItem) -> dict[str, Any]:
-    """LLM 프롬프트용 안건 직렬화: 원시 HTML 파싱 그리드(`sct.extraction`)와 중복 출처 메타만 제거 (#150)."""
+    """LLM 프롬프트용 안건 직렬화: 원시 HTML 파싱 그리드(`sct.extraction`)·중복 출처·빈 선택 필드 제외 (#150)."""
     d = ag.model_dump(mode="json")
     facts = d.get("extracted_facts")
     if isinstance(facts, dict) and facts:
@@ -199,12 +215,36 @@ def _slim_agenda_for_llm(ag: s.AgendaItem) -> dict[str, Any]:
         if isinstance(slim.get("sct"), dict):
             slim["sct"] = {k: v for k, v in slim["sct"].items() if k != "extraction"}
         d["extracted_facts"] = slim
+    for k in ("prior_year_support_pct", "agency_recommendation", "management_rec"):
+        if d.get(k) is None:
+            d.pop(k, None)
     return d
 
 
 def _slim_plan_for_drafter(plan: s.InvestigationPlan) -> dict[str, Any]:
-    """Drafter에 불필요한 budget·planned_queries를 제외해 입력 토큰을 절감한다."""
-    return plan.model_dump(mode="json", exclude={"budget", "planned_queries"})
+    """Drafter에 불필요한 budget·planned_queries·중복 ID·빈 선택 필드를 제외해 입력 토큰을 절감한다."""
+    d = plan.model_dump(
+        mode="json", exclude={"budget", "planned_queries", "agenda_id", "mapped_rule_ids"}
+    )
+    return {k: v for k, v in d.items() if v not in (None, "", [], {})}
+
+
+def _slim_rules_for_llm(rules: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """LLM 판단에 불필요한 규칙 메타(source_id·version·agenda_type·min_tier)만 제외 (#150)."""
+    out: list[dict[str, Any]] = []
+    for r in rules:
+        slim = {k: r[k] for k in _LLM_RULE_KEYS if k in r and r[k] not in (None, "", [], {})}
+        out.append(slim or dict(r))
+    return out
+
+
+def _compact_payload(data: dict[str, Any]) -> dict[str, Any]:
+    """값이 비어 있는 선택적 최상위 키(null·빈 리스트·빈 딕셔너리)를 생략해 입력 토큰을 절감한다 (#150)."""
+    return {
+        k: v
+        for k, v in data.items()
+        if not (k in _OPTIONAL_PAYLOAD_KEYS and v in (None, "", [], {}))
+    }
 
 
 def _wrap_evidences(
@@ -227,11 +267,10 @@ def _wrap_evidences(
     sig_re = (
         _GOVERNANCE_SIGNAL_RE if agenda_type in _GOVERNANCE_WINDOW_TYPES else _SECTION_SIGNAL_RE
     )
-    return [
-        {
+    out: list[dict[str, Any]] = []
+    for e in _non_empty_evidences(evidences):
+        item: dict[str, Any] = {
             "doc_id": e.doc_id,
-            "section": e.section,
-            "page": e.page,
             "kind": e.kind,
             "content": wrap_untrusted_document(
                 e.doc_id,
@@ -243,13 +282,33 @@ def _wrap_evidences(
                 ),
             ),
         }
-        for e in _non_empty_evidences(evidences)
-    ]
+        if e.page:
+            item["page"] = e.page
+        out.append(item)
+    return out
+
+
+def _compact_json_schema(node: Any, *, in_properties: bool = False) -> Any:
+    """JSON Schema 장식 키(title·description)만 제거(properties 하위 필드명은 보존, #150)."""
+    if isinstance(node, dict):
+        out: dict[str, Any] = {}
+        for k, v in node.items():
+            if not in_properties and k in ("title", "description"):
+                continue
+            out[k] = _compact_json_schema(v, in_properties=(k == "properties"))
+        return out
+    if isinstance(node, list):
+        return [_compact_json_schema(x) for x in node]
+    return node
 
 
 @lru_cache(maxsize=16)
 def _schema_instruction(schema: type[BaseModel]) -> str:
-    spec = json.dumps(schema.model_json_schema(), ensure_ascii=False, separators=(",", ":"))
+    spec = json.dumps(
+        _compact_json_schema(schema.model_json_schema()),
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
     return (
         f"\n\nReturn ONLY a single valid JSON object matching this {schema.__name__} JSON Schema "
         f"(no extra prose, no markdown code fences):\n{spec}"
@@ -709,19 +768,21 @@ class RealAgentLLMClient:
                 rules,
                 pre,
             )
-        data = {
-            "agenda": _slim_agenda_for_llm(ag),
-            "pre_tier": pre.model_dump(mode="json"),
-            "mapped_rules": rules,
-            "budget": bgt.model_dump(mode="json"),
-            "precedents": [_dump_precedent(p) for p in precs],
-            "lessons": [_dump_lesson(ls) for ls in lessons],
-            "replan_reason": replan_reason,
-            "human_instruction": human_instruction,
-            "human_question_answer": human_question_answer,
-            "missing_queries": missing_queries,
-            "additional_filing_note": additional_filing_note,
-        }
+        data = _compact_payload(
+            {
+                "agenda": _slim_agenda_for_llm(ag),
+                "pre_tier": pre.model_dump(mode="json"),
+                "mapped_rules": _slim_rules_for_llm(rules),
+                "budget": bgt.model_dump(mode="json"),
+                "precedents": [_dump_precedent(p) for p in precs],
+                "lessons": [_dump_lesson(ls) for ls in lessons],
+                "replan_reason": replan_reason,
+                "human_instruction": human_instruction,
+                "human_question_answer": human_question_answer,
+                "missing_queries": missing_queries,
+                "additional_filing_note": additional_filing_note,
+            }
+        )
         plan = self._model_call(
             ModelRole.CLAUDE,
             s.InvestigationPlan,
@@ -765,26 +826,28 @@ class RealAgentLLMClient:
         ]
         valid_prec_ids = {p.precedent_id for p in (*conf_precs, *conf_peers)}
         audit_feedback = args[9] if len(args) > 9 else kwargs.get("audit_feedback")
-        base = {
-            "agenda": _slim_agenda_for_llm(ag),
-            "plan": _slim_plan_for_drafter(plan),
-            "evidences": _wrap_evidences(
-                evs, max_snippet_chars=self.max_snippet_chars, agenda_type=ag.agenda_type
-            ),
-            "valid_doc_ids": valid_docs,
-            "valid_rule_ids": valid_rules,
-            "precedents": [_dump_precedent(p) for p in conf_precs],
-            "peer_precedents": [_dump_precedent(p) for p in conf_peers],
-            "mapped_rules": rules,
-            "human_instruction": args[6] if len(args) > 6 else kwargs.get("human_instruction"),
-            "human_question_answer": (
-                args[7] if len(args) > 7 else kwargs.get("human_question_answer")
-            ),
-            "recalculated_metrics": (
-                args[8] if len(args) > 8 else kwargs.get("recalculated_metrics")
-            ),
-            "audit_feedback": audit_feedback,
-        }
+        base = _compact_payload(
+            {
+                "agenda": _slim_agenda_for_llm(ag),
+                "plan": _slim_plan_for_drafter(plan),
+                "evidences": _wrap_evidences(
+                    evs, max_snippet_chars=self.max_snippet_chars, agenda_type=ag.agenda_type
+                ),
+                "valid_doc_ids": valid_docs,
+                "valid_rule_ids": valid_rules,
+                "precedents": [_dump_precedent(p) for p in conf_precs],
+                "peer_precedents": [_dump_precedent(p) for p in conf_peers],
+                "mapped_rules": _slim_rules_for_llm(rules),
+                "human_instruction": args[6] if len(args) > 6 else kwargs.get("human_instruction"),
+                "human_question_answer": (
+                    args[7] if len(args) > 7 else kwargs.get("human_question_answer")
+                ),
+                "recalculated_metrics": (
+                    args[8] if len(args) > 8 else kwargs.get("recalculated_metrics")
+                ),
+                "audit_feedback": audit_feedback,
+            }
+        )
         doc_set, rule_set = set(valid_docs), set(valid_rules)
         drafts: list[s.VoteDraft] = []
         for i in range(n):
@@ -801,16 +864,32 @@ class RealAgentLLMClient:
             if doc_set and rule_set:
                 ok, invalid = validate_citations_deterministic(draft, doc_set, rule_set)
                 if not ok:
+                    repair_payload = {
+                        "agenda": {
+                            "agenda_id": ag.agenda_id,
+                            "title": ag.title,
+                            "agenda_type": ag.agenda_type.value,
+                        },
+                        "sample": i + 1,
+                        "valid_doc_ids": valid_docs,
+                        "valid_rule_ids": valid_rules,
+                        "evidence_index": [
+                            {
+                                "doc_id": e.doc_id,
+                                "content": wrap_untrusted_document(
+                                    e.doc_id, e.section, _truncate_snippet(e.snippet, 300)
+                                ),
+                            }
+                            for e in _non_empty_evidences(evs)
+                        ],
+                        "previous_draft": draft.model_dump(mode="json"),
+                        "invalid_ids": invalid,
+                    }
                     draft = self._model_call(
                         ModelRole.CLAUDE,
                         s.VoteDraft,
                         "draft_votes_citation_repair",
-                        {
-                            **base,
-                            "sample": i + 1,
-                            "previous_draft": draft.model_dump(mode="json"),
-                            "invalid_ids": invalid,
-                        },
+                        repair_payload,
                         temperature=0.0,
                         system_prompt=pr.DRAFTER_CITATION_REPAIR_PROMPT,
                         metadata=meta,
@@ -868,18 +947,22 @@ class RealAgentLLMClient:
         # 하드 가드 2: 추출·주장 수치 불일치 감지 시 결정론적 재계산/재작성 경로로 즉시 라우팅 (#22)
         if (num_err := check_numeric_consistency(ag, recalc, draft=draft)) is not None:
             return num_err
-        data = {
-            "agenda": _slim_agenda_for_llm(ag),
-            "draft": draft.model_dump(mode="json"),
-            "evidences": _wrap_evidences(
-                evs, max_snippet_chars=self.max_snippet_chars, agenda_type=ag.agenda_type
-            ),
-            "valid_doc_ids": sorted(effective_docs),
-            "valid_rule_ids": sorted(rules),
-            "replan_count": replan_count,
-            "recalculated_metrics": recalc,
-            "synthesis_feedback": args[7] if len(args) > 7 else kwargs.get("synthesis_feedback"),
-        }
+        data = _compact_payload(
+            {
+                "agenda": _slim_agenda_for_llm(ag),
+                "draft": draft.model_dump(mode="json"),
+                "evidences": _wrap_evidences(
+                    evs, max_snippet_chars=self.max_snippet_chars, agenda_type=ag.agenda_type
+                ),
+                "valid_doc_ids": sorted(effective_docs),
+                "valid_rule_ids": sorted(rules),
+                "replan_count": replan_count,
+                "recalculated_metrics": recalc,
+                "synthesis_feedback": args[7]
+                if len(args) > 7
+                else kwargs.get("synthesis_feedback"),
+            }
+        )
         res = self._model_call(
             role,
             s.AuditResult,
@@ -900,26 +983,29 @@ class RealAgentLLMClient:
                 lambda: self._mock.check_meeting_synthesis(meeting, agenda_results),
                 {"meeting_id": meeting.meeting_id},
             )
+        agendas_summary: dict[str, dict[str, Any]] = {}
+        for aid, r in agenda_results.items():
+            entry: dict[str, Any] = {
+                "title": r.agenda.title,
+                "agenda_type": r.agenda.agenda_type.value,
+                "is_comp_committee_chair": bool(
+                    r.agenda.extracted_facts.get("is_comp_committee_chair", False)
+                ),
+                "final_tier": int(r.final_tier),
+                "recommended_vote": r.selected_draft.recommended_vote.value,
+                "engagement_flag": r.selected_draft.engagement_flag,
+                "summary": _truncate_snippet(r.selected_draft.summary, 400),
+                "claims": [c.statement for c in r.selected_draft.claims],
+            }
+            if dir_name := r.agenda.extracted_facts.get("director_name"):
+                entry["director_name"] = dir_name
+            if r.agenda.detected_red_flags:
+                entry["detected_red_flags"] = r.agenda.detected_red_flags
+            agendas_summary[aid] = entry
         data = {
             "meeting_id": meeting.meeting_id,
             "company_name": meeting.company_name,
-            "agendas": {
-                aid: {
-                    "title": r.agenda.title,
-                    "agenda_type": r.agenda.agenda_type.value,
-                    "is_comp_committee_chair": bool(
-                        r.agenda.extracted_facts.get("is_comp_committee_chair", False)
-                    ),
-                    "director_name": r.agenda.extracted_facts.get("director_name"),
-                    "detected_red_flags": r.agenda.detected_red_flags,
-                    "final_tier": int(r.final_tier),
-                    "recommended_vote": r.selected_draft.recommended_vote.value,
-                    "engagement_flag": r.selected_draft.engagement_flag,
-                    "summary": _truncate_snippet(r.selected_draft.summary, 400),
-                    "claims": [c.statement for c in r.selected_draft.claims],
-                }
-                for aid, r in agenda_results.items()
-            },
+            "agendas": agendas_summary,
         }
         report = self._model_call(
             ModelRole.CLAUDE,
