@@ -454,3 +454,79 @@ def test_compact_table_snippet_preserves_sparse_matrix_and_filters_toc_tables() 
     assert "SEC-TABLE-OF-CONTENTS-TABLE-1" not in hit_ids
     assert "SEC-EXECUTIVE-COMPENSATION-2" in hit_ids
     assert "SEC-TABLE-OF-CONTENTS-2" in hit_ids
+
+
+def test_long_running_navbar_filter_blocks_15x_headers_without_false_positives() -> None:
+    """#150: 81~350자 15회+ 반복 내비게이션 바는 제외하되 11회 역량 배지·권고 안내 표는 보존한다."""
+    from kic_proxy_agent.tools.retrieval import ReadOnlyToolkit
+
+    base = SampleSecProvider().fetch_meeting("acorp")
+    nav_text = (
+        "1 |  | BOARD OF DIRECTORS AND GOVERNANCE |  | 2 |  | NAMED EXECUTIVE OFFICER COMPENSATION |  "
+        "| 3 |  | AUDIT COMMITTEE MATTERS |  | 4 |  | PROPOSALS TO BE VOTED ON DURING THE MEETING |  "
+        "| 5 |  | INFORMATION ABOUT THE MEETING"
+    )
+    badge_text = (
+        "Industry and IT/Technical | Senior Leadership | Financial | Varied Backgrounds "
+        "| Global International Risk Management | Human Capital Oversight"
+    )
+    rec_text = (
+        "The Board recommends a vote FOR Proposal No. 2. Vote Required: Approval of Proposal No. 2 "
+        "requires a majority of the votes cast on the proposal."
+    )
+    docs = [
+        *[
+            s.DocumentChunk(
+                doc_id=f"SEC-COMPANY-STATEMENT-IN-OPPOSITION-TABLE-{i}",
+                section="Company Statement in Opposition",
+                page=i,
+                kind="table",
+                text=nav_text,
+            )
+            for i in range(1, 17)
+        ],
+        *[
+            s.DocumentChunk(
+                doc_id=f"SEC-DIR-BADGE-{i}",
+                section="Director Skills",
+                page=10 + i,
+                kind="table",
+                text=badge_text,
+            )
+            for i in range(1, 12)  # 11회 (< 15회) -> 보존
+        ],
+        *[
+            s.DocumentChunk(
+                doc_id=f"SEC-VOTE-REQ-{i}",
+                section="Proposal Summary",
+                page=30 + i,
+                kind="table",
+                text=rec_text,
+            )
+            for i in range(1, 17)  # 16회지만 권고·정족수 문구 포함 -> 보존
+        ],
+        s.DocumentChunk(
+            doc_id="SEC-COMPANY-STATEMENT-IN-OPPOSITION-2",
+            section="Company Statement in Opposition",
+            page=72,
+            kind="section",
+            text="The Board of Directors recommends a vote AGAINST this shareholder proposal on AI censorship.",
+        ),
+    ]
+    tk = ReadOnlyToolkit(base.model_copy(update={"documents": docs}), RuleEngine())
+
+    # 1. 16회 반복 내비게이션 바는 제외되고 실제 반대 의견 본문이 1위로 검색됨
+    opp_hits = tk.search_sections_and_footnotes(
+        "Board of Directors recommends opposition statement shareholder proposal AI censorship",
+        top_k=2,
+    )
+    assert opp_hits and opp_hits[0].doc_id == "SEC-COMPANY-STATEMENT-IN-OPPOSITION-2"
+    assert all("OPPOSITION-TABLE-" not in h.doc_id for h in opp_hits)
+
+    # 2. 11회 역량 배지 표와 16회 의결 권고 안내 표는 크롬으로 오탐되지 않음
+    badge_hits = tk.search_sections_and_footnotes(
+        "Senior Leadership Human Capital Oversight", top_k=1
+    )
+    assert badge_hits and badge_hits[0].doc_id.startswith("SEC-DIR-BADGE-")
+    rec_hits = tk.search_sections_and_footnotes("Vote Required majority of the votes cast", top_k=1)
+    assert rec_hits and rec_hits[0].doc_id.startswith("SEC-VOTE-REQ-")
