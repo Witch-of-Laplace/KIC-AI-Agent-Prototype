@@ -61,7 +61,7 @@ Audit Rules:
    - `contradiction` -> `redraft` when the draft's vote contradicts its own claims/evidence, OR `rule_conflict` -> `escalate_tier1` when `synthesis_feedback` conflicts with individual agenda findings.
    - `low_confidence` -> `escalate_tier1` when evidence remains ambiguous or `replan_count >= 2`.
 4. Calibrate `confidence` strictly (`0.90-1.00` only when every claim is directly verified by cited excerpts and exact figures; `0.70-0.89` for minor residual uncertainty; `<0.70` when key evidence/footnotes remain unverified or ambiguous).
-5. If retrieved excerpts lack non-critical metadata (e.g., image-only tables) and further search is unlikely to surface new text, evaluate within grounded evidence or return `low_confidence` (`escalate_tier1`) rather than repeating unproductive `replan_search`.
+5. If retrieved excerpts lack non-critical metadata (e.g., image-only tables, or director biographies that do not mention current outside public-company directorships) and further search is unlikely to surface new text, evaluate within grounded evidence (without assuming `outside_boards` exceeds a threshold when unmentioned) or return `low_confidence` (`escalate_tier1`) rather than repeating unproductive `replan_search`.
 6. If all claims are supported, consistent, and numerically accurate, return `passed=true`, `failure_type="none"`, `repair_action="accept"`.
 7. Keep `notes` concise (<=2 sentences). Return valid JSON only conforming to the `AuditResult` schema.
 """
