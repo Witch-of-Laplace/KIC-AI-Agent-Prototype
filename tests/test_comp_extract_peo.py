@@ -1,6 +1,11 @@
 """이슈 #13 리뷰 반영: SCT 사람 묶기·ecd:PeoName으로 PEO 찾기 (합성 HTML, 네트워크 없음)."""
 
-from kic_proxy_agent.ingest.comp_extract import extract_sct, peo_name_matches, peo_total
+from kic_proxy_agent.ingest.comp_extract import (
+    extract_sct,
+    peo_name_matches,
+    peo_pay_yoy,
+    peo_total,
+)
 from kic_proxy_agent.ingest.def14a_parser import parse_def14a
 
 HEAD = "<tr><td>Name</td><td>Year</td><td>Salary ($)</td><td>Total ($)</td></tr>"
@@ -144,3 +149,48 @@ def test_peo_name_by_fiscal_year_picks_that_years_peo() -> None:
     assert ex.confidence == "high", ex.issues
     peo = peo_total(ex, parsed)
     assert peo is not None and peo.amount == 800
+
+
+def test_former_peo_tagged_in_latest_pvp_context_uses_comp_amt_years() -> None:
+    """AMZN형: 전 CEO가 최신 PvP 컨텍스트에 PeoName으로 함께 태깅돼도 PeoTotalCompAmt 연도만 인정한다."""
+    xbrl = """<div style="display:none"><ix:header><ix:resources>
+    <xbrli:context id="j25"><xbrli:entity><xbrli:segment>
+    <xbrldi:explicitMember dimension="ecd:IndividualAxis">co:JassyMember</xbrldi:explicitMember>
+    </xbrli:segment></xbrli:entity><xbrli:period><xbrli:startDate>2025-01-01</xbrli:startDate>
+    <xbrli:endDate>2025-12-31</xbrli:endDate></xbrli:period></xbrli:context>
+    <xbrli:context id="j24"><xbrli:entity><xbrli:segment>
+    <xbrldi:explicitMember dimension="ecd:IndividualAxis">co:JassyMember</xbrldi:explicitMember>
+    </xbrli:segment></xbrli:entity><xbrli:period><xbrli:startDate>2024-01-01</xbrli:startDate>
+    <xbrli:endDate>2024-12-31</xbrli:endDate></xbrli:period></xbrli:context>
+    <xbrli:context id="b25"><xbrli:entity><xbrli:segment>
+    <xbrldi:explicitMember dimension="ecd:IndividualAxis">co:BezosMember</xbrldi:explicitMember>
+    </xbrli:segment></xbrli:entity><xbrli:period><xbrli:startDate>2025-01-01</xbrli:startDate>
+    <xbrli:endDate>2025-12-31</xbrli:endDate></xbrli:period></xbrli:context>
+    <xbrli:context id="b21"><xbrli:entity><xbrli:segment>
+    <xbrldi:explicitMember dimension="ecd:IndividualAxis">co:BezosMember</xbrldi:explicitMember>
+    </xbrli:segment></xbrli:entity><xbrli:period><xbrli:startDate>2021-01-01</xbrli:startDate>
+    <xbrli:endDate>2021-12-31</xbrli:endDate></xbrli:period></xbrli:context>
+    </ix:resources></ix:header></div>
+    <p><ix:nonNumeric name="ecd:PeoName" contextRef="b25">Jeffrey P. Bezos</ix:nonNumeric>
+    <ix:nonNumeric name="ecd:PeoName" contextRef="j25">Andrew R. Jassy</ix:nonNumeric>
+    <ix:nonFraction name="ecd:PeoTotalCompAmt" contextRef="j25">2,069,861</ix:nonFraction>
+    <ix:nonFraction name="ecd:PeoTotalCompAmt" contextRef="j24">1,596,889</ix:nonFraction>
+    <ix:nonFraction name="ecd:PeoTotalCompAmt" contextRef="b21">1,681,840</ix:nonFraction></p>"""
+    sct_rows = (
+        _row("Andrew R. Jassy President and Chief Executive Officer", 2025, 2069861)
+        + _row("", 2024, 1596889)
+        + _row("Jeffrey P. Bezos Founder and Executive Chair", 2025, 1681840)
+        + _row("", 2024, 1681840)
+    )
+    parsed = parse_def14a(_sct(sct_rows, xbrl))
+    ex = extract_sct(parsed)
+    assert ex.confidence == "high", ex.issues
+    peo = peo_total(ex, parsed)
+    assert peo is not None and peo.amount == 2069861
+    yoy = peo_pay_yoy(ex, parsed)
+    assert yoy["ceo_pay_curr_usd"] == 2069861 and yoy["ceo_pay_yoy_pct"] == 29.62
+
+    # SNOW형: 같은 해(2025) 두 멤버 모두 PeoTotalCompAmt가 있으면 여전히 보수적으로 None 유지
+    both_25 = xbrl.replace('contextRef="b21"', 'contextRef="b25"')
+    parsed_multi = parse_def14a(_sct(sct_rows, both_25))
+    assert peo_total(extract_sct(parsed_multi), parsed_multi) is None

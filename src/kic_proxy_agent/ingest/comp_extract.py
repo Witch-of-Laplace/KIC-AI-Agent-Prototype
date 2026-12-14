@@ -934,6 +934,16 @@ def peo_rows(ex: CompExtraction, parsed: ParsedDef14A) -> list[SctRow]:
     줄여 쓰므로 경칭·이니셜을 뺀 단어가 모두 SCT 이름에 있으면 같은 사람으로 본다.
     PeoName context의 회계연도가 SCT 행 연도와 같으면 그 해 이름만 쓴다.
     """
+    amt_years_by_indiv: dict[str, set[int]] = {}
+    for f in parsed.facts:
+        if f.name != "ecd:PeoTotalCompAmt":
+            continue
+        ctx = parsed.contexts.get(f.context_ref)
+        indiv = ctx.dims.get("ecd:IndividualAxis") if ctx else None
+        year = _fiscal_year(ctx)
+        if indiv and year:
+            amt_years_by_indiv.setdefault(indiv, set()).add(year)
+
     names: list[str] = []
     by_year: dict[int, list[str]] = {}
     for f in parsed.facts:
@@ -943,6 +953,11 @@ def peo_rows(ex: CompExtraction, parsed: ParsedDef14A) -> list[SctRow]:
         if ctx and "NonPeo" in ctx.dims.get("ecd:ExecutiveCategoryAxis", ""):
             continue  # PeoName 태그를 PEO 아닌 NEO에도 쓴 공시 (AAPL)
         names.append(f.text)
+        indiv = ctx.dims.get("ecd:IndividualAxis") if ctx else None
+        if indiv and indiv in amt_years_by_indiv:
+            for y in amt_years_by_indiv[indiv]:
+                by_year.setdefault(y, []).append(f.text)
+            continue
         year = _fiscal_year(ctx)
         if year:
             by_year.setdefault(year, []).append(f.text)
