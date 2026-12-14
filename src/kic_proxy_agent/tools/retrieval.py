@@ -42,6 +42,8 @@ _LONG_NAV_EXCLUDE_RE = re.compile(
     re.IGNORECASE,
 )
 _LONG_NAV_MIN_REPEATS = 15
+_TINY_TABLE_BODY_TOKENS = 30
+_SUBSTANTIVE_TABLE_MIN_CHARS = 160
 
 
 def _chrome_signature(doc: DocumentChunk) -> str | None:
@@ -73,6 +75,14 @@ def _long_chrome_signature(doc: DocumentChunk) -> str | None:
         return None
     sig = " ".join(_CHROME_PAGE_RE.sub(" ", txt).lower().split())
     return sig or None
+
+
+def _is_substantive_table(doc: DocumentChunk) -> bool:
+    """각주·표 우선 가산 대상인 실질 표 판정(짧은 URL·1줄 배너 표의 서술 섹션 역전 방지)."""
+    txt = doc.text.strip()
+    return len(txt) >= _SUBSTANTIVE_TABLE_MIN_CHARS or (
+        "\n" in txt and any(ch in txt for ch in "$%")
+    )
 
 
 _STOPWORDS = frozenset(
@@ -214,9 +224,11 @@ class ReadOnlyToolkit:
         self._docs: list[DocumentChunk] = list(meeting.documents)
         self._docs_by_id: dict[str, DocumentChunk] = {d.doc_id: d for d in self._docs}
 
-        # BM25 및 문자 3-gram 인덱스 사전 구축 (섹션 제목·doc_id 가중치 2x)
+        # BM25 및 문자 3-gram 인덱스 사전 구축 (섹션·각주 제목 가중치 2x, 하위 표 상속 제목 1x)
         self._tf: list[Counter[str]] = []
         self._doc_len: list[int] = []
+        self._body_len: list[int] = []
+        self._substantive_table: list[bool] = []
         self._df: Counter[str] = Counter()
         self._ngrams: list[tuple[Counter[str], float]] = []
         self._fn_anchors: list[set[str]] = []
@@ -226,10 +238,13 @@ class ReadOnlyToolkit:
             sec_tokens = _tokenize(f"{doc.doc_id} {doc.section}")
             body_tokens = _tokenize(doc.text)
             tf = Counter(body_tokens)
+            sec_weight = 1 if doc.kind == "table" else 2
             for tok in sec_tokens:
-                tf[tok] += 2
+                tf[tok] += sec_weight
             self._tf.append(tf)
             self._doc_len.append(sum(tf.values()))
+            self._body_len.append(len(body_tokens))
+            self._substantive_table.append(doc.kind == "table" and _is_substantive_table(doc))
             for tok in tf:
                 self._df[tok] += 1
 
@@ -280,7 +295,9 @@ class ReadOnlyToolkit:
         unique_q = set(query_tokens)
         scores = [0.0] * n_docs
         for idx, tf in enumerate(self._tf):
-            dl = self._doc_len[idx] or 1
+            dl: float = float(self._doc_len[idx] or 1)
+            if self._docs[idx].kind == "table" and self._body_len[idx] < _TINY_TABLE_BODY_TOKENS:
+                dl = max(dl, self._avgdl)
             denom_norm = k1 * (1.0 - b + b * (dl / self._avgdl))
             total = 0.0
             for tok in unique_q:
@@ -394,7 +411,7 @@ class ReadOnlyToolkit:
             # 표·각주 우선 가산(동급 매칭 타이브레이크) 및 명시적 각주 번호 앵커("Footnote 4") 강가산
             doc = self._docs[idx]
             doc_prop = self._doc_prop_nums[idx]
-            if prefer_footnotes and doc.kind in ("footnote", "table"):
+            if prefer_footnotes and (doc.kind == "footnote" or self._substantive_table[idx]):
                 score += 0.08
             if (
                 q_fn_nums

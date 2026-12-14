@@ -530,3 +530,114 @@ def test_long_running_navbar_filter_blocks_15x_headers_without_false_positives()
     assert badge_hits and badge_hits[0].doc_id.startswith("SEC-DIR-BADGE-")
     rec_hits = tk.search_sections_and_footnotes("Vote Required majority of the votes cast", top_k=1)
     assert rec_hits and rec_hits[0].doc_id.startswith("SEC-VOTE-REQ-")
+
+
+def test_tiny_table_does_not_outrank_parent_opposition_section_and_narrative_agendas_skip_boost(
+    tmp_path: Path,
+) -> None:
+    """#150: 초소형 URL·배너 표가 서술 반대 의견 섹션을 역전하지 않고, 주주제안은 표 가산을 끈다."""
+    from kic_proxy_agent.tools.retrieval import ReadOnlyToolkit
+
+    base = SampleSecProvider().fetch_meeting("acorp")
+    docs = [
+        s.DocumentChunk(
+            doc_id="SEC-COMPANY-STATEMENT-IN-OPPOSITION-2-TABLE-1",
+            section="COMPANY STATEMENT IN OPPOSITION",
+            page=72,
+            kind="table",
+            text="1 | https://example.com/report-link-one",
+        ),
+        s.DocumentChunk(
+            doc_id="SEC-COMPANY-STATEMENT-IN-OPPOSITION-2-TABLE-2",
+            section="COMPANY STATEMENT IN OPPOSITION",
+            page=72,
+            kind="table",
+            text="\u200b | RECOMMENDATION OF THE BOARD OF DIRECTORS ON ITEM 5 | \u200b\n\u200b",
+        ),
+        s.DocumentChunk(
+            doc_id="SEC-COMPANY-STATEMENT-IN-OPPOSITION-2",
+            section="COMPANY STATEMENT IN OPPOSITION",
+            page=72,
+            kind="section",
+            text=(
+                "The Board of Directors recommends a vote AGAINST this shareholder proposal. "
+                "Our existing AI governance framework, human rights impact assessments, and "
+                "annual transparency reports already address stakeholder risks without imposing "
+                "duplicative compliance costs on shareholders."
+            ),
+        ),
+        s.DocumentChunk(
+            doc_id="SEC-AUDIT-FEES-TABLE-1",
+            section="Principal Accountant Fees",
+            page=40,
+            kind="table",
+            text="Audit Fees | $1,200,000\nNon-Audit Fees | $100,000",
+        ),
+        s.DocumentChunk(
+            doc_id="FN-PROP-5-4",
+            section="Proposal 5 Footnote 4",
+            page=73,
+            kind="footnote",
+            text="Footnote 4 clarifies the human rights assessment scope.",
+        ),
+    ]
+    tk = ReadOnlyToolkit(base.model_copy(update={"documents": docs}), RuleEngine())
+
+    # 1. prefer_footnotes=True/False 모두 서술 반대 의견 본문이 초소형 URL·배너 표를 이김
+    for pfn in (True, False):
+        hits = tk.search_sections_and_footnotes(
+            "Company Statement in Opposition shareholder proposal",
+            prefer_footnotes=pfn,
+            top_k=2,
+        )
+        assert hits and hits[0].doc_id == "SEC-COMPANY-STATEMENT-IN-OPPOSITION-2"
+
+    # 2. 소형 다중행 수치 재무 표(Audit Fees)는 실질 표 가산 유지, 명시적 각주 질의도 1위 유지
+    fee_hits = tk.search_sections_and_footnotes("Audit Fees Non-Audit Fees", top_k=1)
+    assert fee_hits and fee_hits[0].doc_id == "SEC-AUDIT-FEES-TABLE-1"
+    fn_hits = tk.search_sections_and_footnotes(
+        "Footnote 4 human rights assessment", prefer_footnotes=False, top_k=1
+    )
+    assert fn_hits and fn_hits[0].doc_id == "FN-PROP-5-4"
+
+    # 3. agenda_graph: 주주제안·정관변경은 prefer_footnotes=False, 보수안건은 True로 호출
+    seen_pref: list[tuple[s.AgendaType, bool]] = []
+    orig_search = ReadOnlyToolkit.search_sections_and_footnotes
+
+    def _spy(self: ReadOnlyToolkit, query: str, **kw: Any) -> list[s.EvidenceItem]:
+        seen_pref.append((cur_type, bool(kw.get("prefer_footnotes", True))))
+        return orig_search(self, query, **kw)
+
+    class _PlanOne(MockAgentLLMClient):
+        def plan_investigation(self, *a: Any, **kw: Any) -> s.InvestigationPlan:
+            p = super().plan_investigation(*a, **kw)
+            return p.model_copy(update={"planned_queries": ["Company Statement in Opposition"]})
+
+    orig_fn = ReadOnlyToolkit.search_sections_and_footnotes
+    ReadOnlyToolkit.search_sections_and_footnotes = _spy  # type: ignore[method-assign]
+    try:
+        for cur_type in (
+            s.AgendaType.SHAREHOLDER_PROPOSAL,
+            s.AgendaType.CHARTER_AMENDMENT,
+            s.AgendaType.SAY_ON_PAY,
+        ):
+            ag = s.AgendaItem(
+                agenda_id=f"AG-{cur_type.value}",
+                proposal_number="5",
+                title=f"Test {cur_type.value}",
+                agenda_type=cur_type,
+                source_doc_ids=["SEC-AUDIT-FEES-TABLE-1"],
+            )
+            mtg = base.model_copy(update={"documents": docs, "agendas": [ag]})
+            build_agenda_graph(
+                rule_engine=RuleEngine(),
+                llm=_PlanOne(),
+                memory=LocalJsonMemoryStore(tmp_path / cur_type.value),
+            ).invoke({"meeting": mtg, "agenda": ag, "quality_gate": run_quality_gate(mtg)})
+    finally:
+        ReadOnlyToolkit.search_sections_and_footnotes = orig_fn  # type: ignore[method-assign]
+
+    pref_by_type = dict(seen_pref)
+    assert pref_by_type[s.AgendaType.SHAREHOLDER_PROPOSAL] is False
+    assert pref_by_type[s.AgendaType.CHARTER_AMENDMENT] is False
+    assert pref_by_type[s.AgendaType.SAY_ON_PAY] is True
