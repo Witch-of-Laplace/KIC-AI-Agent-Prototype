@@ -1,6 +1,6 @@
 # KIC 의결권 직접 행사 지원 Agent (`kic-proxy-agent`) — 시스템 아키텍처 및 기술 설계 문서
 
-> 기준 커밋: `main` (`23592b2`) · 모든 구조·스키마·지표는 현재 저장소 코드 및 기록 문서(`README.md`, `docs/decisions.md`, `pyproject.toml`)를 근거로 작성했습니다.
+> 기준 커밋: `main` (`ae0e832`) · 모든 구조·스키마·지표는 현재 저장소 코드 및 기록 문서(`README.md`, `docs/decisions.md`, `pyproject.toml`)와 실검증 로그를 근거로 작성했습니다.
 
 ---
 
@@ -58,16 +58,16 @@ flowchart TD
         MG["meeting_graph.py (ThreadPoolExecutor Parallel Agenda Subgraphs)"]
         subgraph SUB["agenda_graph.py (Per-Agenda Loop)"]
             PL["Block 6: Planner (Tier Budget & Lesson Injection)"]
-            INV["Block 7: Investigator (ReadOnlyToolkit BM25 + 3-gram/Dense RRF)"]
-            DR["Block 8: Drafter (VoteDraft + Citation Hard Guard & Slim Repair)"]
-            AU["Block 9: Auditor (Cross-Review + Replan<=2 / Recalculate / Redraft)"]
+            INV["Block 7: Investigator (BM25 + 3-gram/Dense RRF + Chrome/Navbar Filter)"]
+            DR["Block 8: Drafter (VoteDraft + Citation Guard & 1-Sample Replan)"]
+            AU["Block 9: Auditor (Cross-Review + YoY Guard + Replan<=2 / Redraft)"]
             FT["Block 10: Finalize Tier (Code Monotonic Escalation + T3 10% Sample)"]
         end
         SYN["Block 11: Synthesis (Cross-Agenda Contradiction -> Block 9 Recheck)"]
     end
 
     subgraph LLM["Layer 4: LLM Runtime & Cost Control"]
-        RC["RealAgentLLMClient / MockAgentLLMClient (Untrusted XML, Compact Schema)"]
+        RC["RealAgentLLMClient / MockAgentLLMClient (Untrusted XML, Compact Schema & Tables)"]
         CLI["Anthropic / OpenAI API or claude_cli (Sonnet / Opus / Haiku, CostTracker)"]
     end
 
@@ -120,7 +120,7 @@ flowchart TD
   - **안건 병렬 실행과 스레드 안전성**: `meeting_graph.node_run_agendas_parallel`은 `ThreadPoolExecutor(max_workers=min(4, len(target_agendas)))`로 주총 내 여러 안건을 병렬 처리합니다. 공유 자원인 `PostgresMemoryStore`·`LocalJsonMemoryStore`·`ResponseCache`·`FileCheckpointSaver`·교훈 생성(`lesson_lock`)은 `threading.Lock`/`RLock`과 임시 파일 `os.replace()` 원자적 쓰기로 동시성 경합을 차단합니다.
   - **SEC Fair Access 및 오프라인 재현성**: `EdgarClient`는 `RateLimiter(10 req/s × 1.1 여유)`·`SEC_USER_AGENT` 형식 강제·허용 호스트 화이트리스트(`sec.gov`)·HTTP `429/5xx` 지수 백오프 3회 재시도·URL SHA-256 디스크 캐시를 적용합니다. `recording_transport`와 `cache_only_transport(--offline)`로 동일 원문 바이트 기반 완전 재현이 가능합니다.
   - **대기열 워커와 중복·장애 복구**: `ProxyQueue`는 EDGAR 접수번호(`accession_number`)를 키로 중복 진입을 차단하고, `QueueLock`은 `os.O_CREAT | os.O_EXCL` 락 파일로 cron 워커와 UI 간 중복 분석을 막으며, 비정상 종료로 6시간 이상 남은 `분석 중` 항목은 `reset_stale()`로 자동 복구합니다.
-  - **LLM 응답 캐시·한도 안전 중단·입력 경량화**: `ResponseCache`는 `(model, system, user, temperature, max_tokens)`의 SHA-256 키로 디스크 캐싱하고, `created_at` 등 변동 타임스탬프를 프롬프트에서 제외해 구독 한도(`ClaudeCLIQuotaError`)로 중단돼도 재시도 없이 즉시 중단한 뒤 다음 실행에서 기존 응답을 100% 재사용합니다. 또한 스키마 검증 실패 시 1회 자동 수리(`_schema_repair`)하되, 오염된 응답은 캐시에 기록하지 않습니다.
+  - **LLM 응답 캐시·한도 안전 중단·입력 경량화 및 루프 제어 (`PR #228·#230·#231·#232·#234·#235`)**: `ResponseCache`는 `(model, system, user, temperature, max_tokens)`의 SHA-256 키로 디스크 캐싱하고, `created_at` 등 변동 타임스탬프를 프롬프트에서 제외해 구독 한도(`ClaudeCLIQuotaError`)로 중단돼도 다음 실행에서 기존 응답을 100% 재사용합니다. 또한 표 여백 열 압축(`_compact_table_snippet`), 다중행 목차·15회+ 반복 내비바 필터(`_long_chrome_signature`), 재탐색(`replan_count > 0`) 1샘플 절감, QualityGate XBRL 검증 수치 인정 및 `engagement_flag` 스키마 규칙 명시로 불필요한 재탐색·재작성 데드락을 차단했습니다.
 
 ---
 
@@ -266,22 +266,25 @@ erDiagram
 - **문제 (Problem)**:
   - DEF 14A는 25만~114만 자에 달해 전체 본문을 LLM에 넣을 수 없으며, 단순 앞부분 절단은 CD&A 후반부의 일회성 보상·조기 귀속·주주제안 반대 논거를 유실시킵니다. 또한 공시 원문에 포함된 지시문(Prompt Injection)이나 미조회 문서·없는 규칙 ID 인용 환각, 그리고 여러 안건(예: Proposal 10 vs 11) 간 검색 오염이 발생할 수 있습니다.
 - **해결 (Action)**:
-  - `tools/retrieval.py`(`ReadOnlyToolkit`)는 **BM25(섹션·`doc_id` 2배 가중 + 도메인 동의어 0.35 가중) + 문자 3-gram 코사인 유사도 + 선택적 외부 `dense_scorer`를 RRF와 정규화 점수로 융합**하고, 명시적 각주 번호 앵커(`+0.35`), 안건별 `PROP-n` 범위 가산/감산(`+0.25 / -0.30`), 크롬(빈 청크·목차·반복 꼬리말) 글로벌 필터를 결합했습니다.
-  - `llm/real_client.py`는 서술형 섹션을 도입부 + 리스크/지배구조 키워드 밀집 윈도우 1~2개로 발췌(`_excerpt_section_snippet`, 2,500자; 표·각주는 4,000자)하고, 모든 원문 조각(인용 수리용 `evidence_index` 포함)을 `<untrusted_filing_data doc_id="..." section="...">` 태그로 격리했습니다.
-  - Drafter 직후 및 Auditor 진입 전 `validate_citations_deterministic()`과 `check_numeric_consistency()` 하드 가드를 코드로 강제해, 유효하지 않은 인용이나 수치 모순은 LLM 판단에 맡기지 않고 즉시 경량 인용 수리(`draft_votes_citation_repair`) 또는 결정론 수치 재계산(`node_recalculate`) 경로로 라우팅합니다.
+  - `tools/retrieval.py`(`ReadOnlyToolkit`)는 **BM25(섹션·각주 제목 `2x`, 하위 `table` 상속 제목 `1x` + 초소형 표 본문 30토큰 미만 시 `avgdl` 하한 적용 + 도메인 동의어 `0.35` 가중) + 문자 3-gram 코사인 유사도 + 선택적 외부 `dense_scorer`를 RRF와 정규화 점수로 융합**합니다. 명시적 각주 번호 앵커(`+0.35`), 안건별 `PROP-n` 범위 가산/감산(`+0.25 / -0.30`), 실질 표 판정(`_is_substantive_table`), 서술형 안건(`SHAREHOLDER_PROPOSAL`·`CHARTER_AMENDMENT`) `prefer_footnotes=False` 분기(`PR #232`), 다중행 목차 표(`PR #230`)·81~350자 15회+ 반복 상단 내비바(`_long_chrome_signature`, 권고·정족수 문구 보호, `PR #231`) 글로벌 크롬 필터를 결합했습니다.
+  - `llm/real_client.py`는 서술형 섹션을 도입부 + 리스크/지배구조 키워드 밀집 윈도우 1~2개로 발췌(`_excerpt_section_snippet`, 2,500자; 표·각주는 4,000자)하고, 열 정렬을 유지한 채 공통 빈 여백 열·통화 기호 분리 셀만 압축(`_compact_table_snippet`, `PR #230`)하며, 모든 원문 조각(인용 수리용 `evidence_index` 포함)을 `<untrusted_filing_data doc_id="..." section="...">` 태그로 격리합니다.
+  - Drafter 직후 및 Auditor 진입 전 `validate_citations_deterministic()`과 `check_numeric_consistency()` 하드 가드를 코드로 강제하며, `_CLAIM_YOY_RE`가 규칙 임계값 문구(`"YoY 20% 이상"`, `"20% YoY threshold"`)를 오계산으로 오탐하지 않도록 인접 임계값 수식어를 제외했습니다(`PR #234`).
 - **결과 (Result)**:
-  - 파일럿 15곳 사람 검수 각주 질의 세트에서 **Recall@5 32/32(100%)**를 달성했고, 크롬 필터 전역화(#212)로 파일럿 15곳 무스코프 `SAY_ON_PAY` 상위 5건 크롬 오염을 `24/225 → 0/225`로 제거했습니다.
+  - 파일럿 15곳 사람 검수 각주 질의 세트에서 **Recall@5 32/32(100%)**를 유지했고, 크롬·내비바·랭킹 보강(`#212·#230·#231·#232`)으로 무스코프 크롬 오염 `24/225 → 0/225`, `MSFT` 반복 상단 내비바 98개 전량 제거(오탐 0건), `MSFT PROP-5/6`·`AMZN PROP-4`·`SNOW PROP-5` 서술 본문 상위 복구, 파일럿 15곳 표 문자 수 `-9.4%`(SCT 표 `-33~58%`)를 달성했습니다.
 
-### 이슈 3: LangGraph `interrupt()` 기반 단조 상향 불변식 보강 및 무손실 토큰 효율화
+### 이슈 3: 단조 상향 불변식 보강, 무손실 토큰 효율화 및 실전 `B3` 감사 루프 안정화
 
 - **문제 (Problem)**:
-  - 자기 수리(`REDRAFT` 1샘플 재작성)나 Block 11 종합 재검증(`is_synthesis_recheck`)·담당자 재조사(`is_replan`)로 안건 서브그래프에 재진입할 때 이전 패스의 반대·찬반 불일치 신호가 유실되면 단조 상향 불변식이 깨질 수 있었고, Tier 3 표본 표시(`tier3_audit_sampled`)가 상향 뒤에도 잔존하는 빈틈(#226)이 있었습니다. 아울러 실모델(Sonnet/Opus) 다단계 호출 시 Pydantic 스키마 장식 키, 규칙 메타데이터, 26k자 인용 수리 재전송, 약력에 겸직 언급이 없는 이사의 반복 재탐색이 토큰을 낭비했습니다.
+  - 재진입(`REDRAFT`·Synthesis 재검증·담당자 재조사) 시 이전 패스의 반대·찬반 불일치 신호 유실 및 Tier 3 표본 표시 잔존 빈틈(#226)이 있었고, 다단계 LLM 호출 시 스키마 장식 키·규칙 메타·26k자 인용 수리 재전송이 토큰을 낭비했습니다.
+  - 또한 `MSFT`·`TMO` 무상태 블라인드 `B2'` vs `B3` 실전 실행에서 (1) Auditor가 XBRL 검증된 TSR이 있는데도 원문 PvP HTML 표 미첨부를 이유로 2회 연속 `replan_search` → `Tier 1 100%` 보류 및 건당 `12.5`회 호출 폭주를 일으켰고, (2) `AMD` 실행에서는 `VoteDraft.validate_engagement_flag()`가 `against` 초안의 `engagement_flag`를 자동으로 `false`로 초기화하자 Auditor가 본문과 모순으로 판단해 `redraft` 3회 데드락에 빠지는 현상이 확인되었습니다.
 - **해결 (Action)**:
-  - PR #227에서 `AgendaAnalysisResult`에 `min_sample_agreement`, `had_sample_disagreement`, `had_against_sample` 기본값 필드를 추가해 `meeting_graph._invoke_one` 재진입 시 전달하고, `node_finalize_tier`와 `node_synthesis` 양쪽에서 `final_tier != Tier.TIER_3`이면 `tier3_audit_sampled`와 선정 사유를 해제했습니다. 또한 `eval/benchmark.py`의 평가 마스킹에 `meeting.cik`과 `prior_kic_votes[].company_cik`을 포함했습니다.
-  - PR #228에서 판단 규칙·근거 발췌 상한·Opus `effort`·Tier 2 샘플 수는 유지한 채, (1) `AUDITOR_SYSTEM_PROMPT` Rule 5에 이사 약력 겸직 미언급 재탐색 방지 추가, (2) `_slim_rules_for_llm` 규칙 메타 슬림화, (3) `_compact_json_schema` 장식 키 제거(`properties` 하위 필드명 보존), (4) `draft_votes_citation_repair` 경량 페이로드화, (5) `_compact_payload`·`_wrap_evidences` 빈/중복 키 생략을 적용했습니다.
+  - `PR #227`: `AgendaAnalysisResult`에 단조 신호 3필드(`min_sample_agreement`, `had_sample_disagreement`, `had_against_sample`)를 보존하고, `final_tier != TIER_3` 시 `tier3_audit_sampled` 해제 및 평가 마스킹에 `cik`을 포함했습니다.
+  - `PR #228·#230`: `_slim_rules_for_llm`, `_compact_json_schema`(`properties` 하위 필드명 보존), 경량 `draft_votes_citation_repair`, `_compact_payload`·`_wrap_evidences` 빈 키 생략, `_compact_table_snippet` 열 압축을 적용했습니다.
+  - `PR #234·#235`: (1) `replan_count > 0` 재탐색 패스도 1샘플로 절감(`agenda_graph.py`), (2) `AUDITOR_SYSTEM_PROMPT`에 QualityGate XBRL 검증 수치 인정 및 핵심 결론 입증 시 보조 누락 재탐색 억제 추가, (3) `DRAFTER_SYSTEM_PROMPT`에 `L2-COMP-01` 경계 구간 종합 검토 지침 추가, (4) Drafter·Auditor 양쪽에 `against` 초안의 `engagement_flag=false` 스키마 규칙을 명시해 재작성 데드락을 차단했습니다.
+  - *(리뷰 대기 `PR #233`, `integration` 라벨·CI 통과)*: 잔여 9개사 E2E에서 확인된 `AMZN` 전 CEO `ecd:PeoName` 간섭 해소(`$2.07M`, `YoY +29.62%`), 0자 `SEC-PROP-n` 직후 본문 하위 섹션 연결(`empty_src 0/116`), `TMO` 2열 보수위원회 서명표 누락 복구 패치를 별도 통합 PR로 상정했습니다.
 - **결과 (Result)**:
-  - 단조 상향·표본 표시 해제·CIK 마스킹 회귀 테스트를 포함해 전체 CI(`ruff`, `gitleaks`, `pytest` + `pgvector` 컨테이너)가 녹색 통과했습니다.
-  - 비블라인드 실기업 6사 86안건(LLY·NVDA·ORCL·PANW·TSLA·WFC) 실측 기준 정상 경로 입력 프롬프트 `-8.6%`(`2,245,693 → 2,053,491`자: Planner `-16.8%`, Drafter `-11.5%`, Auditor `-4.2%`, Synthesis `-8.2%`), 인용 수리 발동 시 `-63.4%`(`950,275 → 347,682`자)의 무손실 절감을 확인했습니다.
+  - 비블라인드 6사 86안건 정상 경로 입력 프롬프트 `-8.6%` / 인용 수리 `-63.4%`(`PR #228`) 및 표 문자 수 `-9.4%`(`PR #230`)를 무손실로 절감했고, 전체 CI(`ruff`, `gitleaks`, `pytest` **892+ passed** + `pgvector`)가 녹색 통과했습니다.
+  - 무상태 블라인드 `B2'` vs `B3` 실전 검증 3개 배치(누적 6사: `MSFT·TMO` → `AMD·AAPL` → `SNOW·WELL`)에서 **소요 시간 `53m41s → 15m55s (-70%)`**, **`B3` 평균 호출 `12.5 → 5.5회 (-56%)`**, **`B3` `Tier 1` 비율 `100% → 0%`**, **Auditor 통과율 `0/2 → 2/2 (100%)`**로 개선되었으며, 누적 6사 반대 포착률 **`3/3 (100%)`**·인용 지지율 **`100%`**를 확인했습니다(`SNOW`는 1회 `replan`으로 실제 PvP 표와 각주 9 `$12.16M` 가속 가득을 찾아 `B2'`의 `Tier 1` 보류를 `Tier 2`로 자체 해소).
 
 ---
 
@@ -289,10 +292,11 @@ erDiagram
 
 ### 정량적·정성적 성과
 
-- **코드베이스 확인 정량 지표 (`README.md` §4, `docs/decisions.md`, PR #208·#228 실측)**:
-  - 데이터 매칭·추출·검색: N-PX 안건 매칭 검수 **97/100(97.00%)**, 평가 106곳 `SAY_ON_PAY` 매칭 **106/106(100%)**, SCT 보수 추출 **15/15(100%)**, 이사 추출 **123/123(100%)**, 각주 검색 Recall@5 **32/32(100%)**, 평가 106곳 일괄 수집 **ok 98 / partial 8 / failed 0**, 누수 방지 검증 **누수 0/15**·수치 교란 동기화 **13/13**.
-  - 비용·토큰 효율화: 파서 청크 정제(#208)로 TMO 실LLM 입력 토큰 **-51%**(호출 87→38회, Tier 1 8→2건), 무손실 프롬프트·스키마 최적화(#228)로 6사 86안건 정상 경로 **-8.6%** / 인용 수리 **-63.4%**.
-  - 아키텍처 완성도: 13개 블록 전 구간 Mock/실데이터 완주(15/15), Postgres+pgvector / 로컬 JSON 이중 백엔드, Docker Compose 배포, append-only N-PX 행사 원장 및 XML 초안, CI 자동 검증 구축 완료.
+- **코드베이스 확인 정량 지표 (`main` `ae0e832`, `PR #208·#228·#230~#235` 실측)**:
+  - 데이터 매칭·추출·검색: N-PX 안건 매칭 검수 **97/100(97.00%)**, 평가 106곳 `SAY_ON_PAY` 매칭 **106/106(100%)**, 파일럿 15곳 SCT 보수 추출 **15/15(100%)**, 각주 검색 Recall@5 **32/32(100%)**, 평가 106곳 일괄 수집 **ok 98 / partial 8 / failed 0**, 누수 방지 검증 **누수 0/15**·수치 교란 동기화 **13/13**.
+  - 비용·토큰·루프 효율화: 파서 청크 정제(#208)로 TMO 실LLM 입력 토큰 **-51%**, 무손실 프롬프트·스키마·표 압축(`#228·#230`)으로 정상 경로 **-8.6%**·인용 수리 **-63.4%**·표 **-9.4%**(SCT `-33~58%`), 감사·재탐색·`engagement_flag` 보정(`#234·#235`)으로 무상태 블라인드 `B3` 평균 호출 **`12.5 → 5.5회(-56%)`**·`Tier 1` 비율 **`100% → 0%`**·Auditor 통과 **`0/2 → 2/2(100%)`** 달성.
+  - 파일럿 실 LLM 검증 진척: 파일럿 15곳 중 **12/15(80%)** 실 LLM 검증 완료(전 안건 데모 캐시 6사 86안건 + 무상태 블라인드 `B2'` vs `B3` 6사 `MSFT·TMO·AMD·AAPL·SNOW·WELL`, 반대 포착률 `3/3=100%`·인용 지지율 `100%`; 잔여 3사 `AMZN·MRVL·MU`).
+  - 아키텍처 완성도: 13개 블록 전 구간 실데이터 완주(15/15, `pytest` 892+ 통과), Postgres+pgvector / 로컬 JSON 이중 백엔드, Docker Compose 배포, append-only N-PX 행사 원장 및 XML 초안, CI 자동 검증 구축 완료.
 - **최종 본실험 및 외부 평가 성과**:
   - `[작성 필요: 평가 106곳 실 LLM 본실험 B0~B3·B2′ 포착률(목표 >=90%)·사람 검토량(목표 <=60%, Tier 1 <=20%)·B3−B2′ McNemar p-value·소거 4종·비용 절감률 결과]`
   - `[작성 필요: 주장 50건 2인 교차 근거 지지율(목표 >=90%) 및 Cohen's κ 결과]`
@@ -308,5 +312,6 @@ erDiagram
 - **향후 점진적 고도화 방향**:
   - **확장성 (Scalability)**: `scan_new_proxies`를 기관 주총 피드(Broadridge/ISS Webhook·SFTP) 어댑터로 교체하고, `ProxyQueue`를 Postgres 테이블(`SKIP LOCKED`) 또는 분산 작업 큐로 승격해 수백~수천 개 주총의 동시 처리를 지원합니다.
   - **검색·파싱 고도화**: `PostgresMemoryStore`에 미리 생성된 `pgvector` `embedding` 컬럼과 `ReadOnlyToolkit(dense_scorer=...)` 훅을 연결해 의미 기반 선례/각주 검색을 활성화하고, 품질 게이트 실패(이미지 표 등) 건에만 제한적으로 멀티모달(Vision) 추출 + 셀 좌표/XBRL 결정론 재검증 폴백을 추가합니다.
+  - **관찰된 미세 엣지 보완**: 1,000% 이상 YoY 천 단위 쉼표 표기(`"3,964.64% YoY"`, `WELL B2'`)에 대한 `_CLAIM_YOY_RE` 매칭 보강 및 익명화 시 일부 성(surname)·비-CEO 임원명 잔존 패턴 마스킹 확대.
   - **장애 대응·관측 가능성 (Resilience & Observability)**: `pyproject.toml`에 정의된 `obs` extra(`langfuse>=2.50.0`)를 `RealAgentLLMClient`에 연결해 블록별 지연 시간·토큰·재계획률·감사 실패 분포를 실시간 추적하고, 멀티 프로바이더(Anthropic + OpenAI) 폴백 라우팅으로 단일 벤더 장애에 대응합니다.
   - **운영 연계 (Platform Integration)**: 실제 대행사 플랫폼 연계 시 현행 CSV 업로드 방식(Stage B)에서 시작해, 대행사 Sandbox/Enterprise API 어댑터 + 이중 결재(Maker-Checker) + Dry-Run 검증 + 멱등성 키(`record_key`)를 갖춘 단계적 연동(Stage A)으로 안전하게 확장할 수 있습니다.
