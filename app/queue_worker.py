@@ -69,6 +69,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--limit", type=int, default=5, help="이번에 분석할 최대 건수 (기본 5)")
     parser.add_argument("--offline", action="store_true", help="EDGAR 캐시만 사용 (네트워크 없음)")
     parser.add_argument("--retry-failed", action="store_true", help="'실패' 건도 다시 대기로")
+    parser.add_argument(
+        "--accept-new-source",
+        metavar="ACCESSION",
+        action="append",
+        default=[],
+        help="원문이 바뀌어 멈춘 공시: 담당자가 확인했으면 새 원문으로 다시 분석 (여러 번 가능)",
+    )
     args = parser.parse_args(argv)
     if args.limit < 1:
         parser.error("--limit은 1 이상이어야 합니다")
@@ -103,6 +110,8 @@ def _run(args, base: Path, queue: ProxyQueue) -> int:
 
     # 지난 실행이 중간에 죽어 오래 '분석 중'으로 남은 건은 다시 대기로
     queue.reset_stale(retry_failed=args.retry_failed)
+    for acc in args.accept_new_source:
+        queue.accept_new_source(acc)
     items = queue.pending(args.limit)
     if not items:
         print(f"분석할 대기 건이 없습니다 → {queue.path}")

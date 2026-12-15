@@ -60,6 +60,8 @@ class QueueItem:
     error: str | None = None  # 실패 사유
     updated_at: str | None = None
     target_source: str = "13F"  # HoldingTarget.source (예전 대기열 파일은 13F)
+    filing_hash: str | None = None  # 처음 분석한 원문 sha256 (다시 분석할 때 대조)
+    duplicate_of: str | None = None  # 같은 원문을 이미 분석한 접수번호 (다시 분석하지 않음)
 
 
 _ITEM_FIELDS = {f.name for f in fields(QueueItem)}
@@ -180,6 +182,43 @@ def merge_targets(*groups: Iterable[HoldingTarget]) -> list[HoldingTarget]:
     return sorted(by_cik.values(), key=lambda t: (-t.weight_bps, t.cik))
 
 
+class SourceChangedError(RuntimeError):
+    """같은 접수번호의 원문 지문이 처음 분석했을 때와 다르다."""
+
+
+def check_source(
+    items: Iterable[QueueItem], accession_number: str, filing_hash: str
+) -> QueueItem | None:
+    """분석 전에 원문 지문을 대조한다.
+
+    - 이 접수번호를 전에 분석했는데 지문이 다르면 SourceChangedError (승인한 원문과 달라짐).
+    - 같은 회사의 다른 접수번호가 같은 원문으로 이미 분석을 마쳤으면 그 항목을 돌려준다 (중복 접수).
+    - 아니면 None (분석 진행).
+    """
+    items = list(items)
+    me = next((i for i in items if i.accession_number == accession_number), None)
+    if me is not None and me.filing_hash and me.filing_hash != filing_hash:
+        raise SourceChangedError(
+            f"원문이 바뀌었습니다: 처음 분석 {me.filing_hash[:12]}… ≠ 지금 {filing_hash[:12]}… "
+            f"({accession_number}) — 원문을 확인했으면 "
+            f"`queue_worker.py --accept-new-source {accession_number}`로 다시 분석"
+        )
+    cik = me.cik.lstrip("0") if me else ""
+    if not cik or not filing_hash:
+        return None
+    for other in items:
+        if (
+            other.accession_number != accession_number
+            and other.status == DONE
+            and other.thread_id
+            and other.filing_hash == filing_hash
+            and other.duplicate_of is None
+            and other.cik.lstrip("0") == cik
+        ):
+            return other
+    return None
+
+
 class ProxyQueue:
     """대기열 JSON 파일 (runtime 폴더). 같은 접수번호는 한 번만 들어간다."""
 
@@ -215,7 +254,7 @@ class ProxyQueue:
 
     def update(self, accession_number: str, *, now: datetime | None = None, **changes) -> QueueItem:
         """한 항목의 상태·실행 기록·사유를 바꾼다. 없는 접수번호면 KeyError."""
-        bad = set(changes) - {"status", "thread_id", "error"}
+        bad = set(changes) - {"status", "thread_id", "error", "filing_hash", "duplicate_of"}
         if bad:
             raise ValueError(f"바꿀 수 없는 칸: {sorted(bad)}")
         with self._lock:
@@ -227,6 +266,10 @@ class ProxyQueue:
                     self._write(items)
                     return items[i]
         raise KeyError(accession_number)
+
+    def accept_new_source(self, accession_number: str) -> QueueItem:
+        """담당자가 바뀐 원문을 확인했다: 처음 지문을 지우고 다시 '대기'로 (다음 분석의 지문을 새로 기록)."""
+        return self.update(accession_number, status=PENDING, error=None, filing_hash=None)
 
     def reset_stale(
         self,
