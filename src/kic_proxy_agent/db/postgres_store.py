@@ -156,7 +156,16 @@ class PostgresMemoryStore:
         )
 
     def append_audit_log(self, entry: AuditLogEntry) -> None:
-        self._exec("INSERT INTO audit_logs (payload) VALUES (%s)", (_json(entry),))
+        """직전 항목 해시에 이어 봉인해 추가한다 (#190). 여러 프로세스가 같이 써도 체인이
+        갈라지지 않게 트랜잭션 advisory lock 안에서 마지막 해시를 읽고 넣는다."""
+        from kic_proxy_agent.engine.audit_chain import seal
+
+        with self._lock, self._conn.transaction(), self._conn.cursor() as cur:
+            cur.execute("SELECT pg_advisory_xact_lock(hashtext('kic_audit_logs'))")
+            cur.execute("SELECT payload->>'entry_hash' FROM audit_logs ORDER BY seq DESC LIMIT 1")
+            row = cur.fetchone()
+            sealed = seal(entry, row[0] if row else None)
+            cur.execute("INSERT INTO audit_logs (payload) VALUES (%s)", (_json(sealed),))
 
     def list_audit_logs(self, meeting_id: str | None = None) -> list[AuditLogEntry]:
         rows = self._exec(

@@ -9,9 +9,13 @@
 
 from __future__ import annotations
 
+import contextlib
 import functools
+import hashlib
 import json
+import os
 import threading
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Protocol, TypeVar
@@ -23,6 +27,46 @@ from kic_proxy_agent.schemas import (
     Precedent,
     PrecedentStatus,
 )
+
+
+@contextlib.contextmanager
+def _file_lock(path: Path, timeout: float = 30.0):
+    """프로세스 간 잠금 (#190 감사 로그 체인). 잠금 파일 첫 바이트를 OS 잠금으로 잡는다."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(path, os.O_RDWR | os.O_CREAT)
+    try:
+        deadline = time.monotonic() + timeout
+        while True:
+            try:
+                if os.name == "nt":
+                    import msvcrt
+
+                    msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+                else:
+                    import fcntl
+
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError:
+                if time.monotonic() > deadline:
+                    raise TimeoutError(
+                        f"감사 로그 잠금을 {timeout}초 안에 얻지 못함: {path}"
+                    ) from None
+                time.sleep(0.01)
+        try:
+            yield
+        finally:
+            if os.name == "nt":
+                import msvcrt
+
+                os.lseek(fd, 0, 0)
+                msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(fd, fcntl.LOCK_UN)
+    finally:
+        os.close(fd)
 
 
 class MemoryStore(Protocol):
@@ -203,8 +247,39 @@ class LocalJsonMemoryStore:
 
     @_locked
     def append_audit_log(self, entry: AuditLogEntry) -> None:
-        with self._audit_log_path.open("a", encoding="utf-8") as f:
-            f.write(entry.model_dump_json() + "\n")
+        from kic_proxy_agent.engine.audit_chain import seal
+
+        # 다른 프로세스(화면·데모·워커)가 같은 파일에 쓰면 끝 해시 읽기~쓰기를 파일 잠금으로 묶는다
+        with _file_lock(self._audit_log_path.with_suffix(".lock")):
+            prev, needs_newline = self._last_audit_hash()
+            sealed = seal(entry, prev)
+            with self._audit_log_path.open("a", encoding="utf-8") as f:
+                f.write(("\n" if needs_newline else "") + sealed.model_dump_json() + "\n")
+
+    def _last_audit_hash(self) -> tuple[str | None, bool]:
+        """(파일 끝 줄의 entry_hash, 끝에 줄바꿈이 없는가). 파일 전체를 읽지 않고 끝에서 찾는다.
+
+        끝 줄이 깨졌으면(쓰다가 중단) 그 줄 바이트의 sha256으로 잇는다: 쓰기는 멈추지 않고,
+        검증은 깨진 줄에서 실패해 드러난다.
+        """
+        if not self._audit_log_path.exists():
+            return None, False
+        with self._audit_log_path.open("rb") as f:
+            f.seek(0, 2)
+            pos, buf = f.tell(), b""
+            while pos > 0 and buf.rstrip(b"\r\n").count(b"\n") < 1:
+                step = min(4096, pos)
+                pos -= step
+                f.seek(pos)
+                buf = f.read(step) + buf
+        lines = [ln for ln in buf.splitlines() if ln.strip()]
+        if not lines:
+            return None, False
+        needs_newline = not buf.endswith(b"\n")
+        try:
+            return AuditLogEntry.model_validate_json(lines[-1]).entry_hash, needs_newline
+        except ValueError:
+            return hashlib.sha256(lines[-1]).hexdigest(), needs_newline
 
     @_locked
     def list_audit_logs(self, meeting_id: str | None = None) -> list[AuditLogEntry]:
