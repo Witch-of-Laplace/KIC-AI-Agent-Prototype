@@ -98,14 +98,13 @@ def test_snow_one_peo_xbrl_differs_is_mismatch_and_tier1() -> None:
     assert tier1 and any("mismatch" in r and "Slootman" in r for r in reasons)
 
 
-def test_snow_one_peo_row_not_found_is_missing_and_tier1() -> None:
-    """Slootman 멤버와 맞는 SCT 행이 없으면(이름이 안 맞음) Ramaswamy만으로 통과시키지 않는다."""
+def test_snow_peo_row_found_by_value_despite_name_typo() -> None:
+    """SCT 이름 칸이 XBRL 이름과 달라도(Slootman→Slootmann) PEO 총보수 값이 그 행 하나와 맞으면
+    그 행이 PEO다 (값 기준 대조, #150). 이름은 다른 사람 행을 가리킬 때만 막는다."""
     html = _replace_in_sct(_html("snow_sct_pvp.htm"), "Slootman", "Slootmann")
     rec = _rec(html)
-    assert rec.status == "missing"
-    assert "snow:FrankSlootmanMember" in (rec.missing_reason or "")
-    tier1, _ = _gate_tier1(html)
-    assert tier1
+    assert rec.status == "matched"
+    assert any("Slootmann" in p.name for p in rec.peo_reconciliations)
 
 
 def test_snow_one_peo_xbrl_nil_is_missing() -> None:

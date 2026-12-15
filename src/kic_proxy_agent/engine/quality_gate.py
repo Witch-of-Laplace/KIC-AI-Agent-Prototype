@@ -8,11 +8,15 @@ from __future__ import annotations
 import re
 
 from kic_proxy_agent.ingest.comp_extract import (
+    XBRL_ROUNDING_CAP,
+    XBRL_TOLERANCE_USD,
     CompExtraction,
     SctRow,
+    anchor_peo_rows,
     fiscal_year_of,
     peo_name_matches,
     peo_rows,
+    xbrl_tolerance,
 )
 from kic_proxy_agent.ingest.def14a_parser import ParsedDef14A, XbrlFact
 from kic_proxy_agent.schemas import (
@@ -23,28 +27,9 @@ from kic_proxy_agent.schemas import (
     XBRLReconciliation,
 )
 
-XBRL_TOLERANCE_USD = 1000.0  # $1,000 초과 차이면 대조 실패
+__all__ = ["XBRL_ROUNDING_CAP", "XBRL_TOLERANCE_USD"]  # 다른 모듈이 여기서 가져다 쓴다
 
-
-XBRL_ROUNDING_CAP = 0.005  # 반올림 허용치 상한: 값의 0.5% (decimals 오태그로 아무 값이나 맞지 않게)
-
-
-def _tolerance(fact: XbrlFact | None) -> float:
-    """대조 허용치: $1,000, XBRL 사실이 반올림 정밀도를 밝히면(decimals=-5 → 10만 단위) 그 반 단위.
-
-    DKNG: SCT 22,621,941 ↔ XBRL 22,600,000 (decimals=-5). 공시가 밝힌 정밀도 안이면 같은 값 (#150).
-    decimals를 잘못 단 사실(-6·-9)로 큰 차이가 맞지 않게 값의 0.5%를 넘지 않는다.
-    """
-    if fact is None or fact.value is None:
-        return XBRL_TOLERANCE_USD
-    try:
-        d = int(fact.decimals) if fact.decimals not in (None, "INF") else None
-    except ValueError:
-        d = None
-    if d is None or d >= 0:
-        return XBRL_TOLERANCE_USD
-    cap = XBRL_ROUNDING_CAP * abs(fact.value)
-    return max(XBRL_TOLERANCE_USD, min(0.5 * 10 ** (-d), cap))
+_tolerance = xbrl_tolerance
 
 
 def _row_issue_owner(issue: str, ex: CompExtraction) -> SctRow | None:
@@ -298,6 +283,23 @@ def _peo_checks(
     PeoTotalCompAmt에 멤버 아닌 사실이 섞여 있으면 누구 값인지 확인할 수 없으므로 missing이다.
     멤버 구분이 없는 해는 PEO 행이 하나일 때만 대조한다.
     """
+    anchors = anchor_peo_rows(ex, parsed)
+    if anchors:
+        # XBRL PEO 총보수 값으로 행을 정했다: 이름·연도 표기 규칙 없이 대조한다.
+        # 연도 정렬은 anchor가 확인했으므로 최근 연도 비교는 그 행 연도로 둔다
+        return [
+            _check_peo(
+                parsed,
+                ex,
+                a.row,
+                a.facts[0],
+                _cap_fact(parsed, a.xbrl_year, a.member),
+                a.row.year,
+                a.member,
+                a.facts,
+            )
+            for a in anchors
+        ], None
     rows = peo_rows(ex, parsed)
     if not rows:
         return [], "SCT 행 없음" if not ex.rows else "SCT에서 PEO Total을 특정 못 함"
@@ -348,6 +350,21 @@ def _peo_checks(
     if not checks:
         return [], f"{year} 회계연도 PEO 멤버 사실이 모두 0·nil"
     return checks, None
+
+
+def _cap_fact(parsed: ParsedDef14A, year: int, member: str | None) -> XbrlFact | None:
+    """그해 그 PEO의 ecd:PeoActuallyPaidCompAmt (멤버 없으면 차원 없는 사실, 값이 엇갈리면 None)."""
+    if member is not None:
+        return _member_fact(parsed, PEO_CAP, year, member)
+    picked = [
+        f
+        for f in parsed.facts
+        if f.name == PEO_CAP
+        and f.value is not None
+        and _ctx_year(parsed, f) == str(year)
+        and _no_dims(parsed, f)
+    ]
+    return picked[0] if picked and len({f.value for f in picked}) == 1 else None
 
 
 def reconcile_xbrl(parsed: ParsedDef14A, ex: CompExtraction) -> XBRLReconciliation:
