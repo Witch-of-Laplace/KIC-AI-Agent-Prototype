@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import io
+import os
 from collections.abc import Mapping
 from datetime import date
 
@@ -41,6 +42,66 @@ def reviewer_options(raw: str | None) -> list[str]:
         if name and name not in names:
             names.append(name)
     return names or [DEFAULT_REVIEWER]
+
+
+DUAL_APPROVAL_ENV = "KIC_DUAL_APPROVAL"
+
+
+def dual_approval_enabled(raw: str | None = None) -> bool:
+    """2인 결재 정책 (#190). `KIC_DUAL_APPROVAL=1`이면 Tier 1 승인·수정에 2차 승인자가 필요하다."""
+    value = os.environ.get(DUAL_APPROVAL_ENV, "") if raw is None else raw
+    return value.strip().lower() in ("1", "true", "yes", "on")
+
+
+def needs_second_approval(tier: Tier | int, action: HumanAction | str, *, enabled: bool) -> bool:
+    """Tier 1 안건을 승인·수정할 때만 2차 승인이 필요하다 (재조사 지시는 결정이 아님)."""
+    return (
+        enabled
+        and Tier(tier) == Tier.TIER_1
+        and HumanAction(action) in (HumanAction.APPROVE, HumanAction.OVERRIDE)
+    )
+
+
+def validate_second_approver(
+    reviewer: str,
+    second: str | None,
+    tier: Tier | int,
+    action: HumanAction | str,
+    *,
+    enabled: bool,
+) -> str | None:
+    """2차 승인자를 검사해 정리한 이름을 돌려준다. 필요 없으면 None."""
+    if not needs_second_approval(tier, action, enabled=enabled):
+        return None
+    name = " ".join((second or "").split())
+    if not name:
+        raise ApprovalError("Tier 1 안건은 2차 승인자를 골라야 저장할 수 있습니다.")
+    if name == " ".join(reviewer.split()):
+        raise ApprovalError("2차 승인자는 작성자와 다른 사람이어야 합니다.")
+    return name
+
+
+def approval_tier(res: AgendaAnalysisResult, dec: HumanDecision) -> Tier:
+    """2인 결재 판정 Tier: Agent 최종 Tier와 담당자 Tier 중 더 위험한 쪽.
+    작성자가 Tier를 낮춰 2차 승인을 피하지 못하게 한다."""
+    _, tier = final_vote_and_tier(res, dec)
+    return Tier(min(int(res.final_tier), int(tier)))
+
+
+def recorded_second_reviewer(dec: HumanDecision) -> str | None:
+    """기록에 남길 2차 승인자: 공백을 정리하고, 비었거나 작성자와 같으면 남기지 않는다."""
+    name = " ".join((dec.second_reviewer or "").split())
+    return name if name and name != " ".join(dec.reviewer.split()) else None
+
+
+def has_valid_second_approval(dec: HumanDecision, tier: Tier | int, *, enabled: bool) -> bool:
+    try:
+        validate_second_approver(
+            dec.reviewer, dec.second_reviewer, tier, dec.action, enabled=enabled
+        )
+    except ApprovalError:
+        return False
+    return True
 
 
 def is_finished(state: Mapping) -> bool:
@@ -179,6 +240,7 @@ def render_meeting_summary_md(
             "",
             f"### 안건 {agenda.proposal_number}: {agenda.title} (`{agenda.agenda_id}`)",
             f"- 최종 **{vote.value.upper()}** · Tier {int(tier)} ({dec.action.value}) | 사유: {_md_cell(reason)}",
+            f"- 결재: {_md_cell(dec.reviewer)}" + _second_md(res, dec),
         ]
         if res.needs_human_question:
             details.append(
@@ -207,6 +269,16 @@ def render_meeting_summary_md(
                 f"(Tier {int(res.final_tier)})"
             )
     return "\n".join(lines)
+
+
+def _second_md(res: AgendaAnalysisResult, dec: HumanDecision) -> str:
+    if second := recorded_second_reviewer(dec):
+        return f" → 2차 승인 {_md_cell(second)}"
+    enabled = dual_approval_enabled()
+    tier = approval_tier(res, dec)
+    if needs_second_approval(tier, dec.action, enabled=enabled):
+        return " (2차 승인 없음 · 선례 후보로만 보관)"
+    return ""
 
 
 def csv_safe(value: object) -> str:

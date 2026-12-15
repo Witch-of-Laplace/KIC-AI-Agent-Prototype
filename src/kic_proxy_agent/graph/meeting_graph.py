@@ -23,9 +23,13 @@ from langgraph.types import interrupt
 
 from kic_proxy_agent.engine.approval import (
     MIN_REASON_LEN,
+    approval_tier,
     cited_ids,
+    dual_approval_enabled,
     final_engagement_flag,
     final_vote_and_tier,
+    has_valid_second_approval,
+    recorded_second_reviewer,
     render_meeting_summary_md,
 )
 from kic_proxy_agent.engine.quality_gate import run_quality_gate
@@ -500,6 +504,7 @@ def build_meeting_graph(
                     rules_version=res.pre_tier.rules_version,
                     agenda_id=agenda.agenda_id,
                     agenda_type=agenda.agenda_type,
+                    second_reviewer=recorded_second_reviewer(dec),
                 )
             )
 
@@ -507,7 +512,12 @@ def build_meeting_graph(
             year = meeting_year(meeting.meeting_date)
             prec_id = f"PREC-{year}-{meeting.ticker}-{agenda.agenda_id}"
             cleaned_rationale = dec.rationale.strip()
-            has_valid_rationale = len(cleaned_rationale) >= MIN_REASON_LEN
+            # 2인 결재 정책이 켜져 있으면 2차 승인 없는 Tier 1 결정(Agent·담당자 Tier 중 위험한 쪽)은
+            # 선례·교훈으로 확정하지 않는다 (#190)
+            dual_ok = has_valid_second_approval(
+                dec, approval_tier(res, dec), enabled=dual_approval_enabled()
+            )
+            has_valid_rationale = len(cleaned_rationale) >= MIN_REASON_LEN and dual_ok
             if dec.exclude_from_precedent:
                 memory.save_precedent(
                     Precedent(
@@ -578,7 +588,7 @@ def build_meeting_graph(
                 if has_valid_rationale:
                     confirmed_lesson_ids.append(override_lesson_id)
 
-            if dec.confirm_lessons:
+            if dec.confirm_lessons and dual_ok:
                 scoped_ids = set(lesson_ids_by_agenda.get(agenda.agenda_id, []))
                 for lesson in memory.query_lessons(agenda.agenda_type, only_confirmed=False):
                     if not lesson.confirmed_by_human and lesson.lesson_id in scoped_ids:

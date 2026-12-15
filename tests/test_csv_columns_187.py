@@ -53,7 +53,7 @@ def _rows(text: str) -> list[dict]:
 
 
 def test_new_columns_are_appended_after_existing_ones() -> None:
-    assert CSV_COLUMNS[-2:] == ["decided_at", "internal_deadline"]
+    assert CSV_COLUMNS[-3:] == ["decided_at", "internal_deadline", "second_reviewer"]
     assert CSV_COLUMNS.index("agenda_type") < CSV_COLUMNS.index("decided_at")
     assert "reviewer" in CSV_COLUMNS
 

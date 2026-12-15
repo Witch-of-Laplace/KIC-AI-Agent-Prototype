@@ -343,6 +343,8 @@ class HumanDecision(BaseModel):
     confirm_lessons: bool = False
     tier3_sample_error_found: bool = False
     decided_at: str = Field(default_factory=lambda: datetime.now(UTC).isoformat())
+    # 2인 결재 (#190): Tier 1 승인·수정은 작성자(reviewer)와 다른 사람이 한 번 더 승인
+    second_reviewer: str | None = None
 
 
 class LessonMemory(BaseModel):
@@ -396,6 +398,7 @@ class VotingInstructionRow(BaseModel):
     # 이슈 #187: 결정 시각(HumanDecision.decided_at)과 담당자가 직접 넣는 내부 처리 기한 (없으면 빈 칸)
     decided_at: str | None = None
     internal_deadline: str | None = None
+    second_reviewer: str | None = None  # 2인 결재 2차 승인자 (#190, 없으면 빈 칸)
 
 
 class FinalDeliverable(BaseModel):
