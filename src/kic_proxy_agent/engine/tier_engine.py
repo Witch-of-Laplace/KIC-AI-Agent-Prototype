@@ -1,8 +1,8 @@
 """Block 5 (사전 분류) & Block 10 (Tier 확정) — 결정론적 규칙·위험 판정 엔진.
 
-핵심 불변식(Invariant):
-- Agent/코드는 Tier를 '상향(더 위험, 숫자가 작아짐)'만 할 수 있다.
-- Tier 하향(예: Tier 1 -> Tier 2)은 오직 Block 12 담당자 승인에서만 허용된다.
+핵심 규칙:
+- 사전 Tier(Block 5)는 탐색 예산을 정하고, 최종 Tier(Block 10)는 조사 결과로 다시 정한다 (#150).
+  조사 신호가 없으면 사전 Tier보다 낮아질 수 있고, 사전 단계의 하한(final_tier_floor) 아래로는 가지 않는다.
 - 대행사 권고(가상)와 초안 불일치 시 2차 검증 차이를 기록하고 최소 Tier 2 상향한다.
 - 확신도 낮음 또는 미해결 실패 시 판단 보류(judgment_deferred=True) 및 Tier 1 상향한다.
 """
@@ -19,7 +19,6 @@ import yaml
 from kic_proxy_agent.schemas import (
     AgendaItem,
     AgendaType,
-    AuditFailureType,
     AuditResult,
     MeetingBundle,
     Precedent,
@@ -34,10 +33,32 @@ from kic_proxy_agent.schemas import (
 DEFAULT_RULES_PATH = Path(__file__).resolve().parents[3] / "config" / "rules.yaml"
 
 
-def escalate_tier(current: Tier, candidate: Tier) -> Tier:
-    """단조 상향(Monotonic Escalation) 전용 함수.
+# MVP 범위 밖(전용 규칙 없음) 안건: 최종 Tier 하한 2
+_OUT_OF_SCOPE_TYPES = frozenset(
+    {AgendaType.SHAREHOLDER_PROPOSAL, AgendaType.CHARTER_AMENDMENT, AgendaType.OTHER}
+)
+_DOWNGRADE_NOTE = "조사 결과 상향 신호 없음 -> 사전 Tier"
 
-    Tier 값이 작을수록 고위험(1 < 2 < 3)이므로 min()만 허용하여 코드 레벨에서 하향을 원천 차단한다.
+
+def tier_change_note(pre_tier: Tier, final_tier: Tier) -> str | None:
+    """최종 Tier가 사전 Tier보다 낮아졌을 때 남길 사유 (아니면 None)."""
+    if int(final_tier) <= int(pre_tier):
+        return None
+    return f"{_DOWNGRADE_NOTE} {int(pre_tier)}에서 Tier {int(final_tier)}로 하향"
+
+
+def retag_tier_change(reasons: list[str], pre_tier: Tier, final_tier: Tier) -> list[str]:
+    """하향 사유를 최종 Tier 기준으로 다시 붙인다 (후처리·종합으로 Tier가 다시 오른 경우 대비)."""
+    out = [r for r in reasons if not r.startswith(_DOWNGRADE_NOTE)]
+    note = tier_change_note(pre_tier, final_tier)
+    return [*out, note] if note else out
+
+
+def escalate_tier(current: Tier, candidate: Tier) -> Tier:
+    """두 Tier 중 더 위험한 쪽 (Tier 값이 작을수록 고위험이므로 min).
+
+    한 단계 안에서 여러 신호를 합칠 때 쓴다. 사전 Tier → 최종 Tier 사이에는 쓰지 않는다:
+    최종 Tier는 조사 결과로 다시 정하므로 사전 Tier보다 낮아질 수 있다 (#150).
     """
     return Tier(min(int(current), int(candidate)))
 
@@ -207,6 +228,7 @@ class RuleEngine:
         """Block 5: 조사 전 사전 Tier 판정 (OR 구조, 근거 조항 ID 및 출처 ID 기록)."""
         th = self.thresholds
         tier = Tier.TIER_3
+        floor = Tier.TIER_3  # 조사로 풀 수 없는 하한 (최종 Tier가 이 아래로 가지 않음)
         rule_ids: list[str] = []
         red_flags: list[str] = []
         reasons: list[str] = []
@@ -214,6 +236,7 @@ class RuleEngine:
         # 0. 과거 Tier 3 무작위 표본에서 조용한 오류가 발견된 안건 유형은 최소 Tier 2 격상 (기획서 p.8)
         if escalated_agenda_types and agenda.agenda_type in escalated_agenda_types:
             tier = escalate_tier(tier, Tier.TIER_2)
+            floor = escalate_tier(floor, Tier.TIER_2)
             reasons.append(
                 f"과거 Tier 3 표본 검사 오류 이력 유형({agenda.agenda_type.value}) -> 최소 Tier 2 상향"
             )
@@ -221,11 +244,13 @@ class RuleEngine:
         # 1. 무조건 Tier 1 조건 (품질 게이트 실패 / 위임장 경쟁 / 전년 보수 지지율 70% 미만)
         if agenda.agenda_id in quality_gate.forced_tier1_agenda_ids:
             tier = escalate_tier(tier, Tier.TIER_1)
+            floor = Tier.TIER_1
             rule_ids.append("GATE-001")
             reasons.append("품질 게이트 실패로 무조건 Tier 1 배정")
 
         if meeting.is_proxy_contest:
             tier = escalate_tier(tier, Tier.TIER_1)
+            floor = Tier.TIER_1
             rule_ids.extend(["RISK-001", "L1-CONTEST-01"])
             reasons.append("위임장 경쟁(Proxy Contest) 주총으로 무조건 Tier 1 배정")
 
@@ -248,6 +273,8 @@ class RuleEngine:
                 )
 
         # 2. 범위 밖 안건(주주제안·정관 변경·기타)은 분류만 하되 최소 Tier 2 (기획서 p.8)
+        if agenda.agenda_type in _OUT_OF_SCOPE_TYPES:  # 전용 규칙이 없어 조사만으로 낮추지 않는다
+            floor = escalate_tier(floor, Tier.TIER_2)
         if agenda.agenda_type == AgendaType.SHAREHOLDER_PROPOSAL:
             tier = escalate_tier(tier, Tier.TIER_2)
             rule_ids.append("L1-GOV-01")
@@ -388,6 +415,7 @@ class RuleEngine:
             triggered_rule_source_ids=self.get_source_ids(dedup_rules),
             triggered_red_flags=sorted(set(red_flags)),
             reasons=reasons or ["특이 위험 신호 없음 -> Tier 3"],
+            final_tier_floor=floor,
         )
 
     def finalize_tier(
@@ -402,10 +430,17 @@ class RuleEngine:
         max_replan: int,
         prior_precedents: list[Precedent],
     ) -> FinalizeTierOutput:
-        """Block 10: 조사 후 Tier 확정 (코드 · 상향만 허용, 기획서 p.5~6)."""
-        final_tier = pre_tier.pre_tier
+        """Block 10: 조사 후 Tier 확정 (코드).
+
+        사전 Tier를 물려받지 않고 조사 결과(초안·감사·선례)로 다시 정한다 (단조 상향 제거, #150).
+        조사로 위험 신호가 나오지 않으면 사전 Tier보다 낮아질 수 있다. 단, 품질 게이트 실패(GATE-001)와
+        위임장 경쟁(RISK-001)은 조사로 풀 수 없는 조건이라 Tier 1을 유지한다.
+        """
+        final_tier = pre_tier.final_tier_floor
         reasons: list[str] = []
         judgment_deferred = False
+        if final_tier != Tier.TIER_3:
+            reasons.append(f"조사로 해소할 수 없는 사전 조건 -> 최소 Tier {int(final_tier)} 유지")
 
         # 1. 초안 3회 중 1회라도 반대 -> 최소 Tier 2
         if any(d.recommended_vote == VoteChoice.AGAINST for d in draft_samples):
@@ -453,14 +488,8 @@ class RuleEngine:
             reasons.append("작년 KIC 투표 선례와 초안 방향 상충 -> Tier 1 상향 (담당자 원문 확인)")
 
         # 5. Auditor 실패 / 규칙 충돌 / 확신도 낮음 / 되돌림 초과 -> 판단 보류 & Tier 1
-        if not audit.passed and audit.failure_type in (
-            AuditFailureType.RULE_CONFLICT,
-            AuditFailureType.LOW_CONFIDENCE,
-            AuditFailureType.MISSING_EVIDENCE,
-            AuditFailureType.INVALID_CITATION,
-            AuditFailureType.NUMERIC_ERROR,
-            AuditFailureType.CONTRADICTION,
-        ):
+        # 실패 유형이 비어 있어도(NONE + ESCALATE_TIER1) 미통과면 보류: 사전 Tier가 더는 하한이 아니므로
+        if not audit.passed:
             final_tier = escalate_tier(final_tier, Tier.TIER_1)
             judgment_deferred = True
             reasons.append(

@@ -29,7 +29,7 @@ from kic_proxy_agent.engine.approval import (
     render_meeting_summary_md,
 )
 from kic_proxy_agent.engine.quality_gate import run_quality_gate
-from kic_proxy_agent.engine.tier_engine import RuleEngine, escalate_tier
+from kic_proxy_agent.engine.tier_engine import RuleEngine, escalate_tier, retag_tier_change
 from kic_proxy_agent.graph.agenda_graph import _sample_agreement, build_agenda_graph
 from kic_proxy_agent.graph.state import MeetingGraphState
 from kic_proxy_agent.llm.client import AgentLLMClient, retry_with_backoff
@@ -284,6 +284,7 @@ def build_meeting_graph(
                     note = "Block 11 Synthesis 주총 단위 일관성 점검 연동 상향"
                     if note not in reasons:
                         reasons.append(note)
+                    reasons = retag_tier_change(reasons, cur.pre_tier.pre_tier, new_tier)
                     tier3_sampled = cur.tier3_audit_sampled if new_tier == Tier.TIER_3 else False
                     if cur.tier3_audit_sampled and not tier3_sampled:
                         reasons = [

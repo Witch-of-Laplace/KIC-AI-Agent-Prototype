@@ -84,13 +84,15 @@ def test_end_to_end_writes_outputs_with_cited_doc_ids_and_pre_tier(online_client
                 assert set(claim.evidence_ids) <= doc_ids, (r.agenda.agenda_id, claim)
         assert {e.doc_id for e in r.evidences} <= doc_ids
 
-    # 사전 Tier는 같은 bundle·게이트로 RuleEngine을 다시 돌린 결과와 같고, 확정 Tier는 내려가지 않음
+    # 사전 Tier는 같은 bundle·게이트로 RuleEngine을 다시 돌린 결과와 같다.
+    # 확정 Tier는 조사 결과로 다시 정하므로 내려갈 수 있고, 내려가면 그 사유를 남긴다 (#150)
     gate, engine = run_quality_gate(bundle), RuleEngine()
     for r in results.values():
         expected = engine.evaluate_pre_tier(bundle, r.agenda, gate)
         assert r.pre_tier.pre_tier == expected.pre_tier
         assert r.pre_tier.triggered_rule_ids == expected.triggered_rule_ids
-        assert int(r.final_tier) <= int(r.pre_tier.pre_tier)
+        if int(r.final_tier) > int(r.pre_tier.pre_tier):
+            assert any("하향" in x for x in r.tier_escalation_reasons), r.agenda.agenda_id
     by_pn = {r.agenda.proposal_number: r for r in results.values()}
     assert {"L1-DIR-02", "L1-DIR-03"} <= set(by_pn["1B"].pre_tier.triggered_rule_ids)
     assert by_pn["6"].pre_tier.pre_tier <= Tier.TIER_2  # 주주제안 최소 Tier 2

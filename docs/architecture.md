@@ -13,7 +13,7 @@
   - **기술적·비즈니스적 목표**: (1) 코드 기반 파싱·Inline XBRL 교차 대조·규칙 엔진으로 수치 신뢰성과 재현성을 강제하고, (2) 사전 위험 분류(Tier 1~3)로 일상 안건 조사를 생략해 LLM 비용을 절감하면서 고위험 안건에만 심층 탐색·교차 감사·주총 단위 일관성 점검을 집중하며, (3) Human-in-the-Loop 승인·감사 로그·선례/교훈 메모리를 통해 설명 가능하고 감사 추적이 가능한 의결권 행사 산출물(결재 요약 MD, 대행사 업로드용 CSV, N-PX XML 초안)을 생성합니다.
 - **핵심 기능 요약**:
   1. **결정론적 SEC 공시 수집·파싱·XBRL 검증 파이프라인 (Block 1~5)**: KIC 13F 보유 종목 기반 DEF 14A 자동 감지·대기열화, 표준 라이브러리 HTML/Inline XBRL 파싱(`doc_id` 결정론 부여), SCT·이사·TSR·8-K 5.07 추출 및 XBRL 수치 대조 품질 게이트, 3계층 규칙(`L1 > L2 > L3`) 사전 Tier 분류.
-  2. **멀티 역할 자기 수리 AI 조사·교차 감사·주총 종합 (Block 6~11)**: LangGraph 기반 안건 병렬 실행(Planner → Read-Only 하이브리드 검색 Investigator → Drafter → 이종/상위 모델 Auditor 교차 검증·자기 수리 루프 → 코드 단조 상향 Tier 확정 → 주총 단위 Synthesis 일관성 점검).
+  2. **멀티 역할 자기 수리 AI 조사·교차 감사·주총 종합 (Block 6~11)**: LangGraph 기반 안건 병렬 실행(Planner → Read-Only 하이브리드 검색 Investigator → Drafter → 이종/상위 모델 Auditor 교차 검증·자기 수리 루프 → 조사 결과 기반 Tier 재판정(하한 유지) → 주총 단위 Synthesis 일관성 점검).
   3. **Human-in-the-Loop 승인 워크벤치 및 감사 추적 산출물 (Block 12~13 & Memory)**: LangGraph `interrupt()` 기반 승인 대기·재개, 재조사 지시·사람 전용 Tier 하향·사유 필수 선례/교훈 확정, 수식 주입 방지 투표 지시 CSV 및 N-PX XML 초안 생성(실제 투표 자동 제출 금지).
 
 ---
