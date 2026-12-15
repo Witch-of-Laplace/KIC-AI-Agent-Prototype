@@ -28,6 +28,8 @@ class LLMMeter:
         self._calls = 0
 
     def __getattr__(self, name: str) -> Any:
+        if name == "inner":  # copy·pickle이 __init__ 없이 만들 때 무한 재귀 방지
+            raise AttributeError(name)
         attr = getattr(self.inner, name)
         if name not in ROLE_METHODS or not callable(attr):
             return attr
