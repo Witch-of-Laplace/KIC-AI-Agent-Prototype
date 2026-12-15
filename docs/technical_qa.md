@@ -1,7 +1,7 @@
 # KIC 의결권 직접 행사 지원 Agent — 아키텍처·운영·고도화 Q&A (1~11)
 
-> 기준 커밋: `main` (`ae0e832`, `PR #227~#232·#234~#235` 머지 완료 / `PR #233` `integration` 리뷰 대기) · 시스템 전체 구조와 ERD는 [`docs/architecture.md`](./architecture.md)를 참고하세요.  
-> 아래 내용은 팀 내부 검토 질문 11건에 대해 현재 코드베이스(`src/`, `config/`, `eval/`, `data/targets/`)와 2026-12-14 기준 최신 실검증 결과를 근거로 정리한 기술 답변서입니다.
+> 기준 커밋: `main` (`515bd26`, 2026-12-15, `PR #227~#245` 반영 완료) · 시스템 전체 구조와 ERD는 [`docs/architecture.md`](./architecture.md)를 참고하세요.  
+> 아래 내용은 팀 내부 검토 질문 11건에 대해 현재 코드베이스(`src/`, `config/`, `eval/`, `data/targets/`)와 2026-12-15 기준 최신 구현·실검증 결과를 근거로 정리한 기술 답변서입니다.
 
 ---
 
@@ -22,7 +22,7 @@
 
 ## 1. 단조 상향 유지 여부 및 제외 시 논리적 정확도
 
-- **결정 (2026-12-15, 김영건)**: **제거했습니다.** 최종 Tier는 사전 Tier를 물려받지 않고 조사 결과로 다시 정합니다(하한: 게이트 실패·위임장 경쟁 Tier 1, 범위 밖 안건·표본 오류 유형 Tier 2). 실LLM 2곳 시험: KIC 반대 PANW는 선례 상충으로 Tier 1 유지, KIC 찬성 LLY는 Tier 2→3 하향. 아래는 결정 전 검토 내용입니다.
+- **결정·반영 (2026-12-15, `PR #238`)**: **단조 상향을 제거했습니다.** 최종 Tier는 사전 Tier를 물려받지 않고 `PreTierResult.final_tier_floor`(하한: 게이트 실패·위임장 경쟁 Tier 1, 범위 밖 안건·표본 오류 유형 Tier 2, 그 외 Tier 3)에서 시작해 조사 신호로만 상향하고, 하향 시 사유(`retag_tier_change`)를 남깁니다. 실LLM 2곳 시험에서 KIC 반대 `PANW`는 선례 상충으로 Tier 1 유지, KIC 찬성 `LLY`는 Tier 2→3로 정상 하향했습니다. 아래는 결정 전 검토 기록입니다.
 - **(결정 전 의견)**: 유지해야 합니다.
 - **근거**:
   - `src/kic_proxy_agent/engine/tier_engine.py`의 `escalate_tier()`는 `Tier(min(int(current), int(candidate)))` 연산만 수행해, 코드·LLM은 위험 등급 상향(3→2→1)만 담당하고 하향은 Block 12 담당자만 수행하도록 강제합니다.
@@ -35,46 +35,54 @@
 
 ## 2. 감지 기관 범위(13F 보유종목 한정) 및 13F 제외 공시 규모
 
-- **현재 감지 범위**: **최신 분기 KIC 13F 보유 종목(CIK 단위)만** 감시합니다(`src/kic_proxy_agent/ingest/proxy_queue.py` — `holding_targets()`, `scan_new_proxies()`). 투표권 없는 상장사를 제외하고 SEC EDGAR Fair Access(10 req/s) 한도를 지키기 위한 설계입니다.
-- **13F 제외/미연결 규모 (실측, `data/targets/us_npx_summary.json`)**:
-  - 2024~2026년 KIC 전체 N-PX 기록 **3,889건** (13F 12분기 **8,510행** 기준)
-  - 13F의 CUSIP이 CIK로 매핑되지 않은 N-PX 건: **101건 (2.6%)** / 비-DEF 14A 제외 CIK: **175개**
-  - 최종 미국 DEF 14A 매핑 건수: **1,873건** (이 중 Say-on-Pay **1,872건**, 반대 **213건 · 11.38%**)
-- **확장성**: 13F의 45일 시차 한계는 실운영에서 대행사(Broadridge 등) 주총 피드를 받을 때 `proxy_queue.py`의 `scan_new_proxies()` 조회 계층만 어댑터로 교체하면 전체 보유 계좌 기준으로 확장됩니다.
+- **현재 감지 범위 (`PR #237` 확장 반영)**: 기존 최신 분기 13F 단일 조회에서 **`(1) 최근 4분기 KIC 13F 보유 종목(holding_targets)` + `(2) KIC N-PX 투표 종목(npx_targets, 13F 누락분 보완)` + `(3) 외부 주총 일정 CSV(--extra-targets, load_target_list)`** 3중 소스로 확장했습니다(`src/kic_proxy_agent/ingest/proxy_queue.py`, `QueueItem.target_source` 및 화면 `대상 근거` 열 표시).
+- **확장 전후 감지율 및 N-PX 기준 규모 (`data/targets/us_npx_summary.json`, `PR #237` 실측)**:
+  - 2026 N-PX 미국 투표 회사 **620곳 기준 감지율 `74.7% → 87.3%`** 향상
+  - 2024~2026년 전체 N-PX 기록 **3,889건** (13F 12분기 8,510행) 중 CUSIP→CIK 미매핑 **101건(2.6%)**, 비-DEF 14A 제외 CIK **175개**, 최종 DEF 14A 매핑 **1,873건** (Say-on-Pay **1,872건**, 반대 **213건 · 11.38%**)
+- **확장성**: 실운영에서 수탁은행·대행사(Broadridge 등) 주총 피드가 들어오면 이미 연결된 `load_target_list(--extra-targets)` 어댑터 계층만 API/SFTP로 교체해 전체 보유 계좌 기준으로 확장됩니다.
 
 ---
 
 ## 3. SHA-256 중복(충돌) 가능성 및 대비 현황
 
 - **암호학적 충돌 가능성**: SHA-256(64 hex, $2^{256}$)이 서로 다른 입력에서 우연히 충돌할 확률은 사실상 0이므로 별도 충돌 해소 로직은 불필요합니다.
-- **코드 내 실제 사용 5곳의 중복/멱등성 대비**:
-  1. **EDGAR URL 디스크 캐시 (`ingest/edgar_client.py`)**: URL SHA-256 64자 + 앞 2자리 디렉터리 샤딩으로 중복 요청 차단, 원문 바이트 SHA-256(`filing_hash`)은 출처 고정 지문으로 저장.
-  2. **대기열 중복 방지 (`ingest/proxy_queue.py`)**: 공시 고유 **접수번호(`accession_number`)**를 중복 키로 사용해 다운로드 전 중복 진입 차단.
+- **코드 내 실제 사용 5곳의 중복·무결성·멱등성 대비 (`PR #239` 보강 반영)**:
+  1. **EDGAR URL 디스크 캐시 (`ingest/edgar_client.py`)**: URL SHA-256 64자 + 2자리 샤딩으로 중복 요청을 막고, 저장 시 원문 SHA-256 지문을 `<캐시>-sha256/`에 기록해 읽기 시 대조합니다(불일치 시 온라인 재수집, 오프라인 `CacheIntegrityError`).
+  2. **대기열 중복·원문 변조 방지 (`ingest/proxy_queue.py`)**: 공시 고유 `accession_number` 중복 차단 + 분석 완료 원문 `filing_hash` 기록으로, 동일 접수번호 원문이 바뀌면 `SourceChangedError`로 차단(`queue_worker --accept-new-source`로 확인 후 재실행)하고, 같은 회사의 다른 접수번호가 동일 원문이면 `duplicate_of`로 중복 분석을 생략합니다.
   3. **LLM 응답 캐시 (`llm/runtime.py`)**: `{model, system, user, temperature, max_tokens}` 전체 SHA-256 키 사용(`created_at` 제외, `sample: 1/2`는 별도 `user` 페이로드로 충돌 없음).
   4. **행사 원장 멱등성 (`db/vote_records.py`, `db/postgres_store.py`)**: `recorded_at` 제외 전체 결정의 SHA-256(`record_key TEXT UNIQUE` + `ON CONFLICT DO NOTHING`)으로 동일 결정 중복 저장 차단, 변경 결정만 새 행 누적.
   5. **Tier 3 표본 시드 (`engine/tier_engine.py`)**: `sha256(f"{meeting_id}:{agenda_id}").hexdigest()[:8]`(앞 32비트)를 10% 결정적 버킷 판별에만 사용.
 
 ---
 
-## 4. 주총 공시 파서(블록 2) 현재 성능 및 고도화 방안
+## 4. 주총 공시 파서(블록 2~3) 현재 성능 및 고도화 방안
 
-- **현재 구현 및 실측 성능 (`ingest/def14a_parser.py`, `main` `ae0e832`)**:
-  - 표준 라이브러리 `html.parser` 단일 패스로 섹션·표(`colspan`/`rowspan` 격자 전개)·각주·Inline XBRL을 파싱하고 결정론적 `doc_id`를 부여합니다.
+- **현재 구현 및 실측 성능 (`main` `515bd26`)**:
+  - 표준 라이브러리 `html.parser` 단일 패스로 섹션·표(`colspan`/`rowspan` 격자 전개)·각주·Inline XBRL·`ImageRef` 메타를 파싱하고 결정론적 `doc_id`를 부여합니다.
   - 평가 106곳 일괄 수집: **`ok 98 / partial 8 / failed 0`**, `SAY_ON_PAY` 탐지 **106/106(100%)**
-  - 파일럿 15곳 사람 검수 라벨 기준(`eval.evaluate_labels`): SCT CEO 보수 **15/15(100%)**, 각주 검색 Recall@5 **32/32(100%)**, 이사 추출(동결 배치 기준) **59/123(47.97%, `is_independent 72.4%`, `attendance 67.6%`, `comp_chair 61.8%`, `outside_boards 50.0%`)**.
-  - **2026-12-14 추가 개선**:
-    - `PR #230·#231·#232`(머지 완료): 표 여백 열 압축(`-9.4%`, SCT `-33~58%`), 다중행 목차 표·15회+ 반복 상단 내비바 제거(`MSFT` 98개 전량 제거), 초소형 표 BM25 왜곡 차단 및 서술형 안건 `prefer_footnotes=False`.
-    - `PR #233`(`integration`, 영건님 리뷰 대기): `AMZN·MU·PANW·LLY`의 `0`자 `SEC-PROP-n` 직후 본문 하위 섹션 자동 연결(잔여 9사 116안건 `empty_src=0`), `AMZN` 전 CEO `ecd:PeoName` 간섭 해소(`$2.07M`, `YoY +29.62%` 복구), `TMO` 2열 보수위원회 서명표 누락 복구(`Scott M. Sperling`).
-- **향후 고도화 방안**: `partial 8`건 비표준 XBRL/HTML 보강, 청크별 상위 섹션 breadcrumb 메타 부여, `<img>` 태그 위치·`alt` 메타 보존, 추가 공시(`DEFA14A`·`8-K`) diff 태깅.
+  - 파일럿 15곳 사람 검수 라벨 기준: SCT CEO 보수 **15/15(100%)**, 각주 검색 Recall@5 **32/32(100%)**, 이사 속성(`is_independent`·`is_comp_committee_chair`·`attendance_below_75`) 일치율 **`331/369(89.7%) → 347/369(94.0%)`**(`PR #243`).
+  - **2026-12-14~15 머지 개선 (`PR #230~#233·#240~#241·#243`)**:
+    - `PR #230~#232`: 표 여백 열 압축(`-9.4%`, SCT `-33~58%`), 다중행 목차 표·15회+ 반복 상단 내비바 제거(`MSFT` 98개 전량), 초소형 표 BM25 왜곡 차단 및 서술형 안건 `prefer_footnotes=False`.
+    - `PR #233`: `0`자 `SEC-PROP-n`(`AMZN·MU·PANW·LLY`) 직후 본문 하위 섹션 연결(잔여 9사 116안건 `empty_src=0`), `AMZN` 전 CEO `ecd:PeoName` 간섭 해소(`$2.07M`, `YoY +29.62%` 복구; `NFLX·ILMN` 0·nil 제외), `TMO` 2열 보수위원회 서명표(`Scott M. Sperling`) 복구.
+    - `PR #240·#241`: 이름·연도 표기 규칙 대신 법정 XBRL `ecd:PeoTotalCompAmt` 값으로 SCT PEO 행 앵커링(`anchor_peo_rows`), 내용 기반 Year 열·합계 항등식 Total 열·무제목 SCT 표 XBRL 인정 → 학습 표본 Say-on-Pay 품질 게이트 통과 **`2025 77→90/98`, `2024 66→77/95`**(기존 통과 값 무변경).
+    - `PR #243`: `ImageRef` 메타 보존 + 1+2단계 결정론 이미지/본문 이사 추출 + 3단계 `DirectorImageFallback` 훅 구현.
+- **향후 고도화 방안**: `partial 8`건 잔여 비표준 XBRL/HTML 보강, 청크별 상위 섹션 breadcrumb 메타 부여, 추가 공시(`DEFA14A`·`8-K`) diff 태깅.
 
 ---
 
 ## 5. 표가 아닌 그림(이미지)일 경우의 가능성과 대응 방안
 
-- **발생 가능성 (실데이터에서 빈번히 관측됨)**:
-  - 번호 안건 헤딩(`TSN·TMUS·PRU·JNJ·V·ABBV`)은 결의문·권고 본문 매칭으로 보완(`agenda_builder.py`), 위원회 매트릭스(`TMO·ORCL·PANW·TSLA`)는 보수위원회 보고서 서명(`comp_committee_report`, 2열 서명표 포함 `PR #233`)과 약력 현재형 겸직 추출로 우회했습니다(`TMO` Proxy Card는 정규 후보 표 부재 시 로스터 폴백으로 유지, `PR #230` 압축 후 입력의 `4.7%`).
-  - 반면 SCT 보수 요약표는 HTML 표 + Inline XBRL 동반 비율이 압도적으로 높습니다.
-- **단계적 대응 방안**: (1) 현행: 이미지 셀 추측 금지(`None`) + 대체 텍스트 원천 + 필수 수치 미확인 시 Tier 1 보류 → (2) 단기: `<img>` 위치/`src` 메타 보존 후 품질 게이트 실패 건 한정 Vision 1회 추출 → (3) 검증: 구성 항목 합계(`$1`) 또는 XBRL 대조 통과 시에만 채택.
+- **실데이터 전수 스캔 결과 (파일럿 15사 DEF 14A HTML 원본 실측)**:
+  - 15개 공시 전체에서 **`<img>` 총 2,788개**, 그중 **글자 없이 그림만 단독으로 들어간 `<td>` 셀이 1,822개**(`PANW` 617셀, `ORCL` 199셀, `WFC` 168셀, `LLY` 134셀, `AAPL` 133셀 등) 관측되었습니다.
+  - **유형별 발생 가능성 및 실제 영향**:
+    1. **핵심 보수표(SCT·PvP) 통이미지**: SEC Inline XBRL(`ecd:*`) 의무로 **사실상 0%(실측 0건)** — 보수 안건(`SAY_ON_PAY`) 판정 장애 0건.
+    2. **위원회·독립성 매트릭스 셀 아이콘 (`ORCL·PANW·TSLA·TMO`)**: **매우 높음** — `ORCL` 독립성 체크마크(`greenbgtick.jpg`), `PANW` 위원장 전용 아이콘(`alt="...Committee Chair.jpg"`), `TSLA` 단일 원 아이콘(`ic_circle-pn.jpg`), `TMO` 대형 통이미지(`g66426g27a01.jpg`) 등으로 실제 이사 결측 및 `SYN-COMP-CHAIR-01` 미작동 위험이 반복 발생.
+    3. **안건 번호 헤딩 배너 (`TSN·TMUS·PRU·JNJ·V·ABBV`)**: 결의문·권고 본문 역추적(`agenda_builder.py`, `#123`)으로 **106/106(100%)** 해소.
+    4. **보조 도표·그래프 (`ORCL·SNOW·TMO·TSLA·WFC·PANW·MU`)**: PvP 추이·보수 믹스 차트 등으로 대부분 본문/표와 중복.
+- **구현 완료된 단계적 대응 (`PR #243`, 1+2단계 결정론 → 3단계 플러그인 확장)**:
+  1. **1단계 (`def14a_parser.py` `ImageRef` + `director_extract.py`)**: `rows`/`doc_id` 변경 없이 표·섹션·통이미지 `<table>`의 `<img>` `src`/`alt` 메타를 보존하고, `Independent` 열 이미지 체크마크(`ORCL` 5/5명 `False` 복구)·위원회 매트릭스 `alt`/범례 `src`(`PANW` `John M. Donovan` 복구)·단일 아이콘 표 비위원 `False` 확정(`TSLA Joe Gebbia` 복구, `chairs_unknown` 추측 금지) 적용.
+  2. **2단계 (`director_extract.py`)**: `"each of its current members and director nominees, other than ..."` + 동성 이명 모호성 보호(`TSLA` 3/3명 `True` 복구) 및 위원회 전원 독립 문장 + 보수/감사위원회 보고서 서명 연동(`TMO` 6/9명 `True` 복구) → 파일럿 15사 사람 검수 라벨 **`331/369(89.7%) → 347/369(94.0%)`**(+16건, 오탐·회귀 0건).
+  3. **3단계 플러그인 훅 (`DirectorImageFallback` Protocol, 기본 `None`)**: 1+2단계 후에도 결측이 남는 순수 통이미지 표(예: `TMO` 잔여 3명)에 한정해 추후 소형 Vision 구현체를 주입할 수 있도록 로스터·원문 `image_src` 검증·비덮어쓰기·`[image:<src>]` 출처 추적 가드와 함께 `EdgarSecProvider`까지 연결 완료.
 
 ---
 
@@ -91,9 +99,9 @@
 ## 7. Planner의 Tier 1 검색 최대 5회 의미 및 적정성
 
 - **현재 설정**: Tier 1 예산 `max_search_turns: 5`(쿼리당 `top_k: 2`, 추가 근거 상한 8건), Tier 2 예산 `max_search_turns: 2`(상한 4건), Tier 3 `skip_investigation: true`.
-- **실측 관찰 (비블라인드 6사 + 무상태 블라인드 6사)**:
+- **실측 관찰 및 개선 (`PR #234·#242`)**:
   - 검색(`ReadOnlyToolkit`) 자체는 로컬 BM25라 API 비용이 `0`원이며, 사전 Tier 1 비중은 낮습니다.
-  - 실전 비용을 결정하는 주원인은 초기 검색 5회보다 **Auditor의 반복 `replan_search`**였으며, `PR #234`에서 `replan_count > 0` 1샘플 절감 + Auditor 기준 보정을 적용하자 `AAPL·WELL`은 `replan=0`(4호출), `SNOW`는 `replan=1`(7호출, 실제 PvP 표 + 각주 9 확보)로 안정화되었습니다.
+  - 실전 비용을 결정하는 주원인은 초기 검색 5회보다 **Auditor의 반복 `replan_search`**였습니다. `PR #234`(재탐색 1샘플 절감 + Auditor 기준 보정)로 `AAPL·WELL`은 `replan=0`(4호출), `SNOW`는 `replan=1`(7호출, 실제 PvP 표 + 각주 9 확보)로 안정화됐고, `PR #242`에서는 감사가 요청한 검색어가 이미 제공된 근거 묶음 밖의 신규 문서를 하나도 찾지 못하면 재계획 패스를 건너뛰고 즉시 보류하도록 차단했습니다(사람 지시·답변·추가 공시 재실행은 예외).
 - **적정성 판단**: 현 `5회` 설정은 유지하되, 향후 106곳 본실험 로그에서 사전 Tier 1의 4·5번째 쿼리 신규 근거 적중률을 측정해 `3~4회` 축소 여부를 결정하는 것이 합리적입니다.
 
 ---
@@ -110,13 +118,13 @@
 ## 9. Drafter 요약 `2문장 → 공백 포함 300자 이내` 검토 의견
 
 - **비블라인드 6사 86안건 실측 (`selected_draft.summary`)**: 최소 46자 · 중앙값 123자 · 평균 121.7자 · 90백분위 183자 · 최대 315자 (**86건 중 85건 = 98.8%가 이미 300자 이내**).
-- **검토 의견 및 반영**: Pydantic `max_length=300` 하드 검증은 305자 출력 시 불필요한 `_schema_repair` LLM 호출을 유발하므로, `DRAFTER_SYSTEM_PROMPT` Rule 9에 **Soft 지침(`<=300 chars including spaces, ideally <=2 sentences`)**으로 반영했습니다.
+- **검토 의견 및 반영 (`PR #244`)**: Pydantic `max_length=300` 하드 검증은 305자 출력 시 불필요한 `_schema_repair` LLM 호출을 유발하므로, `DRAFTER_SYSTEM_PROMPT` Rule 9에 **Soft 지침(`<=300 chars including spaces, ideally <=2 sentences`)**으로 반영 완료했습니다.
 
 ---
 
 ## 10. 미측정 항목 정리 및 파일럿 실검증 결과 · 기록 전략
 
-- **2026-12-14 완료된 파일럿 실검증 실적 (파일럿 `12/15 = 80%` 실 LLM 검증 완료)**:
+- **2026-12-14~15 완료된 파일럿 실검증 실적 (파일럿 `12/15 = 80%` 실 LLM 검증 완료)**:
   - **경로 A (전 안건 데모 캐시 6사 86안건)**: `LLY·NVDA·ORCL·PANW·TSLA·WFC` (`data/cache/demo/real_*.json`)
   - **경로 B (무상태 블라인드 `B2'` vs `B3` 6사 `SAY_ON_PAY`, `anonymize=True`, 누수 `0`건)**:
 
@@ -126,7 +134,7 @@
 | 2차 (`PR #234` 후) | `AMD`(FOR) · `AAPL`(FOR) | 18분 9초 | 16회 (`6.0회`) | `1/2` | `50%` | `AAPL` 4호출 `T3 FOR` 정확 / `AMD` `engagement_flag` 데드락 발견 → `#235` 수정 |
 | 3차 (`PR #235` 후) | `SNOW`(AGAINST) · `WELL`(AGAINST) | **15분 55초** | **14회 (`5.5회`)** | **`2/2 (100%)`** | **`0%`** | `SNOW` 1회 재탐색으로 PvP+각주9 확보 / `WELL` 4호출 `T2 AGAINST` (`B2'`는 둘 다 `T1`) |
 
-  - 누적 무상태 블라인드 6사 반대 포착률 **`3/3(100%)`**, 인용 지지율 **`100%`**. 파일럿 잔여는 **`AMZN`·`MRVL`·`MU` 3사**뿐입니다(`AMZN`은 `PR #233` 머지 후 실행 권장).
+  - 누적 무상태 블라인드 6사 반대 포착률 **`3/3(100%)`**, 인용 지지율 **`100%`**. `PR #233`·`#238`·`#240~#244` 머지 완료로 파일럿 잔여 3사(`AMZN`·`MRVL`·`MU`) 즉시 실행 가능 상태입니다.
 - **남은 미측정 항목 (12/16 `v0.9` 동결 이후 본실험 핵심)**:
   1. **평가 홀드아웃 106곳(`data/targets/eval_2026.csv`, 봉인 유지)**: `B0~B3`·`B2′` 포착률(>=90%), 사람 검토량(<=60%, Tier 1 <=20%), `B3−B2′`(+10%p)·McNemar p-value, 소거 4종, 비용 절감률 (`#31`·`#32`)
   2. **주장 50건 2인 교차 근거 지지율(>=90%)·Cohen's κ 및 주총 1건 API 비용 실측** (`#33`)
