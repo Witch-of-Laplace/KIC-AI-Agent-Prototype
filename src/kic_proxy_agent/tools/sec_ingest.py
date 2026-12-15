@@ -30,6 +30,7 @@ from kic_proxy_agent.ingest.comp_extract import CompExtraction, CompFallback, ex
 from kic_proxy_agent.ingest.def14a_parser import ParsedDef14A, parse_def14a
 from kic_proxy_agent.ingest.director_extract import (
     DirectorExtraction,
+    DirectorImageFallback,
     extract_directors,
     mark_active_ceo,
 )
@@ -246,12 +247,16 @@ class EdgarSecProvider:
         client: EdgarClient | None = None,
         comp_fallback: CompFallback | None = None,
         *,
+        director_image_fallback: DirectorImageFallback | None = None,
         holdings: list[HoldingRecord] | None = None,
         vote_results: list[MeetingVoteResult] | None = None,
         npx_records: list[NpxVoteRecord] | None = None,
     ) -> None:
         self.client = client or EdgarClient()
         self.comp_fallback = comp_fallback  # 보수 표 mini 폴백 (#13, 기본 없음)
+        self.director_image_fallback = (
+            director_image_fallback  # 이사 표 3단계 이미지 폴백 (기본 없음)
+        )
         self.holdings = holdings  # KIC 13F 보유 (#6, 없으면 비중 유지)
         self.vote_results = vote_results  # 8-K 5.07 결과 (#6, 없으면 지지율 미기재)
         self.npx_records = npx_records  # KIC N-PX 투표 (#19, 있으면 작년 투표를 candidate 선례로)
@@ -424,7 +429,10 @@ class EdgarSecProvider:
                 )
         comp = self.comp_extractions[meeting_id] = extract_sct(parsed, self.comp_fallback)
         dirs = self.director_extractions[meeting_id] = extract_directors(
-            parsed, self._public_company_keys(), company.name or ""
+            parsed,
+            self._public_company_keys(),
+            company.name or "",
+            image_fallback=self.director_image_fallback,
         )
         mark_active_ceo(dirs, comp)
         built = build_agendas(parsed, directors=dirs, comp=comp)

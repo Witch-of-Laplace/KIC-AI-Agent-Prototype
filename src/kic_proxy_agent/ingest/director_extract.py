@@ -12,11 +12,11 @@
 from __future__ import annotations
 
 import re
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol
 
 from pydantic import BaseModel, Field
 
-from kic_proxy_agent.ingest.def14a_parser import ParsedDef14A, ParsedTable, parse_number
+from kic_proxy_agent.ingest.def14a_parser import ImageRef, ParsedDef14A, ParsedTable, parse_number
 
 if TYPE_CHECKING:
     from kic_proxy_agent.ingest.comp_extract import CompExtraction
@@ -114,8 +114,26 @@ _NEW_NOMINEE = re.compile(
     re.IGNORECASE,
 )
 _ALL_DIRS_INDEP = re.compile(
-    r"\b(?:all|each)\b(?:\s+of)?(?:\s+(?:the|our))?(?:\s+other)?(?:\s+current)?\s+"
-    r"(?:directors|board members|members of (?:the|our) board)\b",
+    r"\b(?:all|each)\b(?:\s+of)?(?:\s+(?:the|our|its))?(?:\s+other)?(?:\s+current)?\s+"
+    r"(?:directors|director\s+nominees|board\s+members|"
+    r"members\s+of\s+(?:the|our|its)\s+board|"
+    r"members\s+and\s+(?:director\s+)?nominees)\b",
+    re.IGNORECASE,
+)
+_IMG_NEG = re.compile(
+    r"(?:^|[\s_/-])(?:cross|no|false|not[\s_-]?independent|unchecked)(?:\b|[._-])",
+    re.IGNORECASE,
+)
+_IMG_CHAIR = re.compile(
+    r"(?:^|[\s_/-])(?:committee[\s_-]*)?(?:co-?)?chair(?:man|person)?(?:\b|[._-])",
+    re.IGNORECASE,
+)
+_LEGEND_ROLE = re.compile(r"\b(?:co-?chair|chair(?:man|person)?|member)\b", re.IGNORECASE)
+_COMM_ALL_INDEP = re.compile(
+    r"\b(?:each|all)\s+(?:member|members)\s+of\s+(?:the|our)\s+([^.;]{0,140}?)\b"
+    r"(?:is|are)\s+[“\"']?independent\b|"
+    r"\b(?:each|all)\s+of\s+(?:the|our)(?:\s+standing(?:\s+board)?)?\s+committees?\s+"
+    r"(?:consists?|are\s+composed|is\s+composed)\s+solely\s+of\s+independent\b",
     re.IGNORECASE,
 )
 _PERSON = re.compile(r"\b(?:Mr|Ms|Mrs|Dr)\.\s+([A-Z][\w'-]+)|\bDirector\s+([A-Z][\w'-]+)")
@@ -197,6 +215,8 @@ class DirectorRecord(BaseModel):
     # 보수위원회 보고서 서명("The Compensation Committee / Dion J. Weisler (Chair) …")에서 읽은 값.
     # 위원회 표가 그림이라 committees를 못 읽은 회사(TMO)용 (#144)
     comp_report_chair: bool = False
+    # 위원회 표가 위원 표시 아이콘만 있고 위원장 구분이 없을 때 True (비위원만 False 확정, 위원은 추정 안 함)
+    chairs_unknown: bool = False
     attendance_pct: float | None = None
     # 이 회사 현직 CEO: 보수 요약표 최근 연도의 CEO 행 (#150). 다른 회사 CEO는 읽지 않는다
     is_active_ceo: bool | None = None
@@ -217,7 +237,8 @@ class DirectorRecord(BaseModel):
             facts["committee_chairs"] = list(self.committee_chairs)
             comp = [c for c in self.committees if _COMP.search(c) or c in self.comp_committees]
             facts["is_comp_committee_member"] = bool(comp)
-            facts["is_comp_committee_chair"] = any(c in comp for c in self.committee_chairs)
+            if not self.chairs_unknown or not comp:
+                facts["is_comp_committee_chair"] = any(c in comp for c in self.committee_chairs)
         if "comp_committee_report" in self.sources:  # 서명자는 보수위원 (#144)
             facts["is_comp_committee_member"] = True
             facts["is_comp_committee_chair"] = (
@@ -233,6 +254,28 @@ class DirectorExtraction(BaseModel):
 
     def get(self, name: str) -> DirectorRecord | None:
         return _match(self.directors, name)
+
+
+class DirectorImagePatch(BaseModel):
+    """3단계(Vision 등) 이미지 폴백이 제안하는 이사별 결측 보완 패치."""
+
+    director_name: str
+    is_independent: bool | None = None
+    committees: list[str] = Field(default_factory=list)
+    committee_chairs: list[str] = Field(default_factory=list)
+    image_src: str = ""
+    owner_doc_id: str = ""
+
+
+class DirectorImageFallback(Protocol):
+    """1·2단계 결정론 추출 후에도 결측이 남은 이사에 대해 이미지 기반 보완을 제공하는 폴백."""
+
+    def resolve(
+        self,
+        parsed: ParsedDef14A,
+        unresolved: list[DirectorRecord],
+        candidate_images: list[ImageRef],
+    ) -> list[DirectorImagePatch]: ...
 
 
 # --- 이름 ---------------------------------------------------------------------
@@ -462,7 +505,11 @@ def _set_committees(
                     return  # 붙어 버린 두 위원회를 나눌 수 없다 — 위원회·위원장을 모른다
                 names = [name]
             out += [(n, chair and j == len(names) - 1) for j, n in enumerate(names)]
-    rec.sources.setdefault("committees", src)
+    if rec.chairs_unknown:
+        rec.sources["committees"] = src
+        rec.chairs_unknown = False
+    else:
+        rec.sources.setdefault("committees", src)
     for n, chair in out:
         _add_committee(rec, n, chair, src)
 
@@ -539,6 +586,26 @@ def _row_name(row: list[str], nj: int) -> tuple[str, bool]:
     return "", False
 
 
+def _table_img_legend(
+    rows: list[list[str]], cell_imgs: dict[tuple[int, int], list[ImageRef]], hi: int, nj: int
+) -> dict[str, str]:
+    """표 안 범례 행(이사 행이 아닌 행)에서 이미지 src → 'chair'/'member' 매핑을 읽는다."""
+    legend: dict[str, str] = {}
+    for ri, row in enumerate(rows):
+        if ri == hi or _row_name(row, nj)[0]:
+            continue
+        imgs = [
+            i.src.lower() for ci in range(len(row)) for i in cell_imgs.get((ri, ci), ()) if i.src
+        ]
+        roles = [
+            "chair" if "chair" in m.group(0).lower() else "member"
+            for m in _LEGEND_ROLE.finditer(" ".join(row))
+        ]
+        if imgs and len(set(imgs)) == len(imgs) == len(roles):
+            legend.update(zip(imgs, roles, strict=True))
+    return legend
+
+
 def _read_table(
     t: ParsedTable,
     roster: list[DirectorRecord],
@@ -566,41 +633,69 @@ def _read_table(
                     roster.append(DirectorRecord(name=name, sources={"name": src}))
             return
     header = rows[hi]
-    body = [(r, *_row_name(r, nj)) for r in rows[hi + 1 :]]
-    body = [(r, name, aligned) for r, name, aligned in body if name]
+    body = [(ri, r, *_row_name(r, nj)) for ri, r in enumerate(rows[hi + 1 :], hi + 1)]
+    body = [(ri, r, name, aligned) for ri, r, name, aligned in body if name]
+    cell_imgs: dict[tuple[int, int], list[ImageRef]] = {}
+    for im in t.image_refs:
+        if im.row is not None and im.col is not None:
+            cell_imgs.setdefault((im.row, im.col), []).append(im)
 
-    def cell(row: list[str], j: int) -> str:
-        """j열 값. 행이 머리행보다 길어(colspan) 값이 오른쪽 빈 머리 칸 밑으로 한 칸 밀렸으면 그 칸."""
+    def _col(ri: int, row: list[str], j: int) -> int:
         v = row[j].strip() if j < len(row) else ""
-        shifted = not v and len(row) != len(header) and j + 1 < len(row)
-        if shifted and (j + 1 >= len(header) or not header[j + 1].strip()):
-            return row[j + 1].strip()
-        return v
+        shifted = (
+            not v and not cell_imgs.get((ri, j)) and len(row) != len(header) and j + 1 < len(row)
+        )
+        return j + 1 if shifted and (j + 1 >= len(header) or not header[j + 1].strip()) else j
+
+    def cell(ri: int, row: list[str], j: int) -> str:
+        c = _col(ri, row, j)
+        return row[c].strip() if c < len(row) else ""
+
+    def imgs_at(ri: int, row: list[str], j: int) -> list[ImageRef]:
+        return cell_imgs.get((ri, _col(ri, row, j)), [])
 
     marked = {
         j
         for j, k in cols.items()
         if k == "indep"
-        for r, _, aligned in body
-        if aligned and cell(r, j)
+        for ri, r, _, ok in body
+        if ok and (cell(ri, r, j) or imgs_at(ri, r, j))
     }
-    # 위원회 매트릭스는 위원 표시(●·Member)와 위원장 표시(C·Chair)가 모두 글자로 있을 때만 읽고,
-    # 그때 빈 칸 = '위원 아님'. 어느 한쪽이 그림이면(Oracle: 위원 그림, PANW: 위원장 그림) 빈 칸이
-    # 그림일 수 있어 위원회를 모른다 — 그 열들은 읽지 않고 바이오 라벨에 맡긴다.
-    marks = [
-        cell(r, j).lower()
-        for j, k in cols.items()
-        if k.startswith("matrix:")
-        for r, _, aligned in body
-        if aligned and cell(r, j)
-    ]
+    legend = _table_img_legend(rows, cell_imgs, hi, nj)
+
+    def matrix_val(ri: int, row: list[str], j: int) -> str:
+        if v := cell(ri, row, j):
+            return v
+        if ims := imgs_at(ri, row, j):
+            for im in ims:
+                role = legend.get(im.src.lower())
+                if role == "chair" or _IMG_CHAIR.search(f"{im.alt} {im.src}"):
+                    return "C"
+                if role == "member":
+                    return "●"
+            return "__img__"
+        return ""
+
+    # 위원(●·Member)과 위원장(C·Chair·Chair 이미지)이 모두 있으면 전체를 읽고, 단일 아이콘(__img__)뿐이면
+    # 위원 소속만 읽는다(chairs_unknown=True). 이미지 정보 없는 반쪽 텍스트 매트릭스는 건너뛴다.
+    mcols = [j for j, k in cols.items() if k.startswith("matrix:")]
+    mcells = [(ri, r, j, matrix_val(ri, r, j)) for j in mcols for ri, r, _, ok in body if ok]
+    marks = [v.lower() for *_, v in mcells if v]
     chair_mark = re.compile(r"c|chair(?:man|person)?|co-?chair")
     has_matrix = any(not chair_mark.fullmatch(m) for m in marks) and any(
         chair_mark.fullmatch(m) or re.search(r"\bchair", m) for m in marks
     )
-    if not has_matrix:
+    msrcs = {im.src.lower() for ri, r, j, v in mcells if v for im in imgs_at(ri, r, j) if im.src}
+    member_only_img = (
+        not has_matrix
+        and bool(marks)
+        and all(m == "__img__" for m in marks)
+        and len(msrcs) == 1
+        and any(not v for *_, v in mcells)
+    )
+    if not has_matrix and not member_only_img:
         cols = {j: k for j, k in cols.items() if not k.startswith("matrix:")}
-    for row, name, aligned in body:
+    for ri, row, name, aligned in body:
         rec = _match(roster, name)
         if rec is None and not build:
             # 로스터 이름 칸에 직함이 붙어 남은 경우("Michael J. Boskin Tully M. Friedman Professor")
@@ -623,12 +718,25 @@ def _read_table(
             continue  # 이름 칸이 머리행과 어긋난 행: 다른 열 값의 위치를 믿을 수 없다
         if has_matrix:  # 위원회 매트릭스 행이 있으면 빈 칸뿐이어도 '위원회 없음'이 원문 값
             rec.sources.setdefault("committees", src)
+            rec.chairs_unknown = False
+        elif member_only_img and "committees" not in rec.sources:
+            rec.sources["committees"] = src
+            rec.chairs_unknown = True
         for j, kind in cols.items():
-            v = cell(row, j)
+            v = cell(ri, row, j)
             if kind == "indep":
                 low = v.lower()
+                ims = imgs_at(ri, row, j) if not v else []
                 val = (
-                    True if low in _YES else False if (low in {"no", "n"} or j in marked) else None
+                    True
+                    if low in _YES
+                    else False
+                    if low in {"no", "n"}
+                    else (not any(_IMG_NEG.search(f"{i.alt} {i.src}") for i in ims))
+                    if ims
+                    else False
+                    if j in marked
+                    else None
                 )
                 if val is not None:
                     _set(rec, "is_independent", val, src)
@@ -638,8 +746,10 @@ def _read_table(
                 _set_pct(rec, n, src)
             elif kind == "committees":
                 _set_committees(rec, v, src, known)
-            elif v and v.lower() not in _DASH:
-                chair = re.match(r"(?:c|chair(?:man|person)?|co-?chair)\b", v, re.IGNORECASE)
+            elif (mv := matrix_val(ri, row, j)) and mv.lower() not in _DASH:
+                chair = has_matrix and re.match(
+                    r"(?:c|chair(?:man|person)?|co-?chair)\b", mv, re.IGNORECASE
+                )
                 _add_committee(rec, kind[7:], bool(chair), src)
 
 
@@ -769,7 +879,9 @@ def _read_bio(
 ) -> None:
     if m := _BOARDS_LABEL.search(text):
         _set_boards(rec, _label_value(_boards_capture(text, m)), src, context)
-    if (m := _COMMITTEES_LABEL.search(text)) and "committees" not in rec.sources:
+    if (m := _COMMITTEES_LABEL.search(text)) and (
+        "committees" not in rec.sources or rec.chairs_unknown
+    ):
         _set_committees(rec, _label_value(m.group(1)), src, known)
     if m := _INDEP_LABEL.search(text):
         _set(rec, "is_independent", m.group(1).lower() == "yes", src)
@@ -777,7 +889,9 @@ def _read_bio(
         head = text[len(rec.name) :]
         if _NAME_INDEP.match(head):
             _set(rec, "is_independent", True, src)
-        if (m := _SINCE_COMMITTEES.search(head)) and "committees" not in rec.sources:
+        if (m := _SINCE_COMMITTEES.search(head)) and (
+            "committees" not in rec.sources or rec.chairs_unknown
+        ):
             # 'X Committee Y Committee (Chair)'는 'Committee' 낱말마다 끊는다
             v = m.group(1) or re.sub(r"\bCommittee\b(\s*\([^)]*\))?", r"Committee\1,", m.group(2))
             _set_committees(rec, v, src, known)
@@ -915,8 +1029,28 @@ def _read_independence(
             if _INDEP_SKIP.search(s):
                 continue
             exc = _EXCEPT.search(s)
-            clause = re.split(r"\b(?:all|each|are|is)\b", exc.group(1))[0] if exc else ""
+            if exc:
+                stripped = re.sub(
+                    r",?\s*(?:who|which)\s+(?:is|are|was|were|serves?)\b[^,;.]*",
+                    "",
+                    exc.group(1),
+                    flags=re.IGNORECASE,
+                )
+                clause = re.split(r"\b(?:all|each|there\s+(?:are|is)|are|is)\b", stripped)[0]
+            else:
+                clause = ""
             excepted = _mentioned(roster, clause) if clause else []
+            ambiguous_exc = (
+                {
+                    id(r)
+                    for r in roster
+                    if r not in excepted
+                    and sum(_surname(o) == _surname(r) for o in roster) > 1
+                    and re.search(rf"\b{re.escape(_surname(r))}\b", clause, re.IGNORECASE)
+                }
+                if clause
+                else set()
+            )
             tail = s[_INDEP_IS.search(s).end() :].partition(":")[2]
             listed = [r for r in _mentioned(roster, tail) if r not in excepted]
             if len(listed) >= 2:  # 콜론 뒤 이름 나열
@@ -924,8 +1058,12 @@ def _read_independence(
             elif _ALL_DIRS_INDEP.search(s):
                 if not excepted:
                     continue  # 예외 없는 "all … directors"는 한정어를 놓칠 수 있어 쓰지 않는다
-                skip = [] if re.search(r"\bnominees?\b", s, re.IGNORECASE) else new_nominees
-                pairs = [(r, r not in excepted) for r in roster if r not in skip]
+                skip = [] if re.search(r"\bnominees?\b", s, re.IGNORECASE) else list(new_nominees)
+                pairs = [
+                    (r, r not in excepted)
+                    for r in roster
+                    if r not in skip and id(r) not in ambiguous_exc
+                ]
             else:
                 listed = [r for r in _mentioned(roster, s) if r not in excepted]
                 if len(listed) < 2:
@@ -933,6 +1071,63 @@ def _read_independence(
                 pairs = [(r, True) for r in listed] + [(r, False) for r in excepted]
             for rec, val in pairs:
                 _set(rec, "is_independent", val, src)
+
+
+def _is_audit_sig(line: str) -> bool:
+    head = re.sub(r"^(?:the|submitted by the)\s+", "", line.strip(" :\u200b\ufeff").lower())
+    return len(head) <= 60 and "audit" in head and "committee" in head
+
+
+def _audit_report_members(parsed: ParsedDef14A, roster: list[DirectorRecord]) -> set[int]:
+    """감사위원회 보고서 서명(표 또는 직후 굵은 서명 줄, '<이름> (Chair)' 동반)의 서명자 id 집합."""
+    blocks: list[list[str]] = []
+    for t in parsed.tables:
+        if _is_audit_sig(re.split(r"\s/\s|\n", (t.caption or "").strip())[-1]):
+            cells = [
+                c for r in t.rows for c in r if c and not re.search(r"committee", c, re.IGNORECASE)
+            ]
+            if any(_CHAIR_MARK.search(c) for c in cells):
+                blocks.append(cells)
+    for i, s in enumerate(parsed.sections[:-1]):
+        lines = [ln for ln in s.text.split("\n") if ln.strip()]
+        nxt = parsed.sections[i + 1].heading
+        if (
+            lines
+            and _is_audit_sig(lines[-1])
+            and nxt
+            and _CHAIR_MARK.search(nxt)
+            and not re.search(r"committee", nxt, re.IGNORECASE)
+        ):
+            blocks.append([nxt])
+    return {id(rec) for b in blocks for c in b for rec in roster if full_name_in(rec, c)}
+
+
+def _read_committee_independence(
+    texts: list[tuple[str, SourceRef]], parsed: ParsedDef14A, roster: list[DirectorRecord]
+) -> None:
+    """위원회 전원 독립 문장 + 확인된 위원 소속(표·보수/감사 보고서 서명) → is_independent=True."""
+    audit_members = _audit_report_members(parsed, roster)
+    for text, src in texts:
+        for s in _SENT.split(text):
+            if _NOT_INDEP.search(s) or not (m := _COMM_ALL_INDEP.search(s)):
+                continue
+            scope = (m.group(1) or "").lower()
+            w_aud, w_comp = not scope or "audit" in scope, not scope or bool(_COMP.search(scope))
+            w_nom = not scope or any(k in scope for k in ("nominat", "governance", "n&cg", "n&g"))
+            for rec in roster:
+                if rec.is_independent is not None:
+                    continue
+                in_aud = id(rec) in audit_members or any(
+                    "audit" in c.lower() for c in rec.committees
+                )
+                in_comp = "comp_committee_report" in rec.sources or any(
+                    _COMP.search(c) or c in rec.comp_committees for c in rec.committees
+                )
+                in_nom = any(
+                    k in c.lower() for c in rec.committees for k in ("nominat", "governance")
+                )
+                if (w_aud and in_aud) or (w_comp and in_comp) or (w_nom and in_nom):
+                    _set(rec, "is_independent", True, src)
 
 
 def _read_attendance(
@@ -1260,10 +1455,61 @@ def _read_board_sentences(
         rec.sources["outside_board_names"] = src
 
 
+def _apply_image_fallback(
+    parsed: ParsedDef14A,
+    roster: list[DirectorRecord],
+    warns: list[str],
+    image_fallback: DirectorImageFallback | None,
+) -> None:
+    """3단계 이미지 폴백: 결측 이사와 원문 이미지가 모두 있을 때만 호출하고 원문 이미지 일치 검증 후 보완."""
+    if image_fallback is None or not roster:
+        return
+    unresolved = [
+        r
+        for r in roster
+        if r.is_independent is None
+        or r.chairs_unknown
+        or ("committees" not in r.sources and "comp_committee_report" not in r.sources)
+    ]
+    candidates = [
+        *(im for s in parsed.sections for im in s.image_refs),
+        *(im for t in parsed.tables for im in t.image_refs),
+    ]
+    if not unresolved or not candidates:
+        return
+    by_src = {im.src.lower(): im for im in candidates if im.src}
+    sec_by_id = {
+        **{s.doc_id: s.name for s in parsed.sections},
+        **{t.doc_id: t.section for t in parsed.tables},
+    }
+    for patch in image_fallback.resolve(parsed, unresolved, candidates):
+        rec = _match(roster, patch.director_name)
+        img = by_src.get(patch.image_src.lower()) if patch.image_src else None
+        if rec is None or img is None:
+            warns.append(f"이미지 폴백 무시('{patch.director_name}', '{patch.image_src}')")
+            continue
+        owner_id = patch.owner_doc_id or img.owner_doc_id
+        src = SourceRef(
+            doc_id=owner_id,
+            section=f"{sec_by_id.get(owner_id, 'Image Fallback')} [image:{img.src}]",
+        )
+        if patch.is_independent is not None:
+            _set(rec, "is_independent", patch.is_independent, src)
+        if (patch.committees or patch.committee_chairs) and (
+            "committees" not in rec.sources or rec.chairs_unknown
+        ):
+            rec.sources.setdefault("committees", src)
+            rec.chairs_unknown = False
+            chairs_l = {c.lower() for c in patch.committee_chairs}
+            for cname in [*patch.committees, *patch.committee_chairs]:
+                _add_committee(rec, cname, cname.lower() in chairs_l, src)
+
+
 def extract_directors(
     parsed: ParsedDef14A,
     public_keys: frozenset[str] | None = None,
     own_name: str = "",
+    image_fallback: DirectorImageFallback | None = None,
 ) -> DirectorExtraction:
     """이사별 독립성·겸직·위원회·출석 + 값마다 doc_id·section. 로스터 밖 이름은 경고.
 
@@ -1365,11 +1611,13 @@ def extract_directors(
     # 문장으로 된 소제목 (ORCL 'Each director attended at least 75% of all Board …')
     heads = [(s.heading, SourceRef(doc_id=s.doc_id, section=s.name)) for s in parsed.sections]
     _read_independence(texts, roster, _new_nominees(parsed, roster))
+    _read_committee_independence(texts, parsed, roster)
     if public_keys:
         from kic_proxy_agent.ingest.security_map import org_key
 
         _read_board_sentences(texts, roster, public_keys, org_key(own_name))
     _read_attendance(texts + heads, roster, warns)
+    _apply_image_fallback(parsed, roster, warns, image_fallback)
     if not roster:
         warns.append("이사 로스터 표(Name/Director/Nominee 열)를 찾지 못함")
     return DirectorExtraction(directors=roster, warnings=warns)

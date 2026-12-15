@@ -131,6 +131,14 @@ class FootnoteRef(BaseModel):
     col: int | None = None
 
 
+class ImageRef(BaseModel):
+    src: str
+    alt: str = ""
+    owner_doc_id: str = ""  # 소속 표 또는 섹션 doc_id
+    row: int | None = None  # 표 안 위치 (섹션 본문이면 None)
+    col: int | None = None
+
+
 class Footnote(BaseModel):
     doc_id: str
     marker: str
@@ -147,6 +155,7 @@ class ParsedTable(BaseModel):
     page: int
     rows: list[list[str]]  # 원문 행·열 그대로 (셀 텍스트, 숫자 정규화는 parse_number)
     footnote_refs: list[FootnoteRef] = Field(default_factory=list)
+    image_refs: list[ImageRef] = Field(default_factory=list)
     # rows[r][c] 칸이 차지하는 격자 열 [시작, 끝) — colspan·rowspan을 펼친 위치 (rows와 같은 모양)
     grid: list[list[tuple[int, int]]] = Field(default_factory=list)
     caption: str = ""  # 표 바로 앞 문단(최대 3개) 원문 — 굵지 않은 표 제목 확인용
@@ -160,6 +169,7 @@ class Section(BaseModel):
     page: int
     text: str
     footnote_refs: list[FootnoteRef] = Field(default_factory=list)
+    image_refs: list[ImageRef] = Field(default_factory=list)
 
 
 class XbrlContext(BaseModel):
@@ -311,6 +321,7 @@ class _Para:
     def __init__(self, page: int) -> None:
         self.page = page
         self.runs: list[tuple[str, bool]] = []
+        self.images: list[tuple[str, str]] = []  # (src, alt)
         self.linked = False  # 문서 안 앵커 링크(<a href="#...">) 글자가 있나 — 목차 항목
 
     @property
@@ -388,6 +399,7 @@ class _Html(HTMLParser):
         self._ctx_field: str | None = None
         self.ns: dict[str, str] = {}  # xmlns 접두사 → 네임스페이스 URI
         self.anchors: list[bool] = []  # 열린 <a>마다 문서 안 링크(href="#...")인가
+        self.section_images: list[tuple[int, str, str]] = []  # (item_idx, src, alt)
 
     @property
     def skipping(self) -> bool:
@@ -395,9 +407,12 @@ class _Html(HTMLParser):
 
     def _flush(self) -> None:
         self._br = False
-        if self.depth == 0 and self.para.text:
-            self.items.append(self.para)
         if self.depth == 0:
+            if self.para.text:
+                self.items.append(self.para)
+            elif self.para.images:
+                for src, alt in self.para.images:
+                    self.section_images.append((len(self.items), src, alt))
             self.para = _Para(self.page)
 
     def _boundary(self) -> None:
@@ -457,6 +472,13 @@ class _Html(HTMLParser):
             self._ctx_field = tag[6:]
         elif tag == "xbrldi:explicitmember":
             self._ctx_field = "dim:" + attrs.get("dimension", "")
+        elif tag == "img" and not self.skipping:
+            src = attrs.get("src", "").strip()
+            alt = attrs.get("alt", "").strip()
+            if src or alt:
+                target = self.cell if self.depth else self.para
+                if target is not None:
+                    target.images.append((src, alt))
         if tag in _VOID:
             if after:
                 self._page_break()
@@ -485,6 +507,11 @@ class _Html(HTMLParser):
             if self.depth == 0 and self.table:
                 if self.table.text_rows():
                     self.items.append(self.table)
+                else:
+                    for row in self.table.rows:
+                        for cell in row:
+                            for src, alt in cell.images:
+                                self.section_images.append((len(self.items), src, alt))
                 self.table = None
                 self.para = _Para(self.page)
         if not any(t == tag for t, _, _ in self.stack):
@@ -528,6 +555,7 @@ class _RawSec:
         self.paras: list[_Para] = []
         self.tables: list[tuple[_Table, list]] = []  # (표, 그 표의 각주)
         self.fns: list[tuple[str, str, int, list]] = []  # (마커, 설명, 쪽, 원문 조각들)
+        self.images: list[tuple[str, str]] = []
         self.src: object = None  # 헤딩 원문 조각
         self.soft = False  # 굵지 않은 SCT·CD&A 헤딩(_SOFT_HEAD)으로 시작했나
 
@@ -814,7 +842,12 @@ def parse_def14a(html: str | bytes, prefix: str = "SEC") -> ParsedDef14A:
     last_fns: list | None = None  # 직전 표의 각주 목록 (표 바로 뒤 각주는 그 표에 붙는다)
     fn_open = False  # 직전 item이 각주 정의였나 (여러 문단 각주 이어 붙이기)
     marks, merged = _proposal_marks(p.items)
+    sec_imgs: dict[int, list[tuple[str, str]]] = {}
+    for idx, src, alt in p.section_images:
+        sec_imgs.setdefault(idx, []).append((src, alt))
     for i, item in enumerate(p.items):
+        if imgs := sec_imgs.get(i):
+            raw[-1].images.extend(imgs)
         if id(item) in merged:
             continue
         if isinstance(item, _Para) and item.linked and _NAV_LINK.fullmatch(_visible(item)):
@@ -894,6 +927,8 @@ def parse_def14a(html: str | bytes, prefix: str = "SEC") -> ParsedDef14A:
             continue
         sec.paras.append(item)
         last_fns, fn_open = None, False
+    if tail_imgs := sec_imgs.get(len(p.items)):
+        raw[-1].images.extend(tail_imgs)
 
     out = ParsedDef14A(contexts=p.contexts)
     where_map: dict[int, tuple[str, str, int | None, int | None]] = {}
@@ -929,8 +964,22 @@ def parse_def14a(html: str | bytes, prefix: str = "SEC") -> ParsedDef14A:
         key = sec.key + (f"-{seen[sec.key]}" if seen[sec.key] > 1 else "")
         sid = f"{prefix}-{key}"
         body = "\n".join(para.text for para in sec.paras)
+        para_imgs = [
+            im
+            for para in ([sec.src] if isinstance(sec.src, _Para) else []) + sec.paras
+            for im in para.images
+        ]
         s = Section(
-            doc_id=sid, key=key, name=sec.name, heading=sec.heading, page=sec.page, text=body
+            doc_id=sid,
+            key=key,
+            name=sec.name,
+            heading=sec.heading,
+            page=sec.page,
+            text=body,
+            image_refs=[
+                ImageRef(src=src, alt=alt, owner_doc_id=sid)
+                for src, alt in [*sec.images, *para_imgs]
+            ],
         )
         s.footnote_refs = _refs(body, add_fns(sid, sec, sec.fns))
         out.sections.append(s)
@@ -954,6 +1003,10 @@ def parse_def14a(html: str | bytes, prefix: str = "SEC") -> ParsedDef14A:
             for r, row in enumerate(kept):
                 for c, cell in enumerate(row):
                     t.footnote_refs += _refs(cell.text, fn_ids, r, c)
+                    t.image_refs += [
+                        ImageRef(src=src, alt=alt, owner_doc_id=tid, row=r, col=c)
+                        for src, alt in cell.images
+                    ]
                     where_map[id(cell)] = (tid, sec.name, r, c)
             out.tables.append(t)
 
