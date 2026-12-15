@@ -114,6 +114,7 @@ def test_vote_instruction_csv_one_row_per_agenda(approved_acorp: dict) -> None:
         "agenda_type",
         "decided_at",
         "internal_deadline",
+        "second_reviewer",
     ]
     assert [r["agenda_id"] for r in rows] == [a.agenda_id for a in meeting.agendas]
     doc_ids = {d.doc_id for d in meeting.documents}

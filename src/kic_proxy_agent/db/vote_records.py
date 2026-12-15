@@ -22,6 +22,7 @@ from typing import Protocol
 
 from pydantic import BaseModel, Field
 
+from kic_proxy_agent.engine.approval import recorded_second_reviewer
 from kic_proxy_agent.schemas import (
     AgendaType,
     FinalDeliverable,
@@ -67,11 +68,14 @@ class VoteRecord(BaseModel):
     reviewer: str
     decided_at: str | None = None
     rules_version: str
+    second_reviewer: str | None = None  # 2인 결재 2차 승인자 (#190)
     recorded_at: str = Field(default_factory=lambda: datetime.now(UTC).isoformat())
 
     def key(self) -> str:
         """같은 결정인지 가르는 열쇠 (기록 시각 제외). 같으면 다시 저장하지 않는다."""
-        body = self.model_dump(mode="json", exclude={"recorded_at"})
+        # 2차 승인자가 없으면 키에서 빼서 #190 이전 기록과 같은 결정은 같은 열쇠를 갖게 한다
+        skip = {"recorded_at"} | ({"second_reviewer"} if self.second_reviewer is None else set())
+        body = self.model_dump(mode="json", exclude=skip)
         return hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()
 
 
@@ -126,6 +130,8 @@ def build_vote_records(
                 reviewer=row.reviewer,
                 decided_at=row.decided_at or (dec.decided_at if dec else None),
                 rules_version=row.rules_version,
+                second_reviewer=row.second_reviewer
+                or (recorded_second_reviewer(dec) if dec else None),
             )
         )
     return out
