@@ -95,7 +95,9 @@ _NON_PROP_KEYS = frozenset({"CDA", "SCT", "PVP", "AUDIT-FEES"})
 _NON_PROP_BOUNDARY = re.compile(
     r"compensation discussion|executive compensation|named executive|"
     r"beneficial ownership|security ownership|corporate governance|"
-    r"related[- ]person|why are you holding|how can i ask",
+    r"related[- ]person|related transactions|why are you holding|how can i ask|"
+    r"principal (?:stock|share)holders|directors and officers|executive officers|"
+    r"back to contents|summary compensation table|pay versus performance",
     _I,
 )
 
@@ -106,7 +108,7 @@ def _proposal_source_ids(prop: _Prop, kind: AgendaType) -> list[str]:
     if kind is AgendaType.DIRECTOR_ELECTION or prop.head.text.strip():
         return ids
     for s in prop.span[1:]:
-        if s.key in _NON_PROP_KEYS or _NON_PROP_BOUNDARY.search(s.heading):
+        if re.sub(r"-\d+$", "", s.key) in _NON_PROP_KEYS or _NON_PROP_BOUNDARY.search(s.heading):
             break
         if s.text.strip():
             ids.append(s.doc_id)

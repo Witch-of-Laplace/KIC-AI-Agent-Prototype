@@ -296,3 +296,24 @@ def test_empty_proposal_head_attaches_body_sub_sections_stopping_before_cda() ->
     assert "independent board chair policy" in joined
     assert "strong oversight" in joined
     assert "SEC-CDA" not in ag.source_doc_ids
+
+
+def test_empty_proposal_head_stops_before_unrelated_sections() -> None:
+    """머리 본문이 0자인 안건에 임원·주주 현황처럼 안건과 무관한 절이 붙지 않는다."""
+    html = """<html><body>
+    <p><b>PROPOSAL 3 — RATIFICATION OF THE APPOINTMENT OF INDEPENDENT AUDITORS</b></p>
+    <p><b>Audit Committee Report</b></p>
+    <p>The Audit Committee recommends ratification of the appointment of the independent auditor.</p>
+    <p><b>Directors and Officers</b></p>
+    <p>The following table lists our executive officers and their ages as of the record date.</p>
+    <p><b>Principal Stockholders</b></p>
+    <p>The following table lists holders of more than five percent of our common stock.</p>
+    </body></html>"""
+    parsed = parse_def14a(html)
+    ag = build_agendas(parsed).agendas[0]
+    assert ag.agenda_type is AgendaType.AUDITOR_RATIFICATION
+    by_id = {s.doc_id: s for s in parsed.sections}
+    joined = "\n".join(by_id[did].text for did in ag.source_doc_ids if did in by_id)
+    assert "recommends ratification" in joined
+    assert "executive officers and their ages" not in joined
+    assert "five percent" not in joined

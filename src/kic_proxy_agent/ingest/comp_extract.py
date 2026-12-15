@@ -941,7 +941,7 @@ def peo_rows(ex: CompExtraction, parsed: ParsedDef14A) -> list[SctRow]:
         ctx = parsed.contexts.get(f.context_ref)
         indiv = ctx.dims.get("ecd:IndividualAxis") if ctx else None
         year = _fiscal_year(ctx)
-        if indiv and year:
+        if indiv and year and f.value:  # 0·nil(N/A 칸)은 그 해 PEO가 아니다
             amt_years_by_indiv.setdefault(indiv, set()).add(year)
 
     names: list[str] = []

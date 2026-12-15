@@ -194,3 +194,13 @@ def test_former_peo_tagged_in_latest_pvp_context_uses_comp_amt_years() -> None:
     both_25 = xbrl.replace('contextRef="b21"', 'contextRef="b25"')
     parsed_multi = parse_def14a(_sct(sct_rows, both_25))
     assert peo_total(extract_sct(parsed_multi), parsed_multi) is None
+
+    # PvP 표에서 전임 PEO 칸이 0이면 그 해 PEO로 세지 않는다 (LUV·WDAY형)
+    zero_25 = xbrl.replace(
+        "</ix:nonFraction></p>",
+        '</ix:nonFraction><ix:nonFraction name="ecd:PeoTotalCompAmt" contextRef="b25">0'
+        "</ix:nonFraction></p>",
+    )
+    parsed_zero = parse_def14a(_sct(sct_rows, zero_25))
+    peo_zero = peo_total(extract_sct(parsed_zero), parsed_zero)
+    assert peo_zero is not None and peo_zero.amount == 2069861
