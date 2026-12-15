@@ -74,6 +74,12 @@ def test_peo_found_by_xbrl_value_when_peo_name_differs() -> None:
     assert m.xbrl_reconciliation.ceo_total_comp_sct_usd == 10_800_000
 
 
+def test_untitled_sct_accepted_when_xbrl_value_matches() -> None:
+    """제목이 없어도 SCT 꼴 표의 행이 XBRL PEO 총보수와 맞으면 SCT로 인정한다 (PACCAR, #150)."""
+    m = _meeting(HTML.replace("Summary Compensation Table", "Other Table"))
+    assert m.xbrl_reconciliation.status == "matched"
+
+
 def _drop_doc(doc_id: str):
     def f(m: MeetingBundle) -> MeetingBundle:
         docs = [d for d in m.documents if d.doc_id != doc_id]
@@ -119,7 +125,14 @@ FAILURES = [
         HTML.replace("<td>&#8212;</td><td>500,000</td>", "<td>500,000</td>"),
         None,
     ),
-    ("sct_section_missing", HTML.replace("Summary Compensation Table", "Other Table"), None),
+    (
+        # 제목도 없고 XBRL 값과 맞는 행도 없는 표 (제목만 없으면 값으로 SCT를 인정 → 아래 테스트)
+        "sct_section_missing",
+        HTML.replace("Summary Compensation Table", "Other Table").replace(
+            f"{XBRL_25}10,800,000", f"{XBRL_25}12,345,678"
+        ),
+        None,
+    ),
     ("cited_table_id_missing", HTML, _drop_doc("SEC-SCT-TABLE-1")),
     ("cited_footnote_id_missing", HTML, _drop_doc("FN-SEC-SCT-TABLE-1-1")),
     ("agenda_source_missing", HTML, _no_sources),

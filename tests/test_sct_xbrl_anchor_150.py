@@ -92,6 +92,39 @@ def _retail(html: str) -> str:
     )
 
 
+def _with_tsr(html: str) -> str:
+    def f(name: str, ctx: str, v: str) -> str:
+        return f'<ix:nonFraction name="{name}" contextRef="{ctx}" unitRef="usd" decimals="2">{v}</ix:nonFraction>'
+
+    tsr = "".join(
+        f("ecd:TotalShareholderRtnAmt", c, a) + f("ecd:PeerGroupTotalShareholderRtnAmt", c, b)
+        for c, a, b in (("fy25", "150.00", "130.00"), ("fy24", "120.00", "110.00"))
+    )
+    return html.replace("</body>", f"<p>{tsr}</p></body>")
+
+
+def test_retail_year_tsr_uses_xbrl_year_of_the_pay_year() -> None:
+    # SCT '2025' 보수 옆의 TSR은 XBRL 2026(=같은 회계연도) 값이어야 한다 (1년 앞 TSR 금지)
+    from kic_proxy_agent.ingest.comp_extract import enrich_say_on_pay
+    from kic_proxy_agent.schemas import AgendaItem, AgendaType
+
+    parsed = parse_def14a(_with_tsr(_retail(HTML)))
+    sop = AgendaItem(agenda_id="P", proposal_number="2", title="Say on Pay",
+                     agenda_type=AgendaType.SAY_ON_PAY, source_doc_ids=[])  # fmt: skip
+    facts = enrich_say_on_pay(sop, parsed, extract_sct(parsed)).extracted_facts
+    assert facts["ceo_pay_curr_usd"] == 10_800_000
+    assert facts["company_tsr_pct"] == 50.0
+    assert {s["fiscal_year"] for s in facts["tsr_sources"]} == {2026}
+
+
+def test_untitled_path_skips_pro_forma_table() -> None:
+    # 제목 대신 'Pro Forma' 표는 XBRL 값이 맞아도 SCT로 보지 않는다
+    ex = extract_sct(
+        parse_def14a(HTML.replace("Summary Compensation Table", "Pro Forma Compensation Table"))
+    )
+    assert not ex.rows and "섹션·표 없음" in ex.issues[0]
+
+
 def test_nil_member_defers_to_name_method() -> None:
     # 그해 값이 nil인 PEO 멤버가 있으면 일부 기간 PEO였을 수 있다 → 값 기준으로 정하지 않는다
     ctx = (
