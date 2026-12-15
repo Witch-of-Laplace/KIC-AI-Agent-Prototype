@@ -25,6 +25,7 @@ from kic_proxy_agent.llm.client import AgentLLMClient, retry_with_backoff
 from kic_proxy_agent.llm.runtime import is_retryable_llm_error
 from kic_proxy_agent.schemas import (
     AgendaAnalysisResult,
+    AgendaItem,
     AgendaType,
     AuditFailureType,
     AuditLogEntry,
@@ -363,17 +364,9 @@ def build_agenda_graph(
         search_turns_used = 0
         new_hits: list[EvidenceItem] = []
         seen_new: set[str] = set()
-        is_sop = agenda.agenda_type == AgendaType.SAY_ON_PAY
-        prefer_footnotes = agenda.agenda_type not in (
-            AgendaType.SHAREHOLDER_PROPOSAL,
-            AgendaType.CHARTER_AMENDMENT,
-        )
         if not budget.skip_investigation and plan.planned_queries:
             toolkit = _get_toolkit(meeting)
-            prop_anchor = None if is_sop else extract_proposal_anchor(agenda.source_doc_ids)
-            search_kw: dict[str, Any] = {"prefer_footnotes": prefer_footnotes, "top_k": 2}
-            if prop_anchor is not None:
-                search_kw["anchor_proposal_prefix"] = prop_anchor
+            search_kw = _search_kwargs(agenda)
             for query in plan.planned_queries[: max(0, budget.max_search_turns)]:
                 search_turns_used += 1
                 for hit in toolkit.search_sections_and_footnotes(query, **search_kw):
@@ -562,6 +555,40 @@ def build_agenda_graph(
             "redraft_count": state.get("redraft_count", 0) + 1,
         }
 
+    def _search_kwargs(agenda: AgendaItem) -> dict[str, Any]:
+        """Investigator 검색 인자 (재계획 전 사전 확인도 같은 인자로 검색한다)."""
+        is_sop = agenda.agenda_type == AgendaType.SAY_ON_PAY
+        kw: dict[str, Any] = {
+            "prefer_footnotes": agenda.agenda_type
+            not in (AgendaType.SHAREHOLDER_PROPOSAL, AgendaType.CHARTER_AMENDMENT),
+            "top_k": 2,
+        }
+        prop_anchor = None if is_sop else extract_proposal_anchor(agenda.source_doc_ids)
+        if prop_anchor is not None:
+            kw["anchor_proposal_prefix"] = prop_anchor
+        return kw
+
+    def _replan_adds_evidence(
+        meeting: MeetingBundle,
+        agenda: AgendaItem,
+        queries: list[str],
+        evidences: list[EvidenceItem],
+    ) -> bool:
+        """감사가 요청한 검색어를 Investigator와 같은 방식으로 돌려 지금 근거에 없는 문서가 나오는가.
+
+        LLM 없이 로컬 검색만 한다. 하나도 안 나오면 재계획 패스(Planner·검색·초안·감사)는 결국
+        '재탐색 신규 근거 0건 → 보류'로 끝나므로 그 패스를 돌리지 않는다 (#150 7번).
+        """
+        have = {e.doc_id for e in evidences}
+        toolkit = _get_toolkit(meeting)
+        kw = _search_kwargs(agenda)
+        return any(
+            hit.doc_id not in have
+            for q in queries
+            if q.strip()
+            for hit in toolkit.search_sections_and_footnotes(q, **kw)
+        )
+
     def node_auditor(state: AgendaGraphState) -> dict:
         meeting = state["meeting"]
         agenda = state["agenda"]
@@ -616,6 +643,19 @@ def build_agenda_graph(
             ):
                 # 재탐색에서도 동일 질의를 반복 요청하면 추가 Planner·Investigator 패스 생략 (#150)
                 escalated_reason = "duplicate_missing_queries"
+            elif (
+                audit.failure_type == AuditFailureType.MISSING_EVIDENCE
+                and audit.missing_queries
+                # 사람 지시·답변·추가 공시가 있으면 재계획이 그것으로 새 근거를 찾을 수 있다
+                # (route_after_investigate와 같은 조건)
+                and not state.get("human_instruction")
+                and not state.get("human_question_answer")
+                and not state.get("additional_filing_note")
+                and not _replan_adds_evidence(meeting, agenda, audit.missing_queries, evidences)
+            ):
+                # 요청한 근거가 이미 근거 묶음에 있다 (실LLM 감사 '근거 없음' 재요청의 88%):
+                # 다시 찾아도 새 근거가 없으므로 재계획 패스를 생략하고 보류 (#150 7번)
+                escalated_reason = "missing_evidence_already_provided"
             if escalated_reason is not None:
                 audit = audit.model_copy(update={"repair_action": RepairAction.ESCALATE_TIER1})
 
