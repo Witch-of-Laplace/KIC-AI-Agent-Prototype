@@ -143,3 +143,64 @@ def key_metrics(agenda: AgendaItem, th: RuleThresholds) -> list[dict]:
                 ratio > th.max_non_audit_fee_ratio,
             )
     return out
+
+
+# 내부 코드 → 담당자 말 (#206). 금융 용어(13F·bps·Say-on-Pay·TSR·FOR/AGAINST)는 그대로 둔다
+_INTERNAL = (
+    (
+        re.compile(r"Block\s*11\s*Synthesis\s*주총 단위 일관성 점검 연동 상향"),
+        "주총 전체 일관성 점검(안건 연계)에 따라 상향",
+    ),
+    (re.compile(r"\brule_conflict\b"), "규칙 충돌"),
+    (re.compile(r"\bmissing_evidence\b"), "근거 누락"),
+    (re.compile(r"\binvalid_citation\b"), "잘못된 인용"),
+    (re.compile(r"\bnumeric_error\b"), "수치 오류"),
+    (re.compile(r"\bcontradiction\b"), "모순"),
+    (re.compile(r"\blow_confidence\b"), "확신도 낮음"),
+    (re.compile(r"Block\s*9\s*재검증"), "근거 재검증"),
+    (re.compile(r"Block\s*11\s*Synthesis"), "주총 전체 점검"),
+    (re.compile(r"Block\s*6\s*재계획"), "조사 계획 다시 세우기"),
+    (re.compile(r"\bSynthesis\b"), "주총 전체 점검"),
+    (re.compile(r"\bAuditor\b"), "검증 단계"),
+    (re.compile(r"KIC Agent 초안"), "Agent 초안"),
+    (re.compile(r"관여\s*플래그\s*=\s*True"), "관여 표시 있음"),
+    (re.compile(r"관여\s*플래그\s*=\s*False"), "관여 표시 없음"),
+    (re.compile(r"관여\s*플래그"), "관여 표시"),
+    (re.compile(r"\s*->\s*"), " → "),
+    (re.compile(r"Block\s*\d+\s*"), ""),
+)
+
+
+def short_title(title: str) -> str:
+    """끝의 괄호 설명을 뺀 짧은 제목: '임원 보수 승인 (Say-on-Pay)' → '임원 보수 승인'."""
+    short = re.sub(r"\s*\([^()]*\)\s*$", "", title).strip()
+    return short or title
+
+
+def agenda_label(agenda: AgendaItem) -> str:
+    """'안건 2(임원 보수 승인)'."""
+    return f"안건 {agenda.proposal_number}({short_title(agenda.title)})"
+
+
+def plain_text(text: str, agendas: dict[str, AgendaItem]) -> str:
+    """안건 ID(AG-03)를 '안건 2'로, 블록·에이전트 내부 이름을 담당자 말로 바꾼다. 값은 바꾸지 않는다."""
+    out = str(text)
+    for aid in sorted(agendas, key=len, reverse=True):
+        pattern = rf"(?<![\w-]){re.escape(aid)}(?![\w-])"
+        out = re.sub(pattern, f"안건 {agendas[aid].proposal_number}", out)
+    for pattern, repl in _INTERNAL:
+        out = pattern.sub(repl, out)
+    return out
+
+
+def link_sentence(related_ids: list[str], agendas: dict[str, AgendaItem]) -> str:
+    """안건 연계 점검 한 문장: '안건 2(임원 보수 승인)에 연계된 안건 1A(이사 선임 — Jane Doe) 검토 필요'.
+
+    괄호 뒤 와/과는 앞말 읽기(숫자·영문)에 따라 달라 틀리기 쉬워, 받침과 무관한 '에'를 쓴다."""
+    items = [agendas[i] for i in related_ids if i in agendas]
+    if len(items) == 2:
+        first, second = items
+        return f"{agenda_label(first)}에 연계된 {agenda_label(second)} 검토 필요"
+    if items:
+        return ", ".join(agenda_label(a) for a in items) + " 연계 검토 필요"
+    return "안건 사이 연계 검토 필요"
