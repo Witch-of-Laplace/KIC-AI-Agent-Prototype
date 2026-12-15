@@ -203,8 +203,26 @@ class LocalJsonMemoryStore:
 
     @_locked
     def append_audit_log(self, entry: AuditLogEntry) -> None:
+        from kic_proxy_agent.engine.audit_chain import seal
+
+        sealed = seal(entry, self._last_audit_hash())
         with self._audit_log_path.open("a", encoding="utf-8") as f:
-            f.write(entry.model_dump_json() + "\n")
+            f.write(sealed.model_dump_json() + "\n")
+
+    def _last_audit_hash(self) -> str | None:
+        """파일 끝 줄의 entry_hash (해시 체인 #190). 파일 전체를 읽지 않고 끝에서 찾는다."""
+        if not self._audit_log_path.exists():
+            return None
+        with self._audit_log_path.open("rb") as f:
+            f.seek(0, 2)
+            pos, buf = f.tell(), b""
+            while pos > 0 and buf.count(b"\n") < 2:
+                step = min(4096, pos)
+                pos -= step
+                f.seek(pos)
+                buf = f.read(step) + buf
+        lines = [ln for ln in buf.splitlines() if ln.strip()]
+        return AuditLogEntry.model_validate_json(lines[-1]).entry_hash if lines else None
 
     @_locked
     def list_audit_logs(self, meeting_id: str | None = None) -> list[AuditLogEntry]:

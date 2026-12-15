@@ -366,6 +366,9 @@ class AuditLogEntry(BaseModel):
     block: str
     event: str
     detail: dict[str, Any] = Field(default_factory=dict)
+    # 해시 체인 (#190): 저장소가 추가할 때 채운다. 체인 도입 전 항목은 None
+    prev_hash: str | None = None
+    entry_hash: str | None = None
 
 
 class VotingInstructionRow(BaseModel):
