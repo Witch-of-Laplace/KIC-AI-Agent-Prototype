@@ -110,7 +110,7 @@
 ## 9. Drafter 요약 `2문장 → 공백 포함 300자 이내` 검토 의견
 
 - **비블라인드 6사 86안건 실측 (`selected_draft.summary`)**: 최소 46자 · 중앙값 123자 · 평균 121.7자 · 90백분위 183자 · 최대 315자 (**86건 중 85건 = 98.8%가 이미 300자 이내**).
-- **검토 의견**: **방향에는 찬성**하나, Pydantic `max_length=300` 하드 검증은 305자 출력 시 불필요한 `_schema_repair` LLM 호출을 유발하므로 `DRAFTER_SYSTEM_PROMPT` Rule 9에 **Soft 지침(`<=2 concise sentences, <=300 chars including spaces`)**으로 반영하는 것을 권장합니다.
+- **검토 의견 및 반영**: Pydantic `max_length=300` 하드 검증은 305자 출력 시 불필요한 `_schema_repair` LLM 호출을 유발하므로, `DRAFTER_SYSTEM_PROMPT` Rule 9에 **Soft 지침(`<=300 chars including spaces, ideally <=2 sentences`)**으로 반영했습니다.
 
 ---
 
