@@ -1,7 +1,7 @@
 """Block 12 담당자 승인 화면 (Streamlit Prototype).
 
 기능 (기획서 p.4, p.8):
-- Tier 1 심층 -> Tier 2 요약 카드 -> Tier 3 기존 정책(+무작위 표본 검사 배지) 순 정렬
+- 안건 번호 순서(1A → 1B → 2 → 3) 카드, Tier는 카드 머리 배지 · 상단 요약(Tier별 건수·저장 진행·필터·빠른 이동) (#206)
 - Planner 가설·탐색 예산, 대행사(가상) 권고 2차 검증 차이, 판단 보류 표시
 - 해당 안건만 재조사 지시(Block 6 직행) / 담당자 Tier 수정 / 선례 제외·교훈 확정 / 표본 오류 신고
 - Block 13 결재 요약 및 대행사 플랫폼 업로드용 투표 지시 CSV 다운로드(제출 금지)
@@ -34,6 +34,7 @@ from demo_cache import (
 from langgraph.types import Command
 from real_jobs import Job, JobBoard, queue_job, run_job, run_queue
 from streamlit.errors import StreamlitSecretNotFoundError
+from ui_text import VIEW_FILTERS, VIEW_LABEL, anchor_id, order_results, visible
 
 from kic_proxy_agent.db import (
     make_checkpointer,
@@ -329,12 +330,12 @@ def _md(text: str) -> str:
 
 VOTE_KO = {"for": "찬성", "against": "반대", "abstain": "기권"}
 # Tier 색은 발표자료와 같다: 1 주황(사람이 직접), 2 파랑(요약 검토), 3 회색(정책 확인)
-TIER_TAG = {
-    1: ":orange-background[**Tier 1**]",
-    2: ":blue-background[**Tier 2**]",
-    3: ":gray-background[Tier 3]",
-}
 TIER_NAME = {1: "직접 검토", 2: "요약 검토", 3: "정책 확인"}
+TIER_TAG = {
+    1: f":orange-background[**Tier 1 · {TIER_NAME[1]}**]",
+    2: f":blue-background[**Tier 2 · {TIER_NAME[2]}**]",
+    3: f":gray-background[Tier 3 · {TIER_NAME[3]}]",
+}
 _CSS = """
 <style>
 h1 { font-size: 1.6rem !important; font-weight: 600 !important; padding-bottom: 0 !important; }
@@ -682,6 +683,60 @@ def _run_live_sidebar(graph):
     return st.session_state.state
 
 
+CARD_INPUTS = ("vote_", "tier_", "rat_", "eng_", "les_", "exc_", "err_", "instr_")
+
+
+def _keep_card_inputs(ns: str) -> None:
+    """필터로 카드를 숨겨도 고른 결정·Tier·사유·체크가 지워지지 않게 한다.
+
+    Streamlit은 한 번 그리지 않은 위젯 값을 버린다. 값을 세션에 다시 넣어 두면 남는다
+    (그래서 카드 위젯은 기본값을 인자가 아니라 `_seed`로 세션에 넣는다).
+    """
+    for key in [k for k in st.session_state if isinstance(k, str)]:
+        if key.startswith(CARD_INPUTS) and key.endswith(f"@{ns}"):
+            st.session_state[key] = st.session_state[key]
+
+
+def _seed(key: str, default) -> str:
+    """위젯 기본값을 세션에 넣는다. 담당자가 바꾼 값은 두고, Agent 값(기본값)이 바뀌면
+    (예: 다시 조사로 초안이 바뀜) 새 기본값으로 돌린다."""
+    marks = st.session_state.setdefault("_widget_defaults", {})
+    if key not in st.session_state or marks.get(key) != default:
+        st.session_state[key] = default
+        marks[key] = default
+    return key
+
+
+def _render_summary(results, decided: dict, ns: str) -> str:
+    """상단 요약: Tier별 건수·저장 진행, 보기 필터, 안건 번호 빠른 이동. 고른 필터를 돌려준다."""
+    cols = st.columns(4)
+    for col, tier in zip(cols, (1, 2, 3), strict=False):
+        n = sum(1 for r in results if int(r.final_tier) == tier)
+        col.metric(f"Tier {tier} · {TIER_NAME[tier]}", f"{n}건")
+    saved = sum(1 for r in results if r.agenda.agenda_id in decided)
+    cols[3].metric("저장 진행", f"{saved}/{len(results)} 저장")
+    _keep_card_inputs(ns)
+    view = st.radio(
+        "보기",
+        options=VIEW_FILTERS,
+        format_func=VIEW_LABEL.get,
+        horizontal=True,
+        key=f"view@{ns}",
+    )
+    jumps = []
+    for r in results:
+        aid = r.agenda.agenda_id
+        if not visible(r, view, aid in decided):
+            continue
+        mark = " ✓" if aid in decided else ""
+        jumps.append(f"[{_md(r.agenda.proposal_number)}](#{anchor_id(aid)}){mark}")
+    if jumps:
+        st.markdown("빠른 이동 (✓ 저장 완료): " + " · ".join(jumps))
+    else:
+        st.info("이 보기에 해당하는 안건이 없습니다.")
+    return view
+
+
 def _render_state(graph, cfg, state, readonly: bool) -> None:
     if not state:
         if readonly:
@@ -706,13 +761,11 @@ def _render_state(graph, cfg, state, readonly: bool) -> None:
     if is_fictional_sample(meeting):
         st.caption("가상 샘플 회사입니다. SEC에 원문이 없어 원문 위치에는 링크를 걸지 않습니다.")
 
-    all_results = list(state["agenda_results"].values())
-    done = state.get("human_decisions") or {}
-    cols = st.columns(4)
-    for col, tier in zip(cols, (1, 2, 3), strict=False):
-        n = sum(1 for r in all_results if int(r.final_tier) == tier)
-        col.metric(f"Tier {tier} · {TIER_NAME[tier]}", f"{n}건")
-    cols[3].metric("승인 저장", f"{len(done)} / {len(all_results)}")
+    # 안건 번호 순서(1A → 1B → 2 → 3). Tier는 나누는 기준이 아니라 카드 머리의 배지다 (#206)
+    results = order_results(state["agenda_results"].values())
+    decided = state.get("human_decisions") or {}
+    ns = _widget_ns(cfg, state)
+    view = _render_summary(results, decided, ns)
 
     syn = state.get("synthesis")
     if syn and syn.issues:
@@ -728,25 +781,21 @@ def _render_state(graph, cfg, state, readonly: bool) -> None:
     if finished:
         st.info("이 주총은 승인이 끝났습니다. 다시 검토하려면 사이드바에서 분석을 새로 시작하세요.")
 
-    results = sorted(
-        state["agenda_results"].values(),
-        key=lambda r: (int(r.final_tier), r.agenda.proposal_number),
-    )
-    # 승인 저장한 안건은 배지로 표시한다 (다시 저장하면 그 안건 결정을 고쳐 쓴다)
-    decided = state.get("human_decisions") or {}
-    ns = _widget_ns(cfg, state)
     if decided and not finished:
-        st.caption(
-            f"승인 저장 {len(decided)}/{len(results)}건. 모든 안건을 저장하면 결재 요약이 만들어집니다."
-        )
+        st.caption("모든 안건을 저장하면 결재 요약과 투표 지시 파일이 만들어집니다.")
 
     for res in results:
         aid = res.agenda.agenda_id
+        if not visible(res, view, aid in decided):
+            continue
         wid = f"{aid}@{ns}"  # 주총·실행마다 다른 위젯 키 (같은 AG-xx 값이 새지 않게)
-        badges = []
+        st.markdown(f'<div id="{anchor_id(aid)}"></div>', unsafe_allow_html=True)
+        # 저장 상태는 모든 카드에 붙인다 (다시 저장하면 그 안건 결정을 고쳐 쓴다)
         if aid in decided:
             vote = decided[aid].final_vote or res.selected_draft.recommended_vote
-            badges.append(f":green[승인 저장됨({_vote_ko(vote)})]")
+            badges = [f":green-background[저장 완료 · {_vote_ko(vote)}]"]
+        else:
+            badges = [":gray[미저장]"]
         if res.judgment_deferred:
             badges.append(":orange[판단 보류]")
         if res.differs_from_agency:
@@ -757,7 +806,8 @@ def _render_state(graph, cfg, state, readonly: bool) -> None:
         with st.expander(
             f"{TIER_TAG[int(res.final_tier)]} 안건 {res.agenda.proposal_number}. "
             f"{_md(res.agenda.title)} — Agent 초안 **{_vote_ko(res.selected_draft.recommended_vote)}**"
-            + ("  " + " ".join(badges) if badges else ""),
+            + "  "
+            + " ".join(badges),
             expanded=(res.final_tier == Tier.TIER_1),
         ):
             col1, col2 = st.columns([3, 2])
@@ -774,18 +824,14 @@ def _render_state(graph, cfg, state, readonly: bool) -> None:
                 vote_choice = st.selectbox(
                     "최종 결정",
                     options=[v.value for v in VoteChoice],
-                    index=[v.value for v in VoteChoice].index(
-                        res.selected_draft.recommended_vote.value
-                    ),
                     format_func=_vote_ko,
-                    key=f"vote_{wid}",
+                    key=_seed(f"vote_{wid}", res.selected_draft.recommended_vote.value),
                 )
                 tier_override = st.selectbox(
                     "최종 Tier (낮추기는 담당자만 할 수 있습니다)",
                     options=[1, 2, 3],
-                    index=int(res.final_tier) - 1,
                     format_func=lambda t: f"Tier {t} · {TIER_NAME[t]}",
-                    key=f"tier_{wid}",
+                    key=_seed(f"tier_{wid}", int(res.final_tier)),
                 )
                 rationale = st.text_area(
                     "승인 사유 (필수, 사유가 있는 승인만 선례로 남습니다)", key=f"rat_{wid}"
@@ -797,25 +843,21 @@ def _render_state(graph, cfg, state, readonly: bool) -> None:
                 with extra:
                     engagement = st.checkbox(
                         "관여 대상으로 등록 (찬성하더라도 회사와 대화)",
-                        value=res.selected_draft.engagement_flag,
-                        key=f"eng_{wid}",
+                        key=_seed(f"eng_{wid}", res.selected_draft.engagement_flag),
                     )
                     confirm_lessons = st.checkbox(
                         "이번에 찾은 교훈을 다음 회사 분석에 반영",
-                        value=False,
-                        key=f"les_{wid}",
+                        key=_seed(f"les_{wid}", False),
                     )
                     exclude_prec = st.checkbox(
                         "이 판단을 선례로 쓰지 않음",
-                        value=False,
-                        key=f"exc_{wid}",
+                        key=_seed(f"exc_{wid}", False),
                     )
                     sample_err = False
                     if res.final_tier == Tier.TIER_3:
                         sample_err = st.checkbox(
                             "표본 검사에서 오류 발견 (같은 유형을 Tier 2로 올림)",
-                            value=False,
-                            key=f"err_{wid}",
+                            key=_seed(f"err_{wid}", False),
                         )
 
                 with reinv:

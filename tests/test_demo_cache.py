@@ -239,8 +239,8 @@ def test_streamlit_live_marks_saved_approval(tmp_path, monkeypatch):
     rationale.input("데모 검증: 원문 위치 확인 후 초안 동의").run()
     next(b for b in at.button if b.key == f"approve_{wid}").click().run()
     assert not at.exception
-    assert len([e for e in at.expander if "승인 저장됨" in e.label]) == 1
-    assert any("승인 저장 1/" in c.value for c in at.caption)
+    assert len([e for e in at.expander if "저장 완료" in e.label]) == 1
+    assert [m.value for m in at.metric][-1] == f"1/{len(at.expander)} 저장"
 
 
 def test_streamlit_live_reinvestigates_only_that_agenda(tmp_path, monkeypatch):
