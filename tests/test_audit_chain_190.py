@@ -71,3 +71,38 @@ def test_seal_is_deterministic_over_content() -> None:
     a, b = seal(_e(1), None), seal(_e(1).model_copy(update={"timestamp": "x"}), None)
     assert a.entry_hash != b.entry_hash  # 시각도 봉인 내용
     assert seal(a, None).entry_hash == a.entry_hash  # 해시 칸은 내용에서 뺀다
+
+
+def test_long_last_line_and_crlf_file(tmp_path: Path) -> None:
+    path = tmp_path / "audit_logs.jsonl"
+    first = AuditLogEntry(meeting_id="M", block="B", event="big", detail={"s": "x" * 10000})
+    sealed = seal(first, None)
+    path.write_bytes((sealed.model_dump_json() + "\r\n").encode("utf-8"))  # CRLF, 4096바이트 초과
+    store = LocalJsonMemoryStore(tmp_path)
+    store.append_audit_log(_e(1))
+    assert verify_chain(store.list_audit_logs()).ok
+
+
+def test_missing_trailing_newline_does_not_merge_lines(tmp_path: Path) -> None:
+    path = tmp_path / "audit_logs.jsonl"
+    path.write_text(seal(_e(0), None).model_dump_json(), encoding="utf-8")  # 줄바꿈 없음
+    store = LocalJsonMemoryStore(tmp_path)
+    store.append_audit_log(_e(1))
+    logs = store.list_audit_logs()
+    assert len(logs) == 2 and verify_chain(logs).ok
+
+
+def test_corrupt_last_line_keeps_appending(tmp_path: Path) -> None:
+    path = tmp_path / "audit_logs.jsonl"
+    path.write_text(seal(_e(0), None).model_dump_json() + "\n{broken", encoding="utf-8")
+    store = LocalJsonMemoryStore(tmp_path)
+    store.append_audit_log(_e(1))  # 쓰기는 멈추지 않는다
+    lines = path.read_text(encoding="utf-8").splitlines()
+    assert lines[1] == "{broken" and json.loads(lines[2])["event"] == "e1"
+
+
+def test_integral_floats_hash_like_ints() -> None:
+    # Postgres JSONB는 1e20을 정수로 돌려준다: 같은 값이면 같은 해시여야 한다
+    a = AuditLogEntry(meeting_id="M", block="B", event="f", detail={"x": 1e20, "y": [1.0]})
+    b = a.model_copy(update={"detail": {"x": 10**20, "y": [1]}})
+    assert seal(a, None).entry_hash == seal(b, None).entry_hash

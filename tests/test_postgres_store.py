@@ -120,9 +120,11 @@ def test_audit_logs_filter_order_and_threads(store) -> None:
     assert len(m0) == 10 and all(e.meeting_id == "M0" for e in m0)
     from kic_proxy_agent.engine.audit_chain import verify_chain
 
-    assert verify_chain(
-        store.list_audit_logs()
-    ).ok  # 병렬로 써도 해시 체인이 갈라지지 않는다 (#190)
+    # 병렬로 써도 해시 체인이 갈라지지 않고, JSONB 숫자 왕복(1e20 → int) 뒤에도 같은 해시 (#190)
+    store.append_audit_log(
+        AuditLogEntry(meeting_id="F", block="B", event="f", detail={"x": 1e20, "y": 1.0})
+    )
+    assert verify_chain(store.list_audit_logs()).ok
 
 
 def test_factories_fall_back_without_database_url(monkeypatch, tmp_path: Path) -> None:

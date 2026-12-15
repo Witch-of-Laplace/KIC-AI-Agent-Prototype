@@ -21,8 +21,19 @@ GENESIS = "0" * 64
 _HASH_FIELDS = {"prev_hash", "entry_hash"}
 
 
+def _norm(v: object) -> object:
+    """정수 값 float는 int로: Postgres JSONB는 1e20을 100000000000000000000(int)으로 돌려준다."""
+    if isinstance(v, float) and v.is_integer():
+        return int(v)
+    if isinstance(v, dict):
+        return {k: _norm(x) for k, x in v.items()}
+    if isinstance(v, list):
+        return [_norm(x) for x in v]
+    return v
+
+
 def _canonical(entry: AuditLogEntry) -> str:
-    body = entry.model_dump(mode="json", exclude=_HASH_FIELDS)
+    body = _norm(entry.model_dump(mode="json", exclude=_HASH_FIELDS))
     return json.dumps(body, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
 
 
