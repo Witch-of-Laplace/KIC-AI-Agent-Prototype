@@ -68,7 +68,8 @@ COLUMNS: list[tuple[str, re.Pattern[str]]] = [
 _VALUE_KEYS = {k for k, _ in COLUMNS[2:]}
 COMPONENTS = [k for k, _ in COLUMNS if k not in ("name", "year", "total", "total_supplemental")]
 # 값 없는 칸: —, $— (AXON), N/A, -0- (UDR)
-_DASH = re.compile(r"^\$?\s*(?:[—–-]+|N/?A|-0-)$", re.IGNORECASE)
+# 대시는 유니코드 대시 문자 전체 (‐‑‒–—― U+2010~2015, − U+2212): STLD는 '―'(가로 막대)를 쓴다
+_DASH = re.compile(r"^\$?\s*(?:[\u2010-\u2015\u2212-]+|N/?A|-0-)$", re.IGNORECASE)
 _SUP = "⁽⁾⁰¹²³⁴⁵⁶⁷⁸⁹"  # 위 첨자 각주 "⁽²⁾" (DASH)
 # 이름 뒤 글자 붙은 각주 "(5a, 5b)" (NTAP, #150)도 마커
 _MARKERS = re.compile(rf"\(\d{{1,2}}[a-z]?(?:,\s*\d{{1,2}}[a-z]?)*\)|[*†‡§{_SUP}]")
@@ -380,7 +381,77 @@ def _header_raw(table: ParsedTable) -> _Head | None:
             gap = _year_gap(table, r, head)
             if gap is not None:
                 return r, sorted([*head, (gap, "year")])
+    for r, cells in found:
+        typed = _typed_by_content(table, r, [(c, _key_of(t)) for c, t in cells])
+        if typed is not None:
+            return r, typed
     return None
+
+
+def _column_values(table: ParsedTable, r: int, c: int) -> list[str]:
+    """머리 칸 (r, c)의 격자 범위 아래 값 칸 글자."""
+    grid = table.grid
+    if len(grid) != len(table.rows) or len(grid[r]) != len(table.rows[r]):
+        return []
+    s, e = grid[r][c]
+    return [
+        _txt(table.rows[i][j])
+        for i in range(r + 1, len(table.rows))
+        if len(grid[i]) == len(table.rows[i])
+        for j, (s2, _) in enumerate(grid[i])
+        if s <= s2 < e and _kind(table.rows[i][j]) == "val"
+    ]
+
+
+def _typed_by_content(
+    table: ParsedTable, r: int, head: list[tuple[int, str | None]]
+) -> list[tuple[int, str | None]] | None:
+    """머리말 단어로 Year·Total 열을 못 찾은 SCT 꼴 머리행: 열 내용으로 정한다 (#150).
+
+    - Year: 머리 칸 아래 값이 모두 연도인 열 ("Yr." M&T). 그런 열이 정확히 하나일 때만.
+    - Total: KEY를 모르는 열 중 모든 행에서 구성 항목 합계와 같은 열이 정확히 하나일 때만
+      ("SEC TOTAL" GE, "SEC Total" | "Adjusted SEC Total" Eversource). SCT 열 순서는 규정상
+      (Item 402(c)) Total이 마지막 구성 항목 열이므로 그 오른쪽 열은 보조 합계로 본다.
+    머리말 단어 목록을 늘리지 않고, 칸 내용과 합계 항등식으로 검증된 해석만 받는다.
+    """
+    keys = {k for _, k in head}
+    if not {"name", "salary"} <= keys or ("year" in keys and "total" in keys):
+        return None
+    head = list(head)
+    if "year" not in keys:
+        years = [
+            i
+            for i, (c, k) in enumerate(head)
+            if k is None
+            and (vals := _column_values(table, r, c))
+            and all(_YEAR.match(v) or _year_label(v) for v in vals)
+        ]
+        if len(years) != 1:
+            return None
+        head[years[0]] = (head[years[0]][0], "year")
+    if "total" in keys:
+        return head
+    if sum(1 for _, k in head if k in COMPONENTS) < _MIN_PARTIAL_COMPONENTS:
+        return None  # 합계로 확인할 구성 항목이 모자라다
+    salary_at = next(i for i, (_, k) in enumerate(head) if k == "salary")
+    fits = []
+    for i, (c, k) in enumerate(head):
+        if k is not None or i < salary_at:
+            continue
+        trial = [
+            (cc, "total" if j == i else ("total_supplemental" if j > i and kk is None else kk))
+            for j, (cc, kk) in enumerate(head)
+        ]
+        # 한 칸에 여러 해가 쌓인 표(AMGN)도 나눈 뒤 합계를 본다 (머리행 위치는 그대로)
+        ex = _parse_rows(_unstack(table)[0], _with_parent_keys(table, (r, trial)))
+        summed = [x for x in ex.rows if x.values.get("total") is not None]
+        if (
+            len(summed) >= 2
+            and len(summed) == len(ex.rows)
+            and not any("합계" in x or "Total" in x for x in ex.issues)
+        ):
+            fits.append(trial)
+    return fits[0] if len(fits) == 1 else None
 
 
 # 행 배치: 값 칸 번호 → (머리말 칸 번호, 열 KEY), 각주 마커 칸 → 그 마커가 붙는 값 칸 번호
@@ -675,9 +746,9 @@ def _parse_table(table: ParsedTable) -> CompExtraction:
     return ex
 
 
-def _parse_rows(table: ParsedTable) -> CompExtraction:
+def _parse_rows(table: ParsedTable, head: _Head | None = None) -> CompExtraction:
     ex = CompExtraction(table_doc_id=table.doc_id, section=table.section)
-    head = _header(table)
+    head = head or _header(table)
     if head is None:
         ex.issues.append(f"{table.doc_id}: Year·Total 머리행 없음")
         return ex
@@ -831,6 +902,27 @@ def _sct_candidates(parsed: ParsedDef14A) -> list[ParsedTable]:
     return [t for t in parsed.tables if _sct_like(t) and titled(t)]
 
 
+def _anchored_untitled(
+    parsed: ParsedDef14A,
+) -> tuple[list[ParsedTable], list[CompExtraction]] | None:
+    """제목('Summary Compensation Table')을 못 찾았을 때: SCT 꼴 표 중 XBRL PEO 총보수와 맞는 행이
+    있는 표 (제목이 "2024 Summary Compensation"인 PACCAR, 표 앞 제목이 없는 MPC).
+
+    제목 대신 법정 XBRL 값이 그 표가 SCT임을 보인다. Pro Forma·가정 표는 뺀다.
+    """
+    heads = {s.doc_id: s.heading for s in parsed.sections}
+    tables, results = [], []
+    for t in parsed.tables:
+        texts = [heads.get(t.section_doc_id, ""), t.caption, _title_rows(t)]
+        if not _sct_like(t) or any(_PRO_FORMA.search(x) for x in texts):
+            continue
+        ex = _parse_table(t)
+        if anchor_peo_rows(ex, parsed):
+            tables.append(t)
+            results.append(ex)
+    return (tables, results) if tables else None
+
+
 def _rank(ex: CompExtraction) -> tuple[int, int]:
     return (max((r.year for r in ex.rows), default=0), len(ex.rows))
 
@@ -842,8 +934,12 @@ def extract_sct(parsed: ParsedDef14A, fallback: CompFallback | None = None) -> C
     """
     tables = _sct_candidates(parsed) or parsed.tables_in("SCT")
     if not tables:
-        return CompExtraction(issues=["Summary Compensation Table 섹션·표 없음"])
-    results = [_parse_table(t) for t in tables]
+        anchored = _anchored_untitled(parsed)
+        if anchored is None:
+            return CompExtraction(issues=["Summary Compensation Table 섹션·표 없음"])
+        tables, results = anchored
+    else:
+        results = [_parse_table(t) for t in tables]
     with_rows = [x for x in results if x.rows]
     ex = max(with_rows, key=_rank) if with_rows else results[0]
     if ex.confidence == "low" and fallback is not None:
@@ -1325,6 +1421,10 @@ def enrich_say_on_pay(agenda: AgendaItem, parsed: ParsedDef14A, ex: CompExtracti
     yoy = peo_pay_yoy(ex, parsed)
     facts.update(yoy)
     yoy_year = yoy["ceo_pay_sources"][0]["year"] if yoy else None
+    anchors = anchor_peo_rows(ex, parsed) if yoy else None
+    if anchors:
+        # TSR은 XBRL 회계연도로 찾는다: 1~2월 결산 공시는 SCT '2025' = XBRL 2026 (lululemon·Ross)
+        yoy_year = anchors[0].xbrl_year
     facts.update(pvp_tsr(parsed, yoy_year))
     facts["sct"] = {
         "confidence": ex.confidence,
