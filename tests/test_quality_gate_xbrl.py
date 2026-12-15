@@ -67,6 +67,13 @@ def test_diff_of_exactly_1000_still_matches() -> None:
     assert m.xbrl_reconciliation.status == "matched"
 
 
+def test_peo_found_by_xbrl_value_when_peo_name_differs() -> None:
+    """XBRL PeoName이 어느 SCT 행과도 맞지 않아도(표기 차이) 값이 맞는 행이 하나면 대조한다 (#150)."""
+    m = _meeting(HTML.replace("Jane Roe</ix:nonNumeric>", "Nobody</ix:nonNumeric>"))
+    assert m.xbrl_reconciliation.status == "matched"
+    assert m.xbrl_reconciliation.ceo_total_comp_sct_usd == 10_800_000
+
+
 def _drop_doc(doc_id: str):
     def f(m: MeetingBundle) -> MeetingBundle:
         docs = [d for d in m.documents if d.doc_id != doc_id]
@@ -90,8 +97,11 @@ FAILURES = [
         None,
     ),
     (
+        # 이름도 값도 PEO 행을 가리키지 않는다 (이름만 다르면 값으로 찾는다 → 아래 테스트)
         "peo_not_identifiable",
-        HTML.replace("Jane Roe</ix:nonNumeric>", "Nobody</ix:nonNumeric>"),
+        HTML.replace("Jane Roe</ix:nonNumeric>", "Nobody</ix:nonNumeric>").replace(
+            f"{XBRL_25}10,800,000", f"{XBRL_25}12,345,678"
+        ),
         None,
     ),
     ("sct_total_unparsable", HTML.replace("<td>10,800,000</td>", "<td>n/a</td>"), None),

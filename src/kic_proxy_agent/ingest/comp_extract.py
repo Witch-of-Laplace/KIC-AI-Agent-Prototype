@@ -927,13 +927,255 @@ def _fiscal_year(ctx: Any) -> int | None:
     return fiscal_year_of(ctx.end_date)
 
 
+PEO_TOTAL_TAG = "ecd:PeoTotalCompAmt"
+XBRL_TOLERANCE_USD = 1000.0  # $1,000 초과 차이면 대조 실패
+XBRL_ROUNDING_CAP = 0.005  # 반올림 허용치 상한: 값의 0.5% (decimals 오태그로 아무 값이나 맞지 않게)
+
+
+def xbrl_tolerance(fact: XbrlFact | None) -> float:
+    """대조 허용치: $1,000, XBRL 사실이 반올림 정밀도를 밝히면(decimals=-5 → 10만 단위) 그 반 단위.
+
+    DKNG: SCT 22,621,941 ↔ XBRL 22,600,000 (decimals=-5). 공시가 밝힌 정밀도 안이면 같은 값 (#150).
+    decimals를 잘못 단 사실(-6·-9)로 큰 차이가 맞지 않게 값의 0.5%를 넘지 않는다.
+    """
+    if fact is None or fact.value is None:
+        return XBRL_TOLERANCE_USD
+    try:
+        d = int(fact.decimals) if fact.decimals not in (None, "INF") else None
+    except ValueError:
+        d = None
+    if d is None or d >= 0:
+        return XBRL_TOLERANCE_USD
+    cap = XBRL_ROUNDING_CAP * abs(fact.value)
+    return max(XBRL_TOLERANCE_USD, min(0.5 * 10 ** (-d), cap))
+
+
+def _precision(fact: XbrlFact) -> float:
+    if fact.decimals in (None, "INF"):
+        return float("inf")
+    try:
+        return float(fact.decimals)
+    except ValueError:
+        return float("-inf")
+
+
+_PeoFacts = dict[int, dict[str | None, list[XbrlFact]]]
+
+
+def _peo_total_facts(parsed: ParsedDef14A) -> _PeoFacts:
+    """회계연도 → (IndividualAxis 멤버 또는 None) → 값 있는 ecd:PeoTotalCompAmt 사실.
+
+    0·nil은 '그해 PEO 아님(N/A)'이라 뺀다. IndividualAxis 말고 다른 차원이 붙은 사실도 뺀다.
+    """
+    out: _PeoFacts = {}
+    for f in parsed.facts:
+        if f.name != PEO_TOTAL_TAG or not f.value:
+            continue
+        ctx = parsed.contexts.get(f.context_ref)
+        year = _fiscal_year(ctx)
+        if ctx is None or year is None:
+            continue
+        if ctx.dims and not (
+            len(ctx.dims) == 1 and next(iter(ctx.dims)).endswith(":IndividualAxis")
+        ):
+            continue
+        member = next(iter(ctx.dims.values())) if ctx.dims else None
+        out.setdefault(year, {}).setdefault(member, []).append(f)
+    return out
+
+
+def _peo_values(
+    groups: dict[str | None, list[XbrlFact]],
+) -> list[tuple[str | None, list[XbrlFact]]] | None:
+    """그해 PEO별 (멤버, 사실들 — 가장 정밀한 사실이 첫째). 누구 값인지 정할 수 없으면 None.
+
+    - 같은 PEO의 중복 사실(표마다 반올림만 다름, Booz Allen 15,594,000 / 15,593,759)은 가장 정밀한
+      사실 값의 허용치 안이어야 한다.
+    - 멤버 사실과 차원 없는 사실이 함께 있으면, 차원 없는 사실은 어느 멤버 값의 되풀이일 때만 버린다.
+    """
+    out = []
+    for member, facts in groups.items():
+        facts = sorted(facts, key=_precision, reverse=True)
+        best = facts[0]
+        if any(abs((f.value or 0) - (best.value or 0)) > xbrl_tolerance(f) for f in facts[1:]):
+            return None
+        out.append((member, facts))
+    members = [x for x in out if x[0] is not None]
+    plain = [x for x in out if x[0] is None]
+    if members and plain:
+        values = [m[1][0].value or 0 for m in members]
+        if any(
+            not any(abs((f.value or 0) - v) <= xbrl_tolerance(f) for v in values)
+            for f in plain[0][1]
+        ):
+            return None
+        out = members
+    return out
+
+
+def _merge_same_person(anchors: list[PeoAnchor]) -> list[PeoAnchor] | None:
+    """같은 행을 가리킨 멤버들: 값이 같으면 한 사람을 두 멤버로 태그한 것 (MDT MarthaMember·
+    GeoffMarthaMember 20,084,630) → 하나로. 값이 다른데 같은 행이면 정할 수 없다 (None)."""
+    by_row: dict[int, PeoAnchor] = {}
+    for a in anchors:
+        seen = by_row.get(id(a.row))
+        if seen is None:
+            by_row[id(a.row)] = a
+        elif abs((seen.facts[0].value or 0) - (a.facts[0].value or 0)) > xbrl_tolerance(a.facts[0]):
+            return None
+    return list(by_row.values())
+
+
+def _named_peo_elsewhere(
+    parsed: ParsedDef14A, year: int, rows: list[SctRow], anchors: list[PeoAnchor]
+) -> bool:
+    """XBRL이 그해 PEO로 이름 붙인 사람(ecd:PeoName)이 값으로 찾은 행이 아닌 다른 SCT 행과 맞는가.
+
+    이름은 PEO를 찾는 데 쓰지 않고 모순을 잡는 데만 쓴다: 어느 행과도 맞지 않는 이름은 표기 차이
+    ("Badri"·"Andrew")로 보고 넘기지만, 다른 사람 행과 맞으면 값과 이름이 서로 다른 사람을 가리킨다
+    (OSCR Schlosser 0 태그, SNOW Ramaswamy 값 없음) → 정하지 않는다.
+    """
+    zero = _zero_members(parsed, year)
+    names = []
+    for f in parsed.facts:
+        if f.name != "ecd:PeoName" or not f.text:
+            continue
+        ctx = parsed.contexts.get(f.context_ref)
+        if ctx is None or _fiscal_year(ctx) != year:
+            continue
+        if "NonPeo" in ctx.dims.get("ecd:ExecutiveCategoryAxis", ""):
+            continue
+        if next(iter(ctx.dims.values()), None) in zero:
+            continue  # 그해 0으로 태그된 전임·후임 PEO(LUV Kelly)의 이름은 그해 PEO가 아니다
+        names.append(f.text)
+    anchored = {id(a.row) for a in anchors}
+    return any(
+        id(r) not in anchored and any(peo_name_matches(n, r.name) for n in names) for r in rows
+    )
+
+
+def _zero_members(parsed: ParsedDef14A, year: int) -> set[str]:
+    """그해 ecd:PeoTotalCompAmt가 모두 0인 IndividualAxis 멤버 (그해 PEO 아님으로 태그)."""
+    seen: dict[str, bool] = {}
+    for f in parsed.facts:
+        if f.name != PEO_TOTAL_TAG:
+            continue
+        ctx = parsed.contexts.get(f.context_ref)
+        if ctx is None or _fiscal_year(ctx) != year or len(ctx.dims) != 1:
+            continue
+        axis, member = next(iter(ctx.dims.items()))
+        if axis.endswith(":IndividualAxis"):
+            seen[member] = seen.get(member, True) and f.value == 0
+    return {m for m, z in seen.items() if z}
+
+
+def _nil_members(parsed: ParsedDef14A, year: int) -> bool:
+    """그해 ecd:PeoTotalCompAmt가 모두 nil인 IndividualAxis 멤버가 있는가."""
+    seen: dict[str, bool] = {}
+    for f in parsed.facts:
+        if f.name != PEO_TOTAL_TAG:
+            continue
+        ctx = parsed.contexts.get(f.context_ref)
+        if ctx is None or _fiscal_year(ctx) != year or len(ctx.dims) != 1:
+            continue
+        axis, member = next(iter(ctx.dims.items()))
+        if axis.endswith(":IndividualAxis"):
+            seen[member] = seen.get(member, True) and f.value is None
+    return any(seen.values())
+
+
+def _row_matching(rows: list[SctRow], fact: XbrlFact) -> list[SctRow]:
+    tol = xbrl_tolerance(fact)
+    return [
+        r
+        for r in rows
+        if (t := r.values.get("total")) is not None
+        and t.amount is not None
+        and abs(t.amount - (fact.value or 0)) <= tol
+    ]
+
+
+class PeoAnchor(BaseModel):
+    """XBRL 값으로 찾은 PEO 한 명: SCT 행, IndividualAxis 멤버(없으면 None), 그해 사실(가장 정밀한 것이 첫째)."""
+
+    model_config = {"arbitrary_types_allowed": True}
+    row: SctRow
+    member: str | None
+    facts: list[XbrlFact]
+    xbrl_year: int
+
+
+def anchor_peo_rows(ex: CompExtraction, parsed: ParsedDef14A) -> list[PeoAnchor] | None:
+    """XBRL ecd:PeoTotalCompAmt 값으로 SCT의 PEO 행을 찾는다.
+
+    PVP 표의 'SCT Total for PEO'는 규정상(Item 402(v)) SCT Total과 같은 값이라, 이름 표기
+    ("Badri"↔"Badrinarayanan", "John"↔"J.")나 연도 표기에 기대지 않고 행을 정할 수 있다.
+    XBRL 최근 회계연도의 PEO마다 SCT 최근 연도 행 중 Total이 허용치 안에서 맞는 행이 정확히 하나여야
+    한다. 1~2월에 끝나는 52/53주 회계연도를 시작 연도로 부르는 공시(lululemon·Ross: 2025-02-01에 끝난
+    해 = SCT '2024')는 XBRL 연도가 하나 크다 — 그때는 전년 값도 같은 사람의 SCT 전년 행과 맞아야
+    한다 (연도 정렬 확인). 정할 수 없으면 None (이름 기준 방식으로 넘어간다).
+    값으로 행을 고르므로 이 행의 Total 대조는 자명하다 — 추출 검증은 구성 항목 합계(_check)가 맡는다.
+    """
+    if not ex.rows:
+        return None
+    by_year = _peo_total_facts(parsed)
+    if not by_year:
+        return None
+    latest = max(by_year)
+    if _nil_members(parsed, latest):
+        return None  # 값이 nil인 PEO 멤버: 일부 기간 PEO였을 수 있다 (SNOW) → 이름 기준 방식이 판단
+    ys = max(r.year for r in ex.rows)
+    offset = latest - ys
+    if offset not in (0, 1):
+        return None
+    reps = _peo_values(by_year[latest])
+    if not reps:
+        return None
+    rows = [r for r in ex.rows if r.year == ys]
+    anchors = []
+    for member, facts in reps:
+        hit = _row_matching(rows, facts[0])
+        if len(hit) != 1:
+            return None
+        anchors.append(PeoAnchor(row=hit[0], member=member, facts=facts, xbrl_year=latest))
+    anchors = _merge_same_person(anchors)
+    if anchors is None:
+        return None
+    if _named_peo_elsewhere(parsed, latest, rows, anchors):
+        return None
+    if offset and not _prior_year_agrees(ex, by_year.get(ys, {}), anchors, ys):
+        return None
+    return anchors
+
+
+def _prior_year_agrees(
+    ex: CompExtraction, prior: dict[str | None, list[XbrlFact]], anchors: list[PeoAnchor], ys: int
+) -> bool:
+    """연도 표기가 하나 어긋난 공시: 적어도 한 PEO의 XBRL 전년 값이 그 사람 SCT 전년 행과 맞고,
+    어긋나는 PEO는 없다."""
+    agreed = False
+    for a in anchors:
+        prev_facts = prior.get(a.member)
+        prev_row = next((r for r in ex.rows if r.name == a.row.name and r.year == ys - 1), None)
+        if not prev_facts or prev_row is None:
+            continue
+        if not _row_matching([prev_row], prev_facts[0]):
+            return False
+        agreed = True
+    return agreed
+
+
 def peo_rows(ex: CompExtraction, parsed: ParsedDef14A) -> list[SctRow]:
     """PEO로 보이는 SCT 행 중 최근 연도 행 전부 (같은 해 PEO가 여럿이면 여럿, #85).
 
+    XBRL PEO 총보수 값으로 행을 정할 수 있으면 그 행(anchor_peo_rows). 아니면
     PEO는 XBRL ecd:PeoName, 없으면 CEO 직함으로만 찾는다. ecd:PeoName은 "Mr. Cook"·"Lisa Su"처럼
     줄여 쓰므로 경칭·이니셜을 뺀 단어가 모두 SCT 이름에 있으면 같은 사람으로 본다.
     PeoName context의 회계연도가 SCT 행 연도와 같으면 그 해 이름만 쓴다.
     """
+    anchors = anchor_peo_rows(ex, parsed)
+    if anchors:
+        return [a.row for a in anchors]
     amt_years_by_indiv: dict[str, set[int]] = {}
     for f in parsed.facts:
         if f.name != "ecd:PeoTotalCompAmt":
