@@ -92,7 +92,9 @@ uv run python app/demo_cache.py --bundle-from data/cache/demo  # data/demo_cache
 |---|---|---|
 | `POSTGRES_PASSWORD` | 예 | DB 비밀번호. 앱의 `DATABASE_URL`에 그대로 들어가므로 `@ : / # % ?` 없이 만든다 (예: `openssl rand -hex 24`) |
 | `POSTGRES_USER`, `POSTGRES_DB` | 아니오 | 기본 `kic` |
-| `KIC_REVIEWERS` | 권장 | 승인 담당자 목록, 쉼표 구분 (#183) |
+| `KIC_REVIEWERS` | 권장 | 승인 담당자 목록, 쉼표 구분 (#183). 역할은 `이름:approver`(승인자)·`author`(작성자)·`viewer`(열람자), 없으면 승인자 (#190) |
+| `KIC_DUAL_APPROVAL` | 운영 권장 | `1`이면 Tier 1 안건은 작성자와 다른 승인자가 2차 승인해야 선례로 확정 (#190) |
+| `KIC_NOTIFY_WEBHOOK` / `KIC_NOTIFY_EMAIL_TO`·`KIC_SMTP_*` | 선택 | 대기열 분석 뒤 승인 대기 알림(https 웹훅·메일) (#190) |
 | `SEC_USER_AGENT` | 온라인 수집 시 | SEC가 요구하는 "이름 연락처" 문자열. '캐시만 사용'이면 없어도 된다 |
 | `KIC_APP_LLM` | 아니오 | 기본 `mock`(토큰 0). `real`이면 실제 LLM을 쓰고 LLM 키 변수도 넣어야 한다 |
 

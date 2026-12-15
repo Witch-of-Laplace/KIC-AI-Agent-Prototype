@@ -34,14 +34,45 @@ class ApprovalError(ValueError):
 DEFAULT_REVIEWER = "스튜어드십 담당자"
 
 
-def reviewer_options(raw: str | None) -> list[str]:
-    """담당자 목록 (#183): `KIC_REVIEWERS`처럼 쉼표로 구분한 이름. 비면 기본 담당자 하나."""
-    names: list[str] = []
+# 권한 역할 (#190): 열람자는 보기만, 작성자는 결정 저장, 승인자는 결정 저장 + 2차 승인
+VIEWER, AUTHOR, APPROVER = "viewer", "author", "approver"
+ROLES = (VIEWER, AUTHOR, APPROVER)
+_ROLE_ALIASES = {
+    "viewer": VIEWER, "열람자": VIEWER, "author": AUTHOR, "작성자": AUTHOR,
+    "approver": APPROVER, "승인자": APPROVER,
+}  # fmt: skip
+
+
+def reviewer_roles(raw: str | None) -> dict[str, str]:
+    """`KIC_REVIEWERS` → {이름: 역할}. "김영건:approver,박승호:작성자,감사팀:viewer"처럼 쓴다.
+
+    역할을 적지 않은 이름은 승인자다 (#183 이전 설정 그대로 모두가 결정·승인 가능).
+    모르는 역할 이름은 가장 좁은 열람자로 본다. 비면 기본 담당자 하나(승인자).
+    """
+    roles: dict[str, str] = {}
     for part in (raw or "").split(","):
-        name = " ".join(part.split())
-        if name and name not in names:
-            names.append(name)
-    return names or [DEFAULT_REVIEWER]
+        name, _, role = part.partition(":")
+        name = " ".join(name.split())
+        if not name or name in roles:
+            continue
+        role = role.strip().lower()
+        roles[name] = _ROLE_ALIASES.get(role, VIEWER) if role else APPROVER
+    return roles or {DEFAULT_REVIEWER: APPROVER}
+
+
+def reviewer_options(raw: str | None) -> list[str]:
+    """담당자 목록 (#183): `KIC_REVIEWERS`처럼 쉼표로 구분한 이름(역할 표기 제외). 비면 기본 담당자 하나."""
+    return list(reviewer_roles(raw))
+
+
+def can_decide(role: str | None) -> bool:
+    """결정(승인·수정·재조사 지시)을 저장할 수 있는가."""
+    return role in (AUTHOR, APPROVER)
+
+
+def second_approver_options(raw: str | None, author: str) -> list[str]:
+    """2차 승인자로 고를 수 있는 사람: 승인자 역할이면서 작성자가 아닌 사람."""
+    return [n for n, r in reviewer_roles(raw).items() if r == APPROVER and n != author]
 
 
 DUAL_APPROVAL_ENV = "KIC_DUAL_APPROVAL"
