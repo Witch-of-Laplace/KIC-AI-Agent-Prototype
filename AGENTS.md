@@ -17,14 +17,9 @@ GEMINI.md는 만들지 않는다. 규칙을 다른 파일에 복제하지 않는
 - 테스트: `uv run pytest` / 데모: `uv run python scripts/run_demo.py`
 - 정리: `uv run ruff check --fix <파일> && uv run ruff format <파일>`
 
-## 담당
-- 김영건 (블록 1~5, 10, 12 화면, 13 출력, 저장소):
-  `src/kic_proxy_agent/tools/sec_ingest.py`, `src/kic_proxy_agent/ingest/`, `src/kic_proxy_agent/engine/`,
-  `src/kic_proxy_agent/tools/memory.py`, `src/kic_proxy_agent/db/`, `app/`
-- 박승호 (블록 6~9, 11, 재계획 그래프, LLM, 평가):
-  `src/kic_proxy_agent/graph/agenda_graph.py`, `src/kic_proxy_agent/llm/`, `src/kic_proxy_agent/tools/retrieval.py`, `eval/`
-- 공동 (고치기 전에 상대에게 알린다): `src/kic_proxy_agent/schemas.py`, `src/kic_proxy_agent/graph/meeting_graph.py`,
-  `src/kic_proxy_agent/graph/state.py`, `config/`, `data/samples/`, `tests/`, `scripts/`, `docs/`
+## 협업 (공동 소유)
+- 전체 파일은 김영건·박승호가 공동으로 수정·관리한다 (폴더별 담당 제한·`integration` 라벨 구분 없음).
+- 큰 구조 변경이나 `schemas.py`·`config/` 변경 전에는 이슈나 메시지로 상대에게 알린다.
 
 ## 작업 시작 전에 읽을 것
 1. 맡은 이슈 (`gh issue view <번호>`)
@@ -45,9 +40,8 @@ GEMINI.md는 만들지 않는다. 규칙을 다른 파일에 복제하지 않는
 ## 브랜치·PR
 - 브랜치 이름과 커밋은 GitHub 이슈 번호를 쓴다: `feat/<번호>-<짧은이름>`, Conventional Commits.
 - PR은 400줄 이하 (`data/`, lock 파일 제외). 같은 블록의 작은 이슈는 PR 하나로 함께 닫아도 된다.
-- 본인 담당 파일만 바꾸고 CI가 통과하면 바로 본인이 머지한다. 상대는 24시간 안에 훑고, 문제는 이슈로 남긴다.
+- CI가 통과하면 바로 본인이 머지한다. 상대는 24시간 안에 훑고, 문제는 이슈로 남긴다.
 - 머지 전 상대 승인이 필요한 경우: `schemas.py` 필드 이름 변경·삭제·타입 변경, `AGENTS.md` 변경.
-- 두 사람 코드를 같이 고치는 통합 작업은 PR에 `integration` 라벨을 붙인다. 이때만 상대 담당 파일을 고칠 수 있다.
 - CI가 빨간불이면 머지하지 않는다.
 
 ## 데이터 형식(schemas.py) 변경
@@ -61,5 +55,4 @@ GEMINI.md는 만들지 않는다. 규칙을 다른 파일에 복제하지 않는
 ## 금지
 - `.env` 읽기·출력·커밋
 - `main` 직접 push
-- `integration` 라벨 없이 상대 담당 파일 수정
 - 투표를 실제로 제출하는 기능 추가
