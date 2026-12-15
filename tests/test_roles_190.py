@@ -26,6 +26,25 @@ def test_permissions() -> None:
     assert ap.can_decide(ap.AUTHOR) and ap.can_decide(ap.APPROVER)
     raw = "김:approver,박:author,이:approver"
     assert ap.second_approver_options(raw, "김") == ["이"]  # 본인·작성자 역할 제외
+    assert ap.second_approver_options(None, "누구") == []  # 기본 이름은 실제 사람이 아님
+
+
+def test_login_user_role(monkeypatch) -> None:
+    import sys
+    from pathlib import Path
+
+    import pytest
+
+    pytest.importorskip("streamlit")
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
+    import streamlit_app as app
+
+    monkeypatch.delenv("KIC_REVIEWERS", raising=False)
+    assert app._role_of("anyone@kic") == ap.APPROVER  # 목록이 없으면 #183처럼 모두 승인자
+    monkeypatch.setenv("KIC_REVIEWERS", "kim@kic:author")
+    assert app._role_of("kim@kic") == ap.AUTHOR
+    assert app._role_of("stranger@kic") == ap.VIEWER  # 목록에 없는 로그인 사용자
+    assert app._role_of(None) is None
 
 
 def _app(monkeypatch, tmp_path, reviewers: str, dual: bool):
@@ -62,6 +81,7 @@ def test_viewer_cannot_save(monkeypatch, tmp_path) -> None:
     box = next(t for t in at.text_area if t.key.startswith("rat_AG-04@"))
     box.input("감사인 비감사 보수 확인").run()
     assert _approve_button(at, "AG-04").disabled
+    assert next(b for b in at.button if b.key.startswith("reinv_AG-04@")).disabled
 
 
 def test_tier1_needs_second_approver_when_dual_on(monkeypatch, tmp_path) -> None:

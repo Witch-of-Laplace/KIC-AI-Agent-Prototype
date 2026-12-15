@@ -71,7 +71,10 @@ def can_decide(role: str | None) -> bool:
 
 
 def second_approver_options(raw: str | None, author: str) -> list[str]:
-    """2차 승인자로 고를 수 있는 사람: 승인자 역할이면서 작성자가 아닌 사람."""
+    """2차 승인자로 고를 수 있는 사람: 승인자 역할이면서 작성자가 아닌 사람.
+    목록을 정하지 않았으면 없다 (기본 이름 '스튜어드십 담당자'는 실제 사람이 아니다)."""
+    if not (raw or "").strip():
+        return []
     return [n for n, r in reviewer_roles(raw).items() if r == APPROVER and n != author]
 
 

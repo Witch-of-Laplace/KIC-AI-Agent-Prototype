@@ -495,13 +495,25 @@ def _widget_ns(cfg, state) -> str:
     return f"{state['meeting'].meeting_id}:{thread}"
 
 
+def _cannot_save() -> bool:
+    """담당자가 없거나 열람자면 결정·답변을 저장할 수 없다 (#183, #190)."""
+    reviewer = st.session_state.get("reviewer_name")
+    return reviewer is None or not can_decide(_role_of(reviewer))
+
+
 def _render_questions(graph, cfg, state, readonly: bool = False) -> None:
     """Block 6·7 담당자 질문: 답변을 받아 해당 안건만 Block 6 재계획으로 재개."""
     st.warning("공개 자료만으로 판단할 수 없는 안건이 있습니다. 아래 질문에 답해 주세요.")
     answers = {}
     for aid, question in state["pending_human_questions"].items():
         answers[aid] = st.text_area(f"{aid} · {question}", key=f"qa_{aid}@{_widget_ns(cfg, state)}")
-    if st.button("답변 제출", disabled=readonly or not all(a.strip() for a in answers.values())):
+    locked = not readonly and _cannot_save()
+    if locked:
+        st.caption(":orange[담당자(열람자 제외)를 정해야 답변을 제출할 수 있습니다.]")
+    if st.button(
+        "답변 제출",
+        disabled=readonly or locked or not all(a.strip() for a in answers.values()),
+    ):
         resume = {aid: ans.strip() for aid, ans in answers.items()}
         st.session_state.state = graph.invoke(Command(resume=resume), config=cfg)
         st.rerun()
@@ -944,6 +956,11 @@ def _render_state(graph, cfg, state, readonly: bool) -> None:
                 check_tier = min(int(res.final_tier), int(tier_override))
                 if needs_second_approval(check_tier, HumanAction.APPROVE, enabled=dual):
                     picks = second_approver_options(os.environ.get(REVIEWERS_ENV), reviewer or "")
+                    if not picks:
+                        st.error(
+                            f"2차 승인자로 고를 사람이 없습니다. {REVIEWERS_ENV}에 승인자를 "
+                            "2명 이상 지정하세요 (예: 김영건:approver,박승호:approver)."
+                        )
                     second = st.selectbox(
                         "2차 승인자 (Tier 1 안건, 작성자와 다른 승인자)",
                         options=[None, *picks],
