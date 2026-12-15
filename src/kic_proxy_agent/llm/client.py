@@ -165,7 +165,7 @@ def _to_float(val: Any) -> float | None:
 
 
 _CLAIM_YOY_RE = re.compile(
-    r"(?:([+-]?\d+(?:\.\d+)?)\s*%\s*YoY|YoY\s*([+-]?\d+(?:\.\d+)?)\s*%)",
+    r"(?:([+-]?\d+(?:,\d{3})*(?:\.\d+)?)\s*%\s*YoY|YoY\s*([+-]?\d+(?:,\d{3})*(?:\.\d+)?)\s*%)",
     re.IGNORECASE,
 )
 _YOY_THRESHOLD_PRE_RE = re.compile(
@@ -237,7 +237,9 @@ def check_numeric_consistency(
                 if not matches:
                     continue
                 parsed_vals = [
-                    v for m in matches if (v := _to_float(m.group(1) or m.group(2))) is not None
+                    v
+                    for m in matches
+                    if (v := _to_float((m.group(1) or m.group(2)).replace(",", ""))) is not None
                 ]
                 if any(abs(v - expected_yoy) <= 1.5 for v in parsed_vals):
                     continue
@@ -246,7 +248,7 @@ def check_numeric_consistency(
                     post = cl.statement[m.end() : min(len(cl.statement), m.end() + 16)]
                     if _YOY_THRESHOLD_PRE_RE.search(pre) or _YOY_THRESHOLD_POST_RE.search(post):
                         continue
-                    stated = _to_float(m.group(1) or m.group(2))
+                    stated = _to_float((m.group(1) or m.group(2)).replace(",", ""))
                     if stated is not None and abs(stated - expected_yoy) > 1.5:
                         action = (
                             RepairAction.RECALCULATE

@@ -402,9 +402,93 @@ _AMBIGUOUS_2CHAR_TICKERS = frozenset(
     ]
 )
 _TITLE_CUT_RE = re.compile(
-    r"\b(?:chairman|chair|president|chief|executive|officer|ceo|cfo|coo|cto|former|vice|senior|"
-    r"evp|svp|board|director|founder|principal|interim|acting|managing)\b",
+    r"\b(?:(?:co[\s-]+)?(?:chairman|chair|president|chief|executive|officer|ceo|cfo|coo|cto|"
+    r"founder|principal|managing)|former|vice|senior|evp|svp|board|director|interim|acting|"
+    r"technoking)\b",
     re.IGNORECASE,
+)
+_NAME_SUFFIX_RE = re.compile(
+    r"(?:,\s*|\s+)(?:M\.?D\.?|Ph\.?D\.?|J\.?D\.?|M\.?B\.?A\.?|C\.?P\.?A\.?|Esq\.?|Jr\.?|Sr\.?|II|III|IV)(?=\b|[.,\s]|$)",
+    re.IGNORECASE,
+)
+_SURNAME_PARTICLES = frozenset(
+    {"van", "von", "de", "del", "della", "la", "le", "di", "da", "st", "st."}
+)
+_AMBIGUOUS_SURNAMES = frozenset(
+    {
+        "april",
+        "august",
+        "banks",
+        "base",
+        "bell",
+        "best",
+        "black",
+        "blue",
+        "board",
+        "bond",
+        "brown",
+        "case",
+        "cash",
+        "chair",
+        "cross",
+        "east",
+        "fair",
+        "field",
+        "ford",
+        "gold",
+        "good",
+        "grant",
+        "gray",
+        "green",
+        "grey",
+        "gross",
+        "hall",
+        "head",
+        "high",
+        "hill",
+        "july",
+        "june",
+        "king",
+        "lake",
+        "lane",
+        "lead",
+        "long",
+        "major",
+        "march",
+        "mark",
+        "north",
+        "page",
+        "park",
+        "power",
+        "price",
+        "real",
+        "rice",
+        "rich",
+        "right",
+        "rose",
+        "sharp",
+        "short",
+        "silver",
+        "smart",
+        "snow",
+        "south",
+        "star",
+        "steel",
+        "stock",
+        "stone",
+        "strong",
+        "swift",
+        "tower",
+        "ward",
+        "well",
+        "west",
+        "white",
+        "will",
+        "wolf",
+        "wood",
+        "woods",
+        "young",
+    }
 )
 _HONORIFIC_RE = re.compile(r"^(?:mr|ms|mrs|dr|prof)\.?\s+", re.IGNORECASE)
 _URL_RE = re.compile(
@@ -486,12 +570,13 @@ def _company_aliases(company_name: str) -> list[str]:
 
 
 def _clean_person_name(raw: str) -> str:
-    """직함·경칭을 걷어낸 순수 인명(2단어 이상)."""
+    """직함·경칭·학위 접미사를 걷어낸 순수 인명(2단어 이상)."""
     text = re.sub(r"\s+", " ", raw).strip()
     if m := _TITLE_CUT_RE.search(text):
         text = text[: m.start()]
+    text = _NAME_SUFFIX_RE.sub("", text)
     text = _HONORIFIC_RE.sub("", text).strip(" ,;:-()")
-    parts = [p for p in text.split() if len(p.strip(".")) >= 1]
+    parts = [p.strip(",") for p in text.split() if len(p.strip(".,")) >= 1]
     return " ".join(parts) if len(parts) >= 2 else ""
 
 
@@ -507,24 +592,45 @@ def _extract_executive_names(meeting: MeetingBundle) -> list[str]:
     return list(dict.fromkeys(c for r in raw_names if (c := _clean_person_name(r))))
 
 
+def _escape_person(term: str) -> str:
+    return re.sub(r"['’]", "['’]", re.escape(term))
+
+
 def _compile_people_regex(names: list[str]) -> re.Pattern[str] | None:
-    """임원 실명 변형(전체명·First Last·Mr./Ms./Dr. Last)을 단일 정규식으로 컴파일한다."""
-    terms: list[str] = []
+    """임원 실명 변형(전체명·First Last·경칭+성·비모호 단독 성)을 단일 정규식으로 컴파일한다."""
+    ci_terms: list[str] = []
     honorific_lasts: list[str] = []
+    standalone_lasts: list[str] = []
     for name in names:
         toks = [t.strip(",") for t in name.split() if t.strip(",")]
         if len(toks) < 2:
             continue
-        terms.append(re.escape(name))
+        ci_terms.append(_escape_person(name))
+        last = toks[-1]
+        compound_last = (
+            f"{toks[-2]} {last}"
+            if len(toks) >= 3 and toks[-2].lower() in _SURNAME_PARTICLES
+            else None
+        )
         if len(toks) >= 3:
-            terms.append(re.escape(f"{toks[0]} {toks[-1]}"))
-        if len(toks[-1]) >= 3:
-            honorific_lasts.append(re.escape(toks[-1]))
-    parts = sorted(set(terms), key=lambda s: (-len(s), s))
+            ci_terms.append(_escape_person(f"{toks[0]} {compound_last or last}"))
+        if len(last) >= 3:
+            honorific_lasts.append(_escape_person(compound_last or last))
+        if compound_last and len(last) >= 4:
+            standalone_lasts.append(_escape_person(compound_last))
+        if len(last) >= 4 and last[0].isupper() and last.lower() not in _AMBIGUOUS_SURNAMES:
+            standalone_lasts.append(_escape_person(last))
+    branches: list[str] = []
+    ci_parts = sorted(set(ci_terms), key=lambda s: (-len(s), s))
     if honorific_lasts:
         ordered_lasts = sorted(set(honorific_lasts), key=lambda s: (-len(s), s))
-        parts.append(rf"(?:Mr|Ms|Mrs|Dr)\.?\s+(?:{'|'.join(ordered_lasts)})")
-    return re.compile(rf"(?<!\w)(?:{'|'.join(parts)})(?!\w)", re.IGNORECASE) if parts else None
+        ci_parts.append(rf"(?:Mr|Ms|Mrs|Dr)\.?\s+(?:{'|'.join(ordered_lasts)})")
+    if ci_parts:
+        branches.append(rf"(?i:{'|'.join(ci_parts)})")
+    if standalone_lasts:
+        ordered_standalone = sorted(set(standalone_lasts), key=lambda s: (-len(s), s))
+        branches.append(rf"(?:{'|'.join(ordered_standalone)})")
+    return re.compile(rf"(?<!\w)(?:{'|'.join(branches)})(?!\w)") if branches else None
 
 
 def anonymize_meeting_for_eval(
@@ -748,17 +854,10 @@ def audit_anonymization_leaks(
         leaks.append("url_in_docs")
     if "@" in doc_text and _EMAIL_RE.search(doc_text):
         leaks.append("email_in_docs")
-    if check_people and (
-        pname := next(
-            (
-                n
-                for n in _extract_executive_names(raw)
-                if re.search(rf"(?<!\w){re.escape(n)}(?!\w)", corpus, re.IGNORECASE)
-            ),
-            None,
-        )
-    ):
-        leaks.append(f"exec_name:{pname}")
+    if check_people:
+        people_re = _compile_people_regex(_extract_executive_names(raw))
+        if people_re is not None and (m := people_re.search(corpus)):
+            leaks.append(f"exec_name:{m.group(0)}")
     return leaks
 
 
@@ -1023,7 +1122,7 @@ def run_agenda_eval(
                     case_cost = 0.0
                 ev_docs = {e.doc_id for e in res.evidences if e.snippet.strip()}
                 ok, _ = validate_citations_deterministic(
-                    res.selected_draft, ev_docs or valid_docs, valid_rules
+                    res.selected_draft, ev_docs & valid_docs, valid_rules
                 )
                 total_c = max(1, len(res.selected_draft.claims))
                 conf = min(1.0, max(0.0, float(res.audit.confidence)))

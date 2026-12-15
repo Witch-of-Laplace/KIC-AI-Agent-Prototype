@@ -526,6 +526,44 @@ def test_model_reliability_evidence_guard_claim_numeric_and_mock_truthfulness(
     )
     assert check_numeric_consistency(ag, None, draft=benign) is None
 
+    # 4) 천 단위 쉼표가 포함된 YoY 수치(예: 3,964.64% YoY)는 쉼표 제거 후 정확히 대조한다
+    ag_surge = ag.model_copy(
+        update={
+            "extracted_facts": {
+                **ag.extracted_facts,
+                "ceo_pay_prev_usd": 1_000_000,
+                "ceo_pay_curr_usd": 40_646_400,
+                "ceo_pay_yoy_pct": 3964.64,
+            }
+        }
+    )
+    comma_ok = drafts[0].model_copy(
+        update={
+            "claims": [
+                Claim(
+                    statement="CEO 총보수가 +3,964.64% YoY 급증(YoY 3,964.64%)함.",
+                    evidence_ids=["SEC-SCT-TABLE-1"],
+                    rule_ids=["L1-COMP-01"],
+                )
+            ]
+        }
+    )
+    assert check_numeric_consistency(ag_surge, None, draft=comma_ok) is None
+    comma_bad = drafts[0].model_copy(
+        update={
+            "claims": [
+                Claim(
+                    statement="CEO 총보수가 1,500.00% YoY 증가함.",
+                    evidence_ids=["SEC-SCT-TABLE-1"],
+                    rule_ids=["L1-COMP-01"],
+                )
+            ]
+        }
+    )
+    err_comma = check_numeric_consistency(ag_surge, {"ceo_pay_yoy_pct": 3964.64}, draft=comma_bad)
+    assert err_comma is not None and err_comma.repair_action == RepairAction.REDRAFT
+    assert "+1500.0%" in err_comma.notes
+
 
 def test_self_consistency_caps_overconfident_split_draft_and_audit(tmp_path: Path) -> None:
     """Tier 1 다중 샘플(2:1 분열) 시 selected_draft와 audit 확신도가 합의율(0.6667)로 보정된다."""

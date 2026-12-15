@@ -124,6 +124,10 @@ _IMG_NEG = re.compile(
     r"(?:^|[\s_/-])(?:cross|no|false|not[\s_-]?independent|unchecked)(?:\b|[._-])",
     re.IGNORECASE,
 )
+_IMG_POS = re.compile(
+    r"(?:(?:^|[\s_/-])(?:yes|true|indep(?:endent)?)|check(?:mark)?|tick(?![a-z]))(?:\b|[._-])",
+    re.IGNORECASE,
+)
 _IMG_CHAIR = re.compile(
     r"(?:^|[\s_/-])(?:committee[\s_-]*)?(?:co-?)?chair(?:man|person)?(?:\b|[._-])",
     re.IGNORECASE,
@@ -661,6 +665,13 @@ def _read_table(
         for ri, r, _, ok in body
         if ok and (cell(ri, r, j) or imgs_at(ri, r, j))
     }
+    indep_blank = {
+        j
+        for j, k in cols.items()
+        if k == "indep"
+        for ri, r, _, ok in body
+        if ok and not cell(ri, r, j) and not imgs_at(ri, r, j)
+    }
     legend = _table_img_legend(rows, cell_imgs, hi, nj)
 
     def matrix_val(ri: int, row: list[str], j: int) -> str:
@@ -727,17 +738,21 @@ def _read_table(
             if kind == "indep":
                 low = v.lower()
                 ims = imgs_at(ri, row, j) if not v else []
-                val = (
-                    True
-                    if low in _YES
-                    else False
-                    if low in {"no", "n"}
-                    else (not any(_IMG_NEG.search(f"{i.alt} {i.src}") for i in ims))
-                    if ims
-                    else False
-                    if j in marked
-                    else None
-                )
+                if low in _YES:
+                    val: bool | None = True
+                elif low in {"no", "n"}:
+                    val = False
+                elif ims:
+                    if any(_IMG_NEG.search(f"{i.alt} {i.src}") for i in ims):
+                        val = False
+                    elif j in indep_blank or any(_IMG_POS.search(f"{i.alt} {i.src}") for i in ims):
+                        val = True
+                    else:
+                        val = None
+                elif j in marked:
+                    val = False
+                else:
+                    val = None
                 if val is not None:
                     _set(rec, "is_independent", val, src)
             elif kind == "boards":

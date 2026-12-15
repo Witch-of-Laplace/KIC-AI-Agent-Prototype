@@ -992,7 +992,7 @@ class RealAgentLLMClient:
         rules: set[str] = args[4] if len(args) > 4 else kwargs["valid_rule_ids"]
         # 기획서 p.6 환각 방지 하드 가드 1: 읽히지 않았거나 본문이 빈 문서·없는 조항 ID 인용 차단
         non_empty_ev_ids = {e.doc_id for e in evs if e.snippet.strip()}
-        effective_docs = (docs & non_empty_ev_ids) or docs
+        effective_docs = docs & non_empty_ev_ids
         ok, invalid = validate_citations_deterministic(draft, effective_docs, rules)
         if not ok:
             return s.AuditResult(

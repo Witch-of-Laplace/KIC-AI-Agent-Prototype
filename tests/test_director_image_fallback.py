@@ -47,6 +47,30 @@ def test_stage1_indep_column_images_mark_true_and_blank_false_with_negative_guar
     assert ext.get("Carol Jones").is_independent is False
     assert ext.get("Bob Executive").is_independent is False
 
+    # 모든 행이 긍정/부정 표식 없는 불투명 이미지로 채워진 경우 독립으로 단정하지 않고 None 보류
+    html_opaque_full = (
+        "<html><body><p><b>PROPOSAL 1: ELECTION OF DIRECTORS</b></p>"
+        "<table><tr><th>Nominee</th><th>Age</th><th>Independent</th></tr>"
+        "<tr><td>Alice Smith</td><td>60</td><td><img src='g01.jpg' alt='LOGO'/></td></tr>"
+        "<tr><td>Bob Executive</td><td>58</td><td><img src='g02.jpg' alt='LOGO'/></td></tr>"
+        "</table></body></html>"
+    )
+    ext_o = extract_directors(parse_def14a(html_opaque_full))
+    assert ext_o.get("Alice Smith").is_independent is None
+    assert ext_o.get("Bob Executive").is_independent is None
+
+    # 모든 행에 이미지가 있어도 명시적 긍정/부정 표식(check/cross)이 있으면 판별한다
+    html_explicit_full = (
+        "<html><body><p><b>PROPOSAL 1: ELECTION OF DIRECTORS</b></p>"
+        "<table><tr><th>Nominee</th><th>Age</th><th>Independent</th></tr>"
+        "<tr><td>Alice Smith</td><td>60</td><td><img src='g01_tick.jpg' alt='LOGO'/></td></tr>"
+        "<tr><td>Bob Executive</td><td>58</td><td><img src='g02_cross.jpg' alt='LOGO'/></td></tr>"
+        "</table></body></html>"
+    )
+    ext_e = extract_directors(parse_def14a(html_explicit_full))
+    assert ext_e.get("Alice Smith").is_independent is True
+    assert ext_e.get("Bob Executive").is_independent is False
+
 
 def test_stage1_matrix_chair_icon_via_alt_and_legend_src_matching() -> None:
     html_alt = (

@@ -68,8 +68,12 @@ def test_role_routing_and_partial_fallback(monkeypatch: pytest.MonkeyPatch) -> N
     drafts = mock.draft_votes(ag, plan, [], [], [], rules)
     valid_docs = {d for c in drafts[0].claims for d in c.evidence_ids}
     valid_rules = {r for c in drafts[0].claims for r in c.rule_ids}
+    evs = [
+        EvidenceItem(doc_id=d, section="SCT", page=1, kind="table", snippet="CEO pay evidence")
+        for d in sorted(valid_docs)
+    ]
     audit, syn = (
-        mock.audit_draft(ag, drafts[0], [], valid_docs, valid_rules, 0),
+        mock.audit_draft(ag, drafts[0], evs, valid_docs, valid_rules, 0),
         mock.check_meeting_synthesis(mtg, {}),
     )
 
@@ -90,7 +94,7 @@ def test_role_routing_and_partial_fallback(monkeypatch: pytest.MonkeyPatch) -> N
         },
     )
     assert isinstance(cli.plan_investigation(ag, pre, rules, bgt, [], []), InvestigationPlan)
-    assert isinstance(cli.audit_draft(ag, drafts[0], [], valid_docs, valid_rules, 0), AuditResult)
+    assert isinstance(cli.audit_draft(ag, drafts[0], evs, valid_docs, valid_rules, 0), AuditResult)
     assert cli.extract_json("extract", "table") == {"ceo_pay": 12000000}
     assert [r for r, _ in seen] == ["claude", "gpt", "mini"] and cli.cost_tracker.summary()[
         "total_cost_krw"
@@ -155,6 +159,18 @@ def test_live_audit_hard_guard_and_untrusted_evidence_wrapper(
     assert not res.passed
     assert res.failure_type == AuditFailureType.INVALID_CITATION
     assert res.repair_action == RepairAction.REDRAFT
+    assert gpt_calls == 0
+
+    # 근거가 비었거나 공백뿐이면 전체 문서 목록으로 fallback하지 않고 미조회 인용을 차단한다
+    valid_doc_claim = draft.claims[0].model_copy(
+        update={"evidence_ids": ["DOC-1"], "rule_ids": ["L1-COMP-01"]}
+    )
+    valid_doc_draft = draft.model_copy(update={"claims": [valid_doc_claim]})
+    blank_ev = EvidenceItem(doc_id="DOC-1", section="SCT", page=10, kind="table", snippet="   ")
+    for empty_evs in ([], [blank_ev]):
+        empty_res = cli.audit_draft(ag, valid_doc_draft, empty_evs, {"DOC-1"}, {"L1-COMP-01"}, 0)
+        assert not empty_res.passed
+        assert empty_res.failure_type == AuditFailureType.INVALID_CITATION
     assert gpt_calls == 0
 
     # draft_votes는 외부 공시 원문을 <untrusted_filing_data> 데이터 칸으로 감싸고 규칙을 전달한다
