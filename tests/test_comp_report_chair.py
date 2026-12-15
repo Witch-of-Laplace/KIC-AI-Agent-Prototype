@@ -41,3 +41,24 @@ def test_other_committee_description_is_not_a_signature() -> None:
     f = _facts(body)
     assert "is_comp_committee_chair" not in f["Lars Olsen"]
     assert "is_comp_committee_member" not in f["Karen S. Lynch"]
+
+
+def test_two_column_signature_table_captures_members_in_other_columns() -> None:
+    """TMO형: 2열 보수위원회 서명 표에서 (Chair) 없는 오른쪽 열 서명자도 보수위원으로 읽는다."""
+    body = (
+        "<p><b>Compensation Committee Report</b></p>"
+        "<p>We have reviewed and discussed the CD&amp;A with management.</p>"
+        "<p>The Compensation Committee</p>"
+        "<table><tr>"
+        "<td>Dion J. Weisler (Chair) R. Alexandra Keith</td>"
+        "<td></td>"
+        "<td>Karen S. Lynch Lars Olsen</td>"
+        "</tr></table>"
+    )
+    f = _facts(body)
+    assert f["Dion J. Weisler"]["is_comp_committee_chair"] is True
+    for member in ("Dion J. Weisler", "R. Alexandra Keith", "Karen S. Lynch", "Lars Olsen"):
+        assert f[member]["is_comp_committee_member"] is True
+        assert f[member]["fact_sources"]["comp_committee_report"]["doc_id"]
+    for non_chair in ("R. Alexandra Keith", "Karen S. Lynch", "Lars Olsen"):
+        assert f[non_chair]["is_comp_committee_chair"] is False

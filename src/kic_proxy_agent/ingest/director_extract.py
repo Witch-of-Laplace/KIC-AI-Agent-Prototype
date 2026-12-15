@@ -1011,19 +1011,23 @@ def _read_comp_report(
             or not (_COMP.search(last) or last.replace(" committee", "") in comp_aliases)
         ):
             continue
-        cells = [
+        chair_cells = [
             c
             for r in t.rows
             for c in r
             if c and _CHAIR_MARK.search(c) and not re.search(r"committee", c, re.IGNORECASE)
         ]
-        if not cells:
+        if not chair_cells:
             continue
+        all_cells = [
+            c for r in t.rows for c in r if c and not re.search(r"committee", c, re.IGNORECASE)
+        ]
         src = SourceRef(doc_id=t.doc_id, section=t.section)
-        for c in cells:
+        for c in all_cells:
             for rec in roster:
                 if full_name_in(rec, c):
                     rec.sources.setdefault("comp_committee_report", src)
+        for c in chair_cells:
             for m in _CHAIR_MARK.finditer(c):
                 before = c[: m.start()][-60:]
                 words = _parts(before)

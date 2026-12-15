@@ -91,6 +91,32 @@ _STOP = re.compile(
     r"(?:share|stock)holder proposals?\b.{0,40}\b(?:20\d\d|next year)",
     _I,
 )
+_NON_PROP_KEYS = frozenset({"CDA", "SCT", "PVP", "AUDIT-FEES"})
+_NON_PROP_BOUNDARY = re.compile(
+    r"compensation discussion|executive compensation|named executive|"
+    r"beneficial ownership|security ownership|corporate governance|"
+    r"related[- ]person|related transactions|why are you holding|how can i ask|"
+    r"principal (?:stock|share)holders|directors and officers|executive officers|"
+    r"back to contents|summary compensation table|pay versus performance",
+    _I,
+)
+
+
+def _proposal_source_ids(prop: _Prop, kind: AgendaType) -> list[str]:
+    """SEC-PROP-n 본문이 0자일 때(AMZN·MU·PANW형) 직후 본문 하위 섹션(최대 3건)을 함께 연결."""
+    ids = [prop.head.doc_id]
+    if kind is AgendaType.DIRECTOR_ELECTION or prop.head.text.strip():
+        return ids
+    for s in prop.span[1:]:
+        if re.sub(r"-\d+$", "", s.key) in _NON_PROP_KEYS or _NON_PROP_BOUNDARY.search(s.heading):
+            break
+        if s.text.strip():
+            ids.append(s.doc_id)
+            if len(ids) >= 4:
+                break
+    return ids
+
+
 _PROPONENT = re.compile(
     r"\bproponents?\b|rule 14a-8|(?:has|have) (?:advised|notified) (?:us|the company)"
     r"|(?:submitted|intends to present) (?:the following|a|this) "
@@ -701,7 +727,7 @@ def build_agendas(
         base: dict[str, Any] = {
             "title": _prop_title(prop),
             "agenda_type": kind,
-            "source_doc_ids": [sec.doc_id],
+            "source_doc_ids": _proposal_source_ids(prop, kind),
             "management_rec": vote,  # 원문 FOR/AGAINST가 없으면 None (FOR로 채우지 않는다)
         }
 
@@ -744,7 +770,7 @@ def build_agendas(
                 )
             else:
                 src = next(iter(fees["fact_sources"].values()))["doc_id"]
-                base["source_doc_ids"] = [sec.doc_id, src]
+                base["source_doc_ids"] = list(dict.fromkeys([*base["source_doc_ids"], src]))
                 facts.update(fees)
             found = next(((n, s) for s in prop.span if (n := auditor_name(s.text))), None)
             if found:

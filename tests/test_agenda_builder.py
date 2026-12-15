@@ -268,3 +268,52 @@ def test_injected_13f_holdings_raise_exposure(tmp_path: Path) -> None:
 def test_sample_provider_path_unchanged() -> None:
     bundle = SampleSecProvider().fetch_meeting("acorp")
     assert [a.agenda_id for a in bundle.agendas] == ["AG-01", "AG-02", "AG-03", "AG-04"]
+
+
+def test_empty_proposal_head_attaches_body_sub_sections_stopping_before_cda() -> None:
+    """AMZN형: SEC-PROP-n 본문이 0자이면 직후 제안·반대 하위 섹션을 source_doc_ids에 붙이되 CDA는 제외한다."""
+    html = """<html><body>
+    <p><b>ITEM 4 — SHAREHOLDER PROPOSAL REGARDING INDEPENDENT BOARD CHAIR</b></p>
+    <table><tr><td>RECOMMENDATION OF THE BOARD OF DIRECTORS ON ITEM 4</td></tr></table>
+    <p><b>Beginning of Shareholder Proposal and Statement of Support</b></p>
+    <p>Shareholders request that the Board of Directors adopt an independent board chair policy.
+    The proponent submitted this shareholder proposal under Rule 14a-8.</p>
+    <p><b>End of Shareholder Proposal and Statement of Support</b></p>
+    <p>The Board of Directors recommends a vote AGAINST this proposal because our lead
+    independent director provides strong oversight.</p>
+    <p><b>Compensation Discussion and Analysis</b></p>
+    <p>Our executive compensation program links pay with long-term shareholder performance.</p>
+    </body></html>"""
+    parsed = parse_def14a(html)
+    built = build_agendas(parsed)
+    assert len(built.agendas) == 1
+    ag = built.agendas[0]
+    assert ag.agenda_type is AgendaType.SHAREHOLDER_PROPOSAL
+    assert ag.source_doc_ids[0] == "SEC-PROP-4"
+    assert len(ag.source_doc_ids) >= 3
+    by_id = {s.doc_id: s for s in parsed.sections}
+    joined = "\n".join(by_id[did].text for did in ag.source_doc_ids if did in by_id)
+    assert "independent board chair policy" in joined
+    assert "strong oversight" in joined
+    assert "SEC-CDA" not in ag.source_doc_ids
+
+
+def test_empty_proposal_head_stops_before_unrelated_sections() -> None:
+    """머리 본문이 0자인 안건에 임원·주주 현황처럼 안건과 무관한 절이 붙지 않는다."""
+    html = """<html><body>
+    <p><b>PROPOSAL 3 — RATIFICATION OF THE APPOINTMENT OF INDEPENDENT AUDITORS</b></p>
+    <p><b>Audit Committee Report</b></p>
+    <p>The Audit Committee recommends ratification of the appointment of the independent auditor.</p>
+    <p><b>Directors and Officers</b></p>
+    <p>The following table lists our executive officers and their ages as of the record date.</p>
+    <p><b>Principal Stockholders</b></p>
+    <p>The following table lists holders of more than five percent of our common stock.</p>
+    </body></html>"""
+    parsed = parse_def14a(html)
+    ag = build_agendas(parsed).agendas[0]
+    assert ag.agenda_type is AgendaType.AUDITOR_RATIFICATION
+    by_id = {s.doc_id: s for s in parsed.sections}
+    joined = "\n".join(by_id[did].text for did in ag.source_doc_ids if did in by_id)
+    assert "recommends ratification" in joined
+    assert "executive officers and their ages" not in joined
+    assert "five percent" not in joined
