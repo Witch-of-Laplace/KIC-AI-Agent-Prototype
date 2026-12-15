@@ -164,3 +164,27 @@ def test_screen_queue_button_analyzes_into_inbox(
     assert q.items()[0].status == DONE, q.items()[0].error
     at.run()
     assert any((b.key or "").startswith("open_meeting:") for b in at.button)
+
+
+def test_worker_sends_approval_digest_when_configured(
+    seeded_cache: Path,  # noqa: F811
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#190: 분석이 끝나면 설정된 알림 채널로 승인 대기 요약을 보낸다 (실패해도 종료 코드 그대로)."""
+    runtime = tmp_path / "runtime"
+    monkeypatch.setenv("KIC_RUNTIME_DIR", str(runtime))
+    monkeypatch.setenv("KIC_EDGAR_CACHE_DIR", str(seeded_cache))
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.delenv("KIC_APP_LLM", raising=False)
+    sent: list[tuple[str, str]] = []
+
+    class _Fake:
+        def send(self, subject: str, body: str) -> str | None:
+            sent.append((subject, body))
+            return "웹훅 실패: 테스트"
+
+    monkeypatch.setattr(queue_worker, "notifiers_from_env", lambda: [_Fake()])
+    ProxyQueue(runtime / "proxy_queue.json").add([_item(_cached_accession(seeded_cache))])
+    assert queue_worker.main(["--offline"]) == 0
+    assert len(sent) == 1 and sent[0][0].startswith("[KIC 의결권] 새 주총 1곳 승인 대기")
