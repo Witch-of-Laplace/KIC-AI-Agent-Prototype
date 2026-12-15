@@ -143,7 +143,10 @@ def _render_queue() -> None:
                     "13F 비중": _short_weight(i.weight_bps),
                     "대상 근거": i.target_source,
                     "상태": i.status,
-                    "사유": (i.error or "")[:60],
+                    "사유": (
+                        i.error
+                        or (f"같은 원문 이미 분석: {i.duplicate_of}" if i.duplicate_of else "")
+                    )[:60],
                 }
                 for i in show
             ],

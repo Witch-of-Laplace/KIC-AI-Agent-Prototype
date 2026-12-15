@@ -24,6 +24,7 @@ from kic_proxy_agent.ingest.proxy_queue import (
     ProxyQueue,
     QueueItem,
     QueueLock,
+    check_source,
 )
 from kic_proxy_agent.ingest.real_meeting import FetchedProvider, fetch_real_meeting
 from kic_proxy_agent.ingest.security_map import normalize_ticker
@@ -52,6 +53,8 @@ class Job:
     thread_id: str | None = None
     year: int | None = None  # 접수 연도 (없으면 최신 DEF 14A)
     accession: str | None = None  # 대기열 공시 접수번호 (#207): 그 공시만 분석한다
+    filing_hash: str | None = None  # 읽은 원문 sha256
+    duplicate_of: str | None = None  # 같은 원문을 이미 분석한 대기열 접수번호 (분석 생략)
 
     @property
     def done(self) -> bool:
@@ -71,8 +74,13 @@ def run_job(
     llm,
     cache_dir: Path,
     rules_version: str | None = None,
+    precheck: Callable[[Job], QueueItem | None] | None = None,
 ) -> None:
-    """한 건을 끝까지 (동기). 수집 실패도 실행 기록에 사유와 함께 남긴다."""
+    """한 건을 끝까지 (동기). 수집 실패도 실행 기록에 사유와 함께 남긴다.
+
+    precheck: 원문을 읽은 뒤 분석 전에 부른다. 예외면 실패로 남기고, 이미 분석한 항목을 돌려주면
+    그 실행 기록을 가리키고 분석을 생략한다 (대기열 원문 지문 대조).
+    """
     meta: dict[str, Any] = {
         "source": "edgar-cache" if job.offline else "edgar",
         "llm": job.llm,
@@ -89,6 +97,7 @@ def run_job(
             runs=runs,
             llm=llm,
             cache_dir=cache_dir,
+            precheck=precheck,
         )
     except Exception as exc:  # noqa: BLE001  백그라운드 스레드가 '수집 중'으로 멈춘 채 죽지 않게
         job.error, job.status = f"{type(exc).__name__}: {exc}", "실패"
@@ -100,7 +109,9 @@ def _failure_ref(query: str) -> str:
     return str(int(q)) if q.isdigit() else (normalize_ticker(q) or "?")
 
 
-def _run(job: Job, meta: dict, *, memory, checkpointer, runs: RunStore, llm, cache_dir) -> None:
+def _run(
+    job: Job, meta: dict, *, memory, checkpointer, runs: RunStore, llm, cache_dir, precheck=None
+) -> None:
     try:
         fetched = fetch_real_meeting(
             job.query,
@@ -113,12 +124,18 @@ def _run(job: Job, meta: dict, *, memory, checkpointer, runs: RunStore, llm, cac
             raise RuntimeError(
                 f"대기열 공시 {job.accession} 대신 {fetched.bundle.meeting_id}를 읽었습니다"
             )
+        job.filing_hash = fetched.bundle.filing_hash
+        same = precheck(job) if precheck else None
     except Exception as exc:  # noqa: BLE001  파서 예외까지 실패로 기록
         error = f"{type(exc).__name__}: {exc}"
         failed = runs.reserve_run(_failure_ref(job.query), **meta)
         runs.save_run(failed.model_copy(update={"error": error}))
         # 기록을 먼저 저장한 뒤 상태를 바꾼다: 화면이 '끝남'을 보고 다시 그릴 때 실패 줄이 있어야 한다
         job.thread_id, job.error, job.status = failed.thread_id, error, "실패"
+        return
+    if same is not None:
+        job.duplicate_of, job.thread_id, job.status = same.accession_number, same.thread_id, "완료"
+        job.steps.append("중복 원문")
         return
     bundle = fetched.bundle
     job.status = "분석 중"
@@ -192,9 +209,22 @@ def queue_job(item: QueueItem, *, offline: bool, llm: str) -> Job:
 def run_queue_item(job: Job, queue: ProxyQueue, **deps) -> None:
     """대기열 상태를 '분석 중'으로 바꾸고 분석한 뒤 결과(실행 기록·실패 사유)를 대기열에 적는다."""
     queue.update(job.accession, status=RUNNING)
-    run_job(job, **deps)
+
+    def precheck(j: Job) -> QueueItem | None:
+        return check_source(queue.items(), j.accession, j.filing_hash or "")
+
+    run_job(job, precheck=precheck, **deps)
+    first = next((i for i in queue.items() if i.accession_number == job.accession), None)
+    keep_hash = first.filing_hash if first and first.filing_hash else job.filing_hash
     if job.status == "완료":
-        queue.update(job.accession, status=DONE, thread_id=job.thread_id, error=None)
+        queue.update(
+            job.accession,
+            status=DONE,
+            thread_id=job.thread_id,
+            error=None,
+            filing_hash=keep_hash,
+            duplicate_of=job.duplicate_of,
+        )
     else:
         queue.update(job.accession, status=FAILED, thread_id=job.thread_id, error=job.error)
 
@@ -211,8 +241,20 @@ def run_queue(jobs: list[Job], queue: ProxyQueue, *, lock: QueueLock | None = No
                 run_queue_item(job, queue, **deps)
             except Exception as exc:  # noqa: BLE001
                 job.error, job.status = f"{type(exc).__name__}: {exc}", "실패"
-                try:
-                    queue.update(job.accession, status=FAILED, error=job.error)
+                try:  # 분석이 끝났다면 실행 기록·지문을 잃지 않게 (다시 돌려 이중 분석하지 않도록)
+                    first = next(
+                        (i for i in queue.items() if i.accession_number == job.accession), None
+                    )
+                    extra = (
+                        {"filing_hash": job.filing_hash} if first and not first.filing_hash else {}
+                    )
+                    queue.update(
+                        job.accession,
+                        status=FAILED,
+                        error=job.error,
+                        thread_id=job.thread_id,
+                        **extra,
+                    )
                 except Exception:  # noqa: BLE001, S110  대기열 파일 자체를 못 쓰면 작업 목록에만 남는다
                     pass
     finally:
