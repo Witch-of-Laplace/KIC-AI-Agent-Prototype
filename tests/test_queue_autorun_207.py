@@ -164,3 +164,71 @@ def test_screen_queue_button_analyzes_into_inbox(
     assert q.items()[0].status == DONE, q.items()[0].error
     at.run()
     assert any((b.key or "").startswith("open_meeting:") for b in at.button)
+
+
+def test_worker_sends_approval_digest_when_configured(
+    seeded_cache: Path,  # noqa: F811
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#190: 분석이 끝나면 설정된 알림 채널로 승인 대기 요약을 보낸다 (실패해도 종료 코드 그대로)."""
+    runtime = tmp_path / "runtime"
+    monkeypatch.setenv("KIC_RUNTIME_DIR", str(runtime))
+    monkeypatch.setenv("KIC_EDGAR_CACHE_DIR", str(seeded_cache))
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.delenv("KIC_APP_LLM", raising=False)
+    sent: list[tuple[str, str]] = []
+
+    class _Fake:
+        def send(self, subject: str, body: str) -> str | None:
+            sent.append((subject, body))
+            return "웹훅 실패: 테스트"
+
+    monkeypatch.setattr(queue_worker, "notifiers_from_env", lambda errors=None: [_Fake()])
+    ProxyQueue(runtime / "proxy_queue.json").add([_item(_cached_accession(seeded_cache))])
+    assert queue_worker.main(["--offline"]) == 0
+    assert len(sent) == 1 and sent[0][0].startswith("[KIC 의결권] 새 주총 1곳 승인 대기")
+
+
+def test_worker_exit_code_survives_bad_notify_settings_and_skips_duplicates(
+    seeded_cache: Path,  # noqa: F811
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys,
+) -> None:
+    runtime = tmp_path / "runtime"
+    monkeypatch.setenv("KIC_RUNTIME_DIR", str(runtime))
+    monkeypatch.setenv("KIC_EDGAR_CACHE_DIR", str(seeded_cache))
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.delenv("KIC_APP_LLM", raising=False)
+    monkeypatch.setenv("KIC_NOTIFY_WEBHOOK", "http://insecure")  # 잘못된 설정
+    acc = _cached_accession(seeded_cache)
+    q = ProxyQueue(runtime / "proxy_queue.json")
+    q.add([_item(acc)])
+    assert queue_worker.main(["--offline"]) == 0
+    assert "웹훅 설정 오류" in capsys.readouterr().err
+
+
+def test_notify_skips_duplicate_and_unrecorded_jobs(monkeypatch: pytest.MonkeyPatch) -> None:
+    """같은 원문 재공시(중복)·실행 기록 없는 건은 새로 올라온 것이 아니라 알리지 않는다."""
+    from types import SimpleNamespace
+
+    from kic_proxy_agent.db.runs import RunRecord
+
+    rec = RunRecord(thread_id="t1", meeting_ref="TES", run_seq=1, company_name="TEST CORP")
+    runs = SimpleNamespace(get_run=lambda tid: rec if tid == "t1" else None)
+    jobs = [
+        SimpleNamespace(status="완료", duplicate_of=None, thread_id="t1"),
+        SimpleNamespace(status="완료", duplicate_of="0000-26-1", thread_id="t0"),
+        SimpleNamespace(status="완료", duplicate_of=None, thread_id=None),
+    ]
+    sent: list[str] = []
+
+    class _Fake:
+        def send(self, subject: str, body: str) -> str | None:
+            sent.append(subject)
+            return None
+
+    monkeypatch.setattr(queue_worker, "notifiers_from_env", lambda errors=None: [_Fake()])
+    queue_worker._notify(jobs, runs, failed=0)
+    assert sent == ["[KIC 의결권] 새 주총 1곳 승인 대기"]

@@ -31,6 +31,7 @@ for p in (ROOT / "src", ROOT / "app"):
 from real_jobs import queue_job, run_queue
 
 from kic_proxy_agent.db import make_checkpointer, make_memory_store, make_run_store
+from kic_proxy_agent.engine.notify import notifiers_from_env, notify_all, queue_digest
 from kic_proxy_agent.engine.tier_engine import RuleEngine
 from kic_proxy_agent.ingest.edgar_client import DEFAULT_CACHE_DIR
 from kic_proxy_agent.ingest.proxy_queue import LOCK_FILE, QUEUE_FILE, ProxyQueue, QueueLock
@@ -119,12 +120,13 @@ def _run(args, base: Path, queue: ProxyQueue) -> int:
 
     llm, llm_name = make_llm()
     jobs = [queue_job(i, offline=args.offline, llm=llm_name) for i in items]
+    runs = make_run_store(base_dir=base)
     run_queue(
         jobs,
         queue,
         memory=make_memory_store(base_dir=base / "memory"),
         checkpointer=make_checkpointer(path=base / "checkpoints.pkl"),
-        runs=make_run_store(base_dir=base),
+        runs=runs,
         llm=llm,
         cache_dir=Path(os.environ.get("KIC_EDGAR_CACHE_DIR") or DEFAULT_CACHE_DIR),
         rules_version=RuleEngine().rules_version,
@@ -139,7 +141,30 @@ def _run(args, base: Path, queue: ProxyQueue) -> int:
     print(
         f"분석 {len(jobs)}건 · 완료 {len(jobs) - failed} · 실패 {failed} (LLM {llm_name}) → 작업함"
     )
+    _notify(jobs, runs, failed)
     return 1 if failed or scan_failed else 0
+
+
+def _notify(jobs, runs, failed: int) -> None:
+    """승인 대기 알림 (#190). 설정(KIC_NOTIFY_*)이 없으면 아무것도 하지 않는다.
+    중복 원문으로 분석을 생략한 건은 새로 올라온 것이 아니라 알리지 않는다.
+    알림은 부가 기능이라 어떤 오류도 종료 코드를 바꾸지 않는다 (분석 결과는 이미 저장됨)."""
+    errors: list[str] = []
+    try:
+        notifiers = notifiers_from_env(errors=errors)
+        if notifiers:
+            records = [
+                r
+                for j in jobs
+                if j.status == "완료" and not j.duplicate_of and j.thread_id
+                if (r := runs.get_run(j.thread_id)) is not None
+            ]
+            if digest := queue_digest(records, failed):
+                errors += notify_all(notifiers, *digest)
+    except Exception as exc:  # noqa: BLE001
+        errors.append(f"알림 처리 오류: {type(exc).__name__}")
+    for err in errors:
+        print(f"[알림 실패] {err}", file=sys.stderr)
 
 
 if __name__ == "__main__":
