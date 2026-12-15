@@ -61,15 +61,23 @@ from kic_proxy_agent.db.runs import (
 )
 from kic_proxy_agent.db.vote_records import build_vote_records, latest_records, render_npx_xml
 from kic_proxy_agent.engine.approval import (
+    APPROVER,
+    VIEWER,
     ApprovalError,
+    can_decide,
+    dual_approval_enabled,
     evidence_locations,
     format_holding_weight,
     format_location_md,
     is_fictional_sample,
     is_finished,
+    needs_second_approval,
     render_vote_instruction_csv,
     reviewer_options,
+    reviewer_roles,
+    second_approver_options,
     validate_approval,
+    validate_second_approver,
 )
 from kic_proxy_agent.engine.history import (
     STATUS_KO,
@@ -247,6 +255,20 @@ def _auth_config() -> str:
     return "on" if has_auth else "off"
 
 
+ROLE_KO = {VIEWER: "열람자", "author": "작성자", APPROVER: "승인자"}
+
+
+def _role_of(name: str | None) -> str | None:
+    """담당자 역할 (#190). KIC_REVIEWERS에 없는 로그인 사용자는, 목록을 정했으면 열람자, 안 정했으면 승인자."""
+    if name is None:
+        return None
+    raw = os.environ.get(REVIEWERS_ENV)
+    roles = reviewer_roles(raw)
+    if name in roles:
+        return roles[name]
+    return VIEWER if (raw or "").strip() else APPROVER
+
+
 def _reviewer_sidebar() -> str | None:
     """승인·감사 로그·CSV에 남을 담당자 (#183). 로그인을 켰는데 안 했으면 None → 승인 잠금."""
     st.markdown("#### 담당자")
@@ -278,7 +300,10 @@ def _reviewer_sidebar() -> str | None:
         options=options,
         index=options.index(keep) if keep in options else 0,
         key="reviewer",
-        help=f"목록은 환경 변수 {REVIEWERS_ENV}(쉼표 구분)로 바꿉니다.",
+        help=(
+            f"목록은 환경 변수 {REVIEWERS_ENV}로 바꿉니다. "
+            "역할은 '이름:approver|author|viewer'(승인자·작성자·열람자), 없으면 승인자."
+        ),
     )
     st.session_state.reviewer_pick = picked
     return picked
@@ -470,13 +495,25 @@ def _widget_ns(cfg, state) -> str:
     return f"{state['meeting'].meeting_id}:{thread}"
 
 
+def _cannot_save() -> bool:
+    """담당자가 없거나 열람자면 결정·답변을 저장할 수 없다 (#183, #190)."""
+    reviewer = st.session_state.get("reviewer_name")
+    return reviewer is None or not can_decide(_role_of(reviewer))
+
+
 def _render_questions(graph, cfg, state, readonly: bool = False) -> None:
     """Block 6·7 담당자 질문: 답변을 받아 해당 안건만 Block 6 재계획으로 재개."""
     st.warning("공개 자료만으로 판단할 수 없는 안건이 있습니다. 아래 질문에 답해 주세요.")
     answers = {}
     for aid, question in state["pending_human_questions"].items():
         answers[aid] = st.text_area(f"{aid} · {question}", key=f"qa_{aid}@{_widget_ns(cfg, state)}")
-    if st.button("답변 제출", disabled=readonly or not all(a.strip() for a in answers.values())):
+    locked = not readonly and _cannot_save()
+    if locked:
+        st.caption(":orange[담당자(열람자 제외)를 정해야 답변을 제출할 수 있습니다.]")
+    if st.button(
+        "답변 제출",
+        disabled=readonly or locked or not all(a.strip() for a in answers.values()),
+    ):
         resume = {aid: ans.strip() for aid, ans in answers.items()}
         st.session_state.state = graph.invoke(Command(resume=resume), config=cfg)
         st.rerun()
@@ -749,12 +786,12 @@ def _sidebar_context(state, reviewer: str | None) -> None:
     else:
         st.caption("지금 보는 주총이 없습니다. 작업함에서 열거나 아래에서 분석을 시작하세요.")
     if reviewer:
-        st.caption(f"승인 담당자: {reviewer}")
+        st.caption(f"승인 담당자: {reviewer} · {ROLE_KO.get(_role_of(reviewer) or '', '')}")
     else:
         st.caption(":orange[승인 담당자를 정해야 저장할 수 있습니다 (맨 아래 '담당자').]")
 
 
-CARD_INPUTS = ("vote_", "tier_", "rat_", "eng_", "les_", "exc_", "err_", "instr_")
+CARD_INPUTS = ("vote_", "tier_", "rat_", "eng_", "les_", "exc_", "err_", "instr_", "second_")
 
 
 def _keep_card_inputs(ns: str) -> None:
@@ -853,6 +890,11 @@ def _render_state(graph, cfg, state, readonly: bool) -> None:
     no_reviewer = reviewer is None and not readonly
     if no_reviewer:
         st.warning("담당자를 정해야 승인·재조사를 저장할 수 있습니다 (사이드바 '담당자').")
+    elif not readonly and not can_decide(_role_of(reviewer)):
+        # 열람자는 보기만 한다 (#190): 저장 버튼을 모두 잠근다
+        no_reviewer = True
+        st.warning(f"{reviewer}님은 열람자라 승인·재조사를 저장할 수 없습니다.")
+    dual = dual_approval_enabled()
     if finished:
         st.info("이 주총은 승인이 끝났습니다. 다시 검토하려면 사이드바에서 분석을 새로 시작하세요.")
 
@@ -909,6 +951,22 @@ def _render_state(graph, cfg, state, readonly: bool) -> None:
                 rationale = st.text_area(
                     "승인 사유 (필수, 사유가 있는 승인만 선례로 남습니다)", key=f"rat_{wid}"
                 )
+                # 2인 결재 (#190): Agent·담당자 Tier 중 위험한 쪽이 Tier 1이면 2차 승인자 필요
+                second = None
+                check_tier = min(int(res.final_tier), int(tier_override))
+                if needs_second_approval(check_tier, HumanAction.APPROVE, enabled=dual):
+                    picks = second_approver_options(os.environ.get(REVIEWERS_ENV), reviewer or "")
+                    if not picks:
+                        st.error(
+                            f"2차 승인자로 고를 사람이 없습니다. {REVIEWERS_ENV}에 승인자를 "
+                            "2명 이상 지정하세요 (예: 김영건:approver,박승호:approver)."
+                        )
+                    second = st.selectbox(
+                        "2차 승인자 (Tier 1 안건, 작성자와 다른 승인자)",
+                        options=[None, *picks],
+                        format_func=lambda n: "선택하세요" if n is None else n,
+                        key=f"second_{wid}",
+                    )
                 action_area = st.container()  # 승인 버튼은 사유 바로 아래에 둔다
                 extra = st.popover("추가 옵션", width="stretch")
                 reinv = st.popover("이 안건만 다시 조사", width="stretch")
@@ -961,6 +1019,9 @@ def _render_state(graph, cfg, state, readonly: bool) -> None:
                 with action_area:
                     try:
                         reason = validate_approval(HumanAction.APPROVE, rationale)
+                        second = validate_second_approver(
+                            reviewer or "", second, check_tier, HumanAction.APPROVE, enabled=dual
+                        )
                         reason_error = None
                     except ApprovalError as exc:
                         reason, reason_error = "", str(exc)
@@ -993,6 +1054,7 @@ def _render_state(graph, cfg, state, readonly: bool) -> None:
                                         exclude_from_precedent=exclude_prec,
                                         confirm_lessons=confirm_lessons,
                                         tier3_sample_error_found=sample_err,
+                                        second_reviewer=second,
                                     ).model_dump()
                                 ]
                             ),
