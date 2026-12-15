@@ -298,3 +298,96 @@ def test_anonymize_masks_bundle_and_precedent_cik_and_detects_cik_leaks() -> Non
         }
     )
     assert "cik_leak" in audit_anonymization_leaks(raw, leaked_prior)
+
+
+def test_anonymize_masks_standalone_surnames_titles_and_keeps_ambiguous_words() -> None:
+    """임원 단독 성·비-CEO 임원·비표준 직함/학위 접미사 마스킹과 일반 영단어 보존, 누수 감사 일치를 검증."""
+    doc = DocumentChunk(
+        doc_id="SEC-SCT-TABLE-1",
+        section="Executive Compensation",
+        page=50,
+        kind="section",
+        text=(
+            "Scharf said pay rose. Santomassimo reviewed metrics. "
+            "Musk and Skovronsky and McHugh attended. "
+            "Grant Date Fair Value was audited by Ernst & Young, while Mr. Grant spoke."
+        ),
+    )
+    sct_rows = [
+        {"name": "Charles W. Scharf, Chief Executive Officer", "year": 2025, "values": {}},
+        {"name": "Michael P. Santomassimo, Chief Financial Officer", "year": 2025, "values": {}},
+        {
+            "name": "Elon Musk Technoking of Tesla and Chief Executive Officer",
+            "year": 2025,
+            "values": {},
+        },
+        {"name": "Daniel M. Skovronsky, M.D., Ph.D.", "year": 2025, "values": {}},
+        {"name": "Timothy G. McHugh Co-President", "year": 2025, "values": {}},
+        {"name": "Jane Grant, EVP", "year": 2025, "values": {}},
+        {"name": "Alex Young, SVP", "year": 2025, "values": {}},
+    ]
+    raw = _real_style_bundle()
+    ag = raw.agendas[0].model_copy(
+        update={
+            "extracted_facts": {
+                **raw.agendas[0].extracted_facts,
+                "sct": {"doc_ids": ["SEC-SCT-TABLE-1"], "extraction": {"rows": sct_rows}},
+            }
+        }
+    )
+    raw = raw.model_copy(update={"documents": [doc], "agendas": [ag]})
+    anon = anonymize_meeting_for_eval(raw)
+    txt = anon.documents[0].text
+
+    for leaked in ("Scharf", "Santomassimo", "Musk", "Skovronsky", "McHugh", "Mr. Grant"):
+        assert leaked not in txt
+    assert "Grant Date Fair Value" in txt and "Ernst & Young" in txt
+    assert audit_anonymization_leaks(raw, anon) == []
+
+    # 단독 성이나 비-CEO 임원 성이 남으면 누수 감사가 탐지해야 한다
+    for leak_str in ("Scharf said", "Santomassimo noted"):
+        bad = anon.model_copy(
+            update={"documents": [anon.documents[0].model_copy(update={"text": leak_str})]}
+        )
+        assert any(lk.startswith("exec_name:") for lk in audit_anonymization_leaks(raw, bad))
+
+
+def test_eval_strict_citation_rejects_empty_evidences_without_valid_docs_fallback() -> None:
+    """평가 지표 집계도 근거 본문이 전부 비었을 때 전체 문서 목록으로 fallback하지 않는다."""
+    from eval.benchmark import ABLATION_PRESETS, run_agenda_eval
+    from kic_proxy_agent.llm.client import MockAgentLLMClient
+
+    raw = _real_style_bundle()
+    blank_doc = raw.documents[0].model_copy(update={"text": "   "})
+    other_doc = DocumentChunk(
+        doc_id="SEC-UNREAD-99",
+        section="Appendix Z",
+        page=99,
+        kind="section",
+        text="Unrelated logistics notice.",
+    )
+    ag = raw.agendas[0].model_copy(update={"source_doc_ids": [blank_doc.doc_id]})
+    mtg = raw.model_copy(update={"documents": [blank_doc, other_doc], "agendas": [ag]})
+    labels = {f"{mtg.meeting_id}:{ag.agenda_id}": VoteChoice.AGAINST}
+
+    class _UnreadCitingMock(MockAgentLLMClient):
+        def draft_votes(self, *args, **kwargs):
+            drafts = super().draft_votes(*args, **kwargs)
+            return [
+                d.model_copy(
+                    update={
+                        "claims": [
+                            c.model_copy(update={"evidence_ids": ["SEC-UNREAD-99"]})
+                            for c in d.claims
+                        ]
+                    }
+                )
+                for d in drafts
+            ]
+
+    cfg = next(c for c in ABLATION_PRESETS if c.name == "B3_no_planner")
+    metrics, cases = run_agenda_eval(
+        [mtg], labels, llm=_UnreadCitingMock(), ablation=cfg, anonymize=False
+    )
+    assert len(cases) == 1 and cases[0].supported_claims == 0
+    assert metrics.citation_support_rate_pct == 0.0
