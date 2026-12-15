@@ -58,6 +58,7 @@ from kic_proxy_agent.db.runs import (
     resume_state,
     run_config,
     start_run,
+    usage_totals,
 )
 from kic_proxy_agent.db.vote_records import build_vote_records, latest_records, render_npx_xml
 from kic_proxy_agent.engine.approval import (
@@ -96,6 +97,7 @@ from kic_proxy_agent.ingest.proxy_queue import (
     QueueLock,
 )
 from kic_proxy_agent.llm.client import MockAgentLLMClient
+from kic_proxy_agent.llm.metering import LLMMeter
 from kic_proxy_agent.schemas import HumanAction, HumanDecision, Tier, VoteChoice
 from kic_proxy_agent.tools.sec_ingest import SampleSecProvider
 
@@ -350,10 +352,11 @@ def get_graph():
         memory, checkpointer, runs = _shared_storage()
         st.session_state.runs = runs
         st.session_state.memory = memory
+        st.session_state.meter = LLMMeter(MockAgentLLMClient())  # 실행별 호출 수 (#188)
         st.session_state.graph = build_meeting_graph(
             sec_provider=SampleSecProvider(),
             rule_engine=RuleEngine(),
-            llm=MockAgentLLMClient(),
+            llm=st.session_state.meter,
             memory=memory,
             checkpointer=checkpointer,
         )
@@ -691,6 +694,34 @@ def _close_run() -> None:
     st.session_state.state = None
 
 
+def _usage_text(r) -> str:
+    """실행 한 줄의 LLM 사용량 (#188). 남기지 않은 값은 쓰지 않는다."""
+    if r.llm_calls is None:
+        return ""
+    parts = [f"LLM {r.llm_calls}회"]
+    if r.input_tokens is not None:
+        parts.append(f"토큰 {(r.input_tokens or 0) + (r.output_tokens or 0):,}")
+    if r.cost_krw:
+        parts.append(f"약 ₩{r.cost_krw:,.0f}")
+    if r.elapsed_s is not None:
+        parts.append(f"{r.elapsed_s:,.0f}초")
+    if r.replans:
+        parts.append(f"재계획 {r.replans}회")
+    return " · ".join(parts)
+
+
+def _render_usage_totals(records) -> None:
+    """작업함 위 합계: 실행 수, LLM 호출, 토큰, 비용 추정, 시간, 재계획 (#188)."""
+    t = usage_totals(records)
+    if not t["runs"]:
+        return
+    st.caption(
+        f"LLM 사용 합계 (기록이 있는 실행 {t['runs']}건): 호출 {t['llm_calls']:,}회 · "
+        f"토큰 {t['tokens']:,} · 비용 추정 약 ₩{t['cost_krw']:,.0f} · "
+        f"분석 시간 {t['elapsed_s']:,.0f}초 · 재계획 {t['replans']}회"
+    )
+
+
 def _render_inbox(graph) -> None:
     """작업함 (#182): 분석한 주총을 Tier 1 건수 → 13F 비중 → 주총일 순으로 보여 주고 줄을 열면 승인 화면."""
     runs = st.session_state.get("runs")
@@ -705,6 +736,7 @@ def _render_inbox(graph) -> None:
             "아직 분석한 주총이 없습니다. 좌측 사이드바에서 주총을 고르고 '주총 분석 시작'을 눌러주세요."
         )
         return
+    _render_usage_totals(records)
     widths = [3, 1, 1.4, 1.2, 0.7, 0.7, 0.7, 1.4, 0.8]
     head = ["회사", "티커", "주총일", "13F 비중", "T1", "T2", "T3", "상태", ""]
     for col, text in zip(st.columns(widths), head, strict=True):
@@ -722,6 +754,8 @@ def _render_inbox(graph) -> None:
             cols[8].caption(r.error[:40])
             continue
         cols[7].write(r.status if r.status != "진행 중" else f"진행 중 {r.progress}")
+        if usage := _usage_text(r):
+            cols[7].caption(usage)
         if cols[8].button("열기", key=f"open_{r.thread_id}"):
             _open_run(graph, r)
             st.rerun()
@@ -750,6 +784,7 @@ def _run_live_sidebar(graph):
                 source="sample",
                 llm="mock",
                 rules_version=RuleEngine().rules_version,
+                meter=st.session_state.get("meter"),
             )
             st.session_state.run = record
             st.session_state.thread_cfg = run_config(record.thread_id)

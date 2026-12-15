@@ -28,6 +28,7 @@ from kic_proxy_agent.ingest.proxy_queue import (
 )
 from kic_proxy_agent.ingest.real_meeting import FetchedProvider, fetch_real_meeting
 from kic_proxy_agent.ingest.security_map import normalize_ticker
+from kic_proxy_agent.llm.metering import LLMMeter
 
 STEP_LABEL = {
     "수집": "1~4 공시 수집·안건·품질 게이트",
@@ -139,10 +140,11 @@ def _run(
         return
     bundle = fetched.bundle
     job.status = "분석 중"
+    meter = LLMMeter(llm)  # 이 실행의 LLM 호출·토큰·비용 (#188)
     graph = build_meeting_graph(
         sec_provider=FetchedProvider(fetched.provider, bundle),
         rule_engine=RuleEngine(),
-        llm=llm,
+        llm=meter,
         memory=memory,
         checkpointer=checkpointer,
     )
@@ -153,6 +155,7 @@ def _run(
             meeting_ref=bundle.ticker or bundle.cik,
             user_goal=f"{bundle.company_name} 주총 안건 검토",
             on_step=job.steps.append,
+            meter=meter,
             **meta,
         )
     except Exception as exc:  # noqa: BLE001  실행 기록에는 start_run이 사유를 남겼다

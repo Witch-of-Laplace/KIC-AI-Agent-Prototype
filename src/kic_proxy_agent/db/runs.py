@@ -10,12 +10,16 @@ from __future__ import annotations
 import json
 import os
 import threading
+import time
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Literal, Protocol
+from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 from pydantic import BaseModel, Field
+
+if TYPE_CHECKING:
+    from kic_proxy_agent.llm.metering import LLMMeter
 
 RunStatus = Literal["미검토", "진행 중", "완료"]
 
@@ -45,6 +49,15 @@ class RunRecord(BaseModel):
     finished: bool = False
     tier_counts: dict[str, int] = Field(default_factory=dict)
     error: str | None = None
+    # 관측 (#188). #188 이전 기록·알 수 없는 값은 None
+    llm_calls: int | None = None  # 역할 호출(계획·초안·감사·종합) 수
+    api_calls: int | None = None  # 실제 API 호출 수 (초안 표본·재시도 포함, Mock은 None)
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+    cost_usd: float | None = None
+    cost_krw: float | None = None
+    elapsed_s: float | None = None  # 첫 분석에 걸린 시간 (승인 대기 시간은 빼고)
+    replans: int | None = None  # 안건별 재계획 횟수 합
 
     @property
     def status(self) -> RunStatus:
@@ -79,6 +92,7 @@ class RunRecord(BaseModel):
                 "decided": sum(1 for a in results if a in decisions),
                 "finished": state.get("deliverable") is not None,
                 "tier_counts": counts,
+                "replans": sum(getattr(r, "replan_count", 0) for r in results.values()),
             }
         )
 
@@ -185,14 +199,25 @@ def start_run(
     meeting_ref: str,
     user_goal: str,
     on_step: Callable[[str], None] | None = None,
+    meter: LLMMeter | None = None,
     **meta: Any,
 ) -> tuple[RunRecord, dict]:
     """새 실행 번호로 thread를 만들고 그래프를 돌린 뒤 기록을 남긴다. 실패도 사유와 함께 남긴다.
 
     on_step을 주면 끝난 그래프 노드 이름을 하나씩 알린다 (화면 진행 표시, #185).
+    meter를 주면(그래프를 만들 때 쓴 LLMMeter) 이 실행의 LLM 호출·토큰·비용을 남긴다 (#188).
     """
     record = runs.reserve_run(meeting_ref, **meta)  # 분석 중에 앱이 꺼져도 실행이 목록에 남는다
     cfg = run_config(record.thread_id)
+    mark = meter.mark() if meter is not None else None
+    t0 = time.monotonic()
+
+    def observed() -> dict[str, Any]:
+        out: dict[str, Any] = {"elapsed_s": round(time.monotonic() - t0, 2)}
+        if meter is not None and mark is not None:
+            out.update(meter.usage(since=mark))
+        return out
+
     inputs = {"meeting_ref": meeting_ref, "user_goal": user_goal}
     try:
         if on_step is None:
@@ -207,11 +232,25 @@ def start_run(
                 on_step(node)
             state = dict(snapshot.values)
     except Exception as exc:
-        runs.save_run(record.model_copy(update={"error": f"{type(exc).__name__}: {exc}"}))
+        failed = {"error": f"{type(exc).__name__}: {exc}", **observed()}
+        runs.save_run(record.model_copy(update=failed))
         raise
-    record = record.with_state(state)
+    record = record.with_state(state).model_copy(update=observed())
     runs.save_run(record)
     return record, state
+
+
+def usage_totals(records: list[RunRecord]) -> dict[str, Any]:
+    """작업함 합계 (#188). 사용량을 남긴 실행만 더한다 (#188 이전 기록·Mock 토큰은 빼고)."""
+    seen = [r for r in records if r.llm_calls is not None]
+    return {
+        "runs": len(seen),
+        "llm_calls": sum(r.llm_calls or 0 for r in seen),
+        "tokens": sum((r.input_tokens or 0) + (r.output_tokens or 0) for r in seen),
+        "cost_krw": round(sum(r.cost_krw or 0.0 for r in seen), 4),
+        "elapsed_s": round(sum(r.elapsed_s or 0.0 for r in seen), 2),
+        "replans": sum(r.replans or 0 for r in seen),
+    }
 
 
 def resume_state(graph, record: RunRecord) -> dict | None:
@@ -238,4 +277,5 @@ __all__ = [
     "run_config",
     "start_run",
     "thread_id_for",
+    "usage_totals",
 ]
