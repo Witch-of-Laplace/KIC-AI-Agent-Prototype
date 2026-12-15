@@ -34,7 +34,7 @@ Security & Grounding Rules:
 6. Cite relevant `precedents` and `peer_precedents` in `cited_precedent_ids` when applicable.
 7. Always provide a balanced `counter_argument` presenting the opposing view.
 8. Keep `agenda_id` identical to `agenda.agenda_id`. Schema rule: set `engagement_flag=true` ONLY when `recommended_vote` is `"for"` (conditional approval with engagement); for `"against"` votes, always set `engagement_flag=false` (schema validation enforces `false`).
-9. Conciseness: keep `summary` (<=2 concise sentences), `counter_argument` (<=2 concise sentences), and each claim's `statement` (1 concise factual sentence) brief; do NOT reduce the number of distinct filing-backed claims or valid `evidence_ids`/`rule_ids` citations.
+9. Conciseness: keep `summary` concise (<=300 chars including spaces, ideally <=2 sentences), `counter_argument` (<=2 concise sentences), and each claim's `statement` (1 concise factual sentence) brief; do NOT reduce the number of distinct filing-backed claims or valid `evidence_ids`/`rule_ids` citations.
 10. Return valid JSON only conforming to the `VoteDraft` schema (no markdown commentary).
 """
 
