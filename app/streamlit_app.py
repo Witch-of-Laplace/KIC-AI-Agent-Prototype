@@ -34,7 +34,7 @@ from demo_cache import (
 from langgraph.types import Command
 from real_jobs import Job, JobBoard, queue_job, run_job, run_queue
 from streamlit.errors import StreamlitSecretNotFoundError
-from ui_text import VIEW_FILTERS, VIEW_LABEL, anchor_id, order_results, visible
+from ui_text import VIEW_FILTERS, VIEW_LABEL, anchor_id, key_metrics, order_results, visible
 
 from kic_proxy_agent.db import (
     make_checkpointer,
@@ -101,6 +101,12 @@ def _app_llm():
 
         return RealAgentLLMClient(), "real"
     return MockAgentLLMClient(), "mock"
+
+
+@st.cache_resource
+def _thresholds():
+    """카드 기준선은 rules.yaml 임계값에서 읽는다 (화면에서 숫자를 새로 정하지 않는다)."""
+    return RuleEngine().thresholds
 
 
 def _job_deps(llm) -> dict:
@@ -364,48 +370,72 @@ def _clean_snippet(text: str, limit: int = 240) -> str:
 
 
 def _loc_link(loc: dict) -> str:
-    label = _md(f"{loc['section']} p.{loc['page']}").replace("[", "\\[").replace("]", "\\]")
+    label = _md(f"{loc['doc_id']} · {loc['section']} p.{loc['page']}")
+    label = label.replace("[", "\\[").replace("]", "\\]")
     return f"[{label}]({loc['url']})" if loc.get("url") else label
 
 
-def _render_card(meeting, res) -> None:
-    """Tier 2/3 요약 카드 (30초 검토): 요약·논거 한 줄·인용 원문 위치."""
-    with st.container(border=True):
-        st.markdown(_md(res.selected_draft.summary))
-        st.caption(f"반대 쪽 논거: {_md(res.selected_draft.counter_argument)}")
-        locs = [loc for loc in evidence_locations(meeting, res) if loc["cited"]]
-        if locs:
-            st.markdown("원문: " + " · ".join(_loc_link(loc) for loc in locs))
+def _rec_ko(vote) -> str:
+    return _vote_ko(vote) if vote is not None else "없음"
 
 
-def _render_evidence(meeting, res) -> None:
-    """근거 전체: Agent 가설, 대행사 권고 차이, 주장마다 원문 위치, 원문 조각."""
-    budget = res.plan.budget
-    effort = (
-        "조사 생략(기존 정책)"
-        if budget.skip_investigation
-        else f"조사 {budget.max_search_turns}턴 · 초안 {budget.draft_samples}개"
-    )
+def _render_card_head(res) -> None:
+    """① 머리 아래 한 줄: Agent 초안·이사회·대행사(가상) 권고를 나란히. 다르면 차이를 풀어 쓴다."""
+    d, a = res.selected_draft, res.agenda
     st.caption(
-        f"Agent 가설: {_md(res.plan.hypothesis)}  \n{effort} · 다시 조사 {res.replan_count}회"
+        f"Agent 초안 **{_vote_ko(d.recommended_vote)}** (확신도 {d.confidence:.2f}) · "
+        f"이사회 권고 {_rec_ko(a.management_rec)} · 대행사(가상) 권고 {_rec_ko(a.mock_agency_rec)}"
     )
-    if res.agency_rec_diff:
+    if res.differs_from_agency and res.agency_rec_diff:
         st.info(f"**대행사(가상) 권고와 다릅니다.** {_md(res.agency_rec_diff)}")
-    st.markdown(f"**요약** {_md(res.selected_draft.summary)}")
-    st.markdown(f"**반대 쪽 논거** {_md(res.selected_draft.counter_argument)}")
-    if res.selected_draft.cited_precedent_ids:
-        st.markdown(f"**참고한 선례** `{', '.join(res.selected_draft.cited_precedent_ids)}`")
+    if res.judgment_deferred:
+        st.warning("Agent가 판단을 보류했습니다. 원문을 직접 확인하고 결정해 주세요.")
+
+
+def _render_key_numbers(meeting, res) -> None:
+    """② 핵심 판단과 수치: 요약 한 줄 + 결과에 있는 수치와 rules.yaml 기준선만."""
+    st.markdown("**핵심 판단**")
+    st.markdown(_md(res.selected_draft.summary))
+    for m in key_metrics(res.agenda, _thresholds()):
+        mark = {True: " :red[기준 밖]", False: " :green[기준 안]"}.get(m["outside"], "")
+        base = f" · {m['baseline']}" if m["baseline"] else ""
+        st.markdown(f"- {m['label']} **{_md(m['value'])}**{_md(base)}{mark}")
+
+
+def _render_arguments(meeting, res) -> None:
+    """③ 찬반 근거·선례·원문 위치. 인용 없는 주장은 보여 주지 않고, 긴 원문 발췌는 접어 둔다."""
+    d = res.selected_draft
     locs = {loc["doc_id"]: loc for loc in evidence_locations(meeting, res)}
-    st.markdown("**근거가 붙은 주장**")
-    for claim in res.selected_draft.claims:
+    st.markdown("**찬반 근거와 원문**")
+    cited = [c for c in d.claims if c.evidence_ids]
+    for claim in cited:
         refs = [_loc_link(locs[e]) if e in locs else f"`{e}`" for e in claim.evidence_ids]
-        st.markdown(f"- {_md(claim.statement)}  \n  원문: {' · '.join(refs) or '없음'}")
-        if claim.rule_ids:
-            st.caption(f"적용 규칙: {', '.join(claim.rule_ids)}")
-    st.markdown("**원문 위치 (직접 확인 필수)**")
-    for loc in locs.values():
-        st.markdown(f"- {format_location_md(loc)}")
-        st.caption(_md(_clean_snippet(loc["snippet"])))
+        st.markdown(f"- {_md(claim.statement)}  \n  원문: {' · '.join(refs)}")
+    if len(cited) < len(d.claims):
+        st.warning(
+            f"원문 인용이 없는 주장 {len(d.claims) - len(cited)}건은 보여 주지 않습니다. "
+            "필요하면 '이 안건만 다시 조사'를 지시해 주세요."
+        )
+    st.markdown(f"**반론** {_md(d.counter_argument)}")
+    if d.cited_precedent_ids:
+        st.markdown(f"**참고한 선례** `{', '.join(d.cited_precedent_ids)}`")
+    with st.popover(f"원문 발췌 {len(locs)}건 · 조사 과정 보기", width="stretch"):
+        budget = res.plan.budget
+        effort = (
+            "조사 생략(기존 정책)"
+            if budget.skip_investigation
+            else f"조사 {budget.max_search_turns}턴 · 초안 {budget.draft_samples}개"
+        )
+        st.caption(
+            f"Agent 가설: {_md(res.plan.hypothesis)}  \n{effort} · 다시 조사 {res.replan_count}회"
+        )
+        rules = sorted({r for c in d.claims for r in c.rule_ids})
+        if rules:
+            st.caption(f"적용 규칙: {', '.join(rules)}")
+        st.markdown("**원문 위치 (직접 확인 필수)**")
+        for loc in locs.values():
+            st.markdown(f"- {format_location_md(loc)}")
+            st.caption(_md(_clean_snippet(loc["snippet"])))
 
 
 def _widget_ns(cfg, state) -> str:
@@ -810,14 +840,12 @@ def _render_state(graph, cfg, state, readonly: bool) -> None:
             + " ".join(badges),
             expanded=(res.final_tier == Tier.TIER_1),
         ):
+            # 카드 4단: ① 권고 비교 ② 핵심 판단·수치 ③ 찬반 근거·원문 ④ 담당자 결정 (#206)
+            _render_card_head(res)
             col1, col2 = st.columns([3, 2])
-            tier1 = res.final_tier == Tier.TIER_1
-            if not tier1:
-                with col1:
-                    _render_card(meeting, res)
-            # Tier 1은 전체 근거를 바로, Tier 2·3은 요약 카드 아래 '근거 전체 보기'로 접어 둔다
-            with col1 if tier1 else col1.popover("근거 전체 보기"):
-                _render_evidence(meeting, res)
+            with col1:
+                _render_key_numbers(meeting, res)
+                _render_arguments(meeting, res)
 
             with col2:
                 st.markdown("**담당자 결정**")

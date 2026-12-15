@@ -81,3 +81,115 @@ def test_saved_real_result_follows_proposal_order(monkeypatch):
     ]
     shown = [e.label.split("안건 ", 1)[1].split(".", 1)[0] for e in at.expander]
     assert shown == expected and shown[0] == "1A"
+
+
+def _agenda(agenda_type, **facts):
+    from kic_proxy_agent.schemas import AgendaItem
+
+    return AgendaItem(
+        agenda_id="AG-1",
+        proposal_number="1",
+        title="t",
+        agenda_type=agenda_type,
+        extracted_facts=facts,
+    )
+
+
+def test_key_metrics_use_rule_thresholds_and_only_present_values():
+    from kic_proxy_agent.engine.tier_engine import RuleEngine
+    from kic_proxy_agent.schemas import AgendaType
+
+    th = RuleEngine().thresholds
+    m = ui_text.key_metrics(_agenda(AgendaType.DIRECTOR_ELECTION, outside_boards=5), th)
+    assert [(x["value"], x["outside"]) for x in m] == [("5곳", True)]
+    assert f"{th.max_boards_non_ceo}곳" in m[0]["baseline"]
+    m = ui_text.key_metrics(
+        _agenda(AgendaType.DIRECTOR_ELECTION, outside_boards=3, is_active_ceo=True), th
+    )
+    assert m[0]["outside"] is True and "현직 CEO" in m[0]["baseline"]
+    # 숫자가 아닌 값('45%')·bool·없는 키는 수치로 만들지 않는다
+    auditor = _agenda(AgendaType.AUDITOR_RATIFICATION, non_audit_fee_ratio="45%")
+    assert ui_text.key_metrics(auditor, th) == []
+    assert ui_text.key_metrics(_agenda(AgendaType.SAY_ON_PAY, company_tsr_pct=3.0), th) == []
+    m = ui_text.key_metrics(
+        _agenda(AgendaType.SAY_ON_PAY, company_tsr_pct=8.4, peer_median_tsr_pct=14.2), th
+    )
+    assert m[0]["value"] == "8.4% vs 14.2%" and m[0]["outside"] is True
+
+
+def test_prior_support_watch_band_is_outside():
+    from kic_proxy_agent.engine.tier_engine import RuleEngine
+    from kic_proxy_agent.schemas import AgendaType
+
+    th = RuleEngine().thresholds
+    for pct, outside in (
+        (69.9, True),
+        (75.0, True),
+        (th.say_on_pay_tier2_max_pct, True),
+        (85.0, False),
+    ):
+        agenda = _agenda(AgendaType.SAY_ON_PAY).model_copy(update={"prior_year_support_pct": pct})
+        (m,) = ui_text.key_metrics(agenda, th)
+        assert m["outside"] is outside, pct
+
+
+def _injected_app(tmp_path, mutate):
+    testing = pytest.importorskip("streamlit.testing.v1")
+    from kic_proxy_agent.engine.tier_engine import RuleEngine
+    from kic_proxy_agent.graph.meeting_graph import build_meeting_graph
+    from kic_proxy_agent.llm.client import MockAgentLLMClient
+    from kic_proxy_agent.tools.memory import LocalJsonMemoryStore
+    from kic_proxy_agent.tools.sec_ingest import SampleSecProvider
+
+    graph = build_meeting_graph(
+        sec_provider=SampleSecProvider(),
+        rule_engine=RuleEngine(),
+        llm=MockAgentLLMClient(),
+        memory=LocalJsonMemoryStore(base_dir=tmp_path),
+    )
+    cfg = {"configurable": {"thread_id": "test-206"}}
+    state = graph.invoke({"meeting_ref": "acorp", "user_goal": "테스트"}, config=cfg)
+    state["agenda_results"] = mutate(dict(state["agenda_results"]))
+    at = testing.AppTest.from_file(str(ROOT / "app" / "streamlit_app.py"), default_timeout=60)
+    for k, v in {"graph": graph, "thread_cfg": cfg, "session_seq": 1, "state": state}.items():
+        at.session_state[k] = v
+    at.run()
+    assert not at.exception
+    return at, state
+
+
+def test_card_shows_numbers_and_hides_uncited_claims(tmp_path):
+    from kic_proxy_agent.schemas import Claim
+
+    def mutate(results):
+        res = results["AG-03"]
+        claims = [
+            *res.selected_draft.claims,
+            Claim(statement="인용 없는 가짜 주장", evidence_ids=[]),
+        ]
+        draft = res.selected_draft.model_copy(update={"claims": claims})
+        results["AG-03"] = res.model_copy(update={"selected_draft": draft})
+        return results
+
+    at, _ = _injected_app(tmp_path, mutate)
+    text = " ".join(m.value for m in at.markdown)
+    assert "다른 상장사 이사 겸직 **5곳** · 기준 4곳 이하 :red[기준 밖]" in text
+    assert "8.4% vs 14.2%" in text and "비감사 보수 비율 **10.9%**" in text
+    assert "인용 없는 가짜 주장" not in text
+    assert [w.value for w in at.warning if "원문 인용이 없는 주장 1건" in w.value]
+
+
+def test_card_head_flags_only_real_agency_difference_and_deferral(tmp_path):
+    def mutate(results):
+        results["AG-04"] = results["AG-04"].model_copy(update={"judgment_deferred": True})
+        return results
+
+    at, state = _injected_app(tmp_path, mutate)
+    results = state["agenda_results"].values()
+    differs = [i for i in at.info if "대행사(가상) 권고와 다릅니다" in i.value]
+    assert len(differs) == sum(1 for r in results if r.differs_from_agency) >= 1
+    assert any(r.agency_rec_diff and not r.differs_from_agency for r in results)
+    deferred = [w for w in at.warning if "판단을 보류했습니다" in w.value]
+    assert len(deferred) == sum(1 for r in results if r.judgment_deferred) >= 1
+    heads = [c.value for c in at.caption if c.value.startswith("Agent 초안")]
+    assert len(heads) == len(state["agenda_results"])
