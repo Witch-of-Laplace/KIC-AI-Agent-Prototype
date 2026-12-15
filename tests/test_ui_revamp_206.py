@@ -193,3 +193,55 @@ def test_card_head_flags_only_real_agency_difference_and_deferral(tmp_path):
     assert len(deferred) == sum(1 for r in results if r.judgment_deferred) >= 1
     heads = [c.value for c in at.caption if c.value.startswith("Agent 초안")]
     assert len(heads) == len(state["agenda_results"])
+
+
+def test_plain_text_replaces_internal_codes():
+    from kic_proxy_agent.schemas import AgendaType
+
+    def item(aid, pn, title, kind):
+        return _agenda(kind).model_copy(
+            update={"agenda_id": aid, "proposal_number": pn, "title": title}
+        )
+
+    agendas = {
+        "AG-01": item(
+            "AG-01", "1A", "이사 선임 — Jane Doe (보수위원회 위원장)", AgendaType.DIRECTOR_ELECTION
+        ),
+        "AG-03": item("AG-03", "2", "임원 보수 승인 (Say-on-Pay)", AgendaType.SAY_ON_PAY),
+        "AG-010": item("AG-010", "10", "기타", AgendaType.OTHER),
+    }
+    text = "보수 안건(AG-03)과 보수위원장(AG-01) 연계(Block 9 재검증 및 최소 Tier 2) -> AG-010"
+    assert ui_text.plain_text(text, agendas) == (
+        "보수 안건(안건 2)과 보수위원장(안건 1A) 연계(근거 재검증 및 최소 Tier 2) → 안건 10"
+    )
+    assert (
+        ui_text.plain_text("Block 11 Synthesis 주총 단위 일관성 점검 연동 상향", agendas)
+        == "주총 전체 일관성 점검(안건 연계)에 따라 상향"
+    )
+    assert ui_text.link_sentence(["AG-03", "AG-01"], agendas) == (
+        "안건 2(임원 보수 승인)에 연계된 안건 1A(이사 선임 — Jane Doe) 검토 필요"
+    )
+    assert ui_text.link_sentence(["AG-01", "AG-03"], agendas).startswith(
+        "안건 1A(이사 선임 — Jane Doe)에 연계된"
+    )
+
+
+@pytest.mark.parametrize("sample", ["acorp", "bcorp"])
+def test_screen_text_has_no_internal_codes(monkeypatch, tmp_path, sample):
+    import re
+
+    at = _app(monkeypatch, tmp_path)
+    at.sidebar.selectbox[0].select(sample).run()
+    at.sidebar.button[0].click().run()
+    assert not at.exception
+    shown = [e.label for e in at.expander]
+    for kind in (at.markdown, at.caption, at.warning, at.info):
+        shown += [el.value for el in kind]
+    text = "\n".join(shown)
+    assert "안건 연계 점검" in text and "연계된 안건 1A" in text
+    # 규칙 ID는 rules.yaml 이름과 함께, Tier 사유는 담당자 문구로
+    assert re.search(r"적용한 기준: .*성과-보수 연계성 및 주주권리 부합 여부 \(L1-COMP-01\)", text)
+    assert "Tier 1인 이유:" in text
+    assert not re.search(
+        r"\b[AB]G-\d+|Block\s*\d+|Synthesis|Auditor (확신도|미해결)|관여플래그", text
+    )
