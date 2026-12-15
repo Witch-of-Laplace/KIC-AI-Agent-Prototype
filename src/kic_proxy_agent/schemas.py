@@ -1,7 +1,7 @@
 """도메인 스키마 및 불변 계약(Contract) 정의.
 
 기획서 핵심 원칙을 타입/필드 레벨에서 명시:
-1. 위험 상향은 Agent가(1 < 2 < 3), 하향과 최종 결정은 사람만 수행.
+1. 최종 Tier는 조사 결과로 코드가 정하고(사전 Tier보다 낮아질 수 있음), 최종 결정은 사람만 수행.
 2. 모든 주장은 원문 근거 ID(evidence_ids)와 규칙 조항 ID(rule_ids)를 참조.
 3. 대행사 권고(가상) 2차 검증 및 차이 분석, 확신도 낮음 시 판단 보류 -> Tier 1.
 4. 투표 제출은 금지 — 산출물은 결재 요약 및 투표 지시 파일까지만 생성.
@@ -171,6 +171,8 @@ class PreTierResult(BaseModel):
     triggered_rule_source_ids: list[str] = Field(default_factory=list)
     triggered_red_flags: list[str] = Field(default_factory=list)
     reasons: list[str] = Field(default_factory=list)
+    # 조사로 풀 수 없는 하한: 최종 Tier가 이보다 낮아지지 않는다 (게이트 실패·위임장 경쟁 1, 범위 밖·표본 오류 유형 2)
+    final_tier_floor: Tier = Tier.TIER_3
 
 
 class SearchBudget(BaseModel):
@@ -332,7 +334,7 @@ class HumanDecision(BaseModel):
     reviewer: str
     action: HumanAction
     final_vote: VoteChoice | None = None
-    final_tier: Tier | None = None  # 하향은 오직 사람 승인 단계에서만 허용
+    final_tier: Tier | None = None  # 담당자 수정(OVERRIDE) 등급
     engagement_flag: bool | None = None  # None이면 선택 초안의 관여 플래그 승계 (#53)
     rationale: str = ""  # 이유를 쓴 승인만 선례로 확정
     follow_up_instruction: str | None = None

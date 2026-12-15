@@ -20,7 +20,7 @@ DACON 국부펀드 KIC AI 에이전트 공모전 · 팀 독서삼매경 (김영�
 | 4 품질 게이트 | SCT↔XBRL PEO 보수 대조, 실패·보류 시 Tier 1 | `engine/quality_gate.py` | **실데이터** (#15·#85) |
 | 5 사전 Tier | L1~L3 규칙, 레드 플래그 6종, 유형×13F 비중, 전년 지지율, 위임장 경쟁 | `engine/tier_engine.py`, `engine/red_flags.py`, `engine/pretier_inputs.py`, `config/rules.yaml` | **실데이터** 입력 연결 (#11·#16) |
 | 6~9 Planner·Investigator·Drafter·Auditor | 가설·예산, 읽기 전용 검색(BM25+n-gram RRF), 초안, 교차 검토·수리 경로 | `graph/agenda_graph.py`, `tools/retrieval.py`, `llm/` | **실 LLM 클라이언트** + Mock 폴백 (#10·#18·#20~#22) |
-| 10 Tier 확정 | 코드·단조 상향 전용, 대행사 가상 권고 차이, Tier 3 표본 10% | `engine/tier_engine.py` | 구현 완료 |
+| 10 Tier 확정 | 코드·조사 결과로 재판정(하향 가능, 하한 유지), 대행사 가상 권고 차이, Tier 3 표본 10% | `engine/tier_engine.py` | 구현 완료 |
 | 11 Synthesis | 보수안↔보수위원 선임 모순 → Block 9 재검증 | `graph/meeting_graph.py` | 실 LLM 연결 (#23) |
 | 12 담당자 승인 | `interrupt` 대기·재개, 사유 필수, 원문 위치·Tier 2 카드·담당자 질문 | `graph/meeting_graph.py`, `app/streamlit_app.py` | Streamlit UI + 데모 캐시 모드 (#25·#34) |
 | 13 산출물 | 결재 요약 MD, 투표 지시 CSV(수식 주입 차단), 선례 생애주기 | `graph/meeting_graph.py` | 구현 완료 (#25) |
@@ -33,7 +33,7 @@ DACON 국부펀드 KIC AI 에이전트 공모전 · 팀 독서삼매경 (김영�
 
 ## 2. 코드로 강제되는 불변식 (Invariants)
 
-1. **단조 상향**: Agent와 코드는 `escalate_tier()`로 위험 등급을 올리기만(3→2→1) 합니다. 하향은 Block 12 담당자만 할 수 있습니다.
+1. **조사 결과로 Tier 재판정**: 사전 Tier는 탐색 예산만 정하고, 최종 Tier는 조사 신호(반대 초안·찬반 불일치·감사 실패·선례 상충 등)로 다시 정합니다. 신호가 없으면 사전 Tier보다 낮아질 수 있고 하향 사유를 남깁니다. 하한은 품질 게이트 실패·위임장 경쟁 Tier 1, 범위 밖 안건·표본 오류 유형 Tier 2입니다.
 2. **인용 없는 주장 불가**: `validate_citations_deterministic()`가 원문 `doc_id`·규칙 `rule_id` 존재를 코드로 검증합니다. 원문에 없는 수치는 만들지 않고 비워 둡니다(예: 평균 출석률을 이사별 값으로 쓰지 않음, 겸직 항목이 없으면 0이 아니라 모름).
 3. **폭주 방지·격리**: 재계획 2회 상한(초과 시 판단 보류 + Tier 1), API 3회 재시도, 외부 문서는 데이터 칸으로 격리, 모든 도구는 읽기 전용이며 **투표 제출 기능은 없습니다**.
 4. **사유 없는 선례 미확정**: 승인 사유가 있어야 `confirmed`. 작년 N-PX 선례는 사유가 없으므로 항상 `candidate`입니다.

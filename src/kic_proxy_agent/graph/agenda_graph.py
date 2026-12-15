@@ -19,7 +19,7 @@ from typing import Any, Literal
 
 from langgraph.graph import END, START, StateGraph
 
-from kic_proxy_agent.engine.tier_engine import RuleEngine, escalate_tier
+from kic_proxy_agent.engine.tier_engine import RuleEngine, escalate_tier, retag_tier_change
 from kic_proxy_agent.graph.state import AgendaGraphState
 from kic_proxy_agent.llm.client import AgentLLMClient, retry_with_backoff
 from kic_proxy_agent.llm.runtime import is_retryable_llm_error
@@ -773,6 +773,8 @@ def build_agenda_graph(
         tier3_sampled = out.tier3_audit_sampled if final_tier == Tier.TIER_3 else False
         if out.tier3_audit_sampled and not tier3_sampled:
             reasons = [r for r in reasons if r != "Tier 3 무작위 표본 검사(10%) 대상으로 선정"]
+        # 하향 사유는 이전 패스 신호까지 반영한 최종 Tier 기준으로 붙인다 (#150)
+        reasons = retag_tier_change(reasons, state["pre_tier"].pre_tier, final_tier)
 
         result = AgendaAnalysisResult(
             agenda=agenda,
