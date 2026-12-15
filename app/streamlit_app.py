@@ -129,7 +129,10 @@ def _render_queue() -> None:
     counts = {s: sum(1 for i in items if i.status == s) for s in QUEUE_STATES}
     summary = " · ".join(f"{s} {n}" for s, n in counts.items())
     with st.expander(f"새 위임장 대기열 · {summary}", expanded=bool(pending)):
-        st.caption("13F 보유 종목에 새로 올라온 위임장입니다. 비중이 큰 회사부터 분석합니다.")
+        st.caption(
+            "최근 1년 13F 보유 종목과 KIC가 투표했던 회사에 새로 올라온 위임장입니다. "
+            "비중이 큰 회사부터 분석합니다."
+        )
         show = sorted(items, key=lambda i: (i.status != PENDING, -i.weight_bps))[:20]
         st.dataframe(
             [
@@ -138,6 +141,7 @@ def _render_queue() -> None:
                     "티커": i.ticker or i.cik,
                     "접수일": i.filing_date,
                     "13F 비중": _short_weight(i.weight_bps),
+                    "대상 근거": i.target_source,
                     "상태": i.status,
                     "사유": (i.error or "")[:60],
                 }

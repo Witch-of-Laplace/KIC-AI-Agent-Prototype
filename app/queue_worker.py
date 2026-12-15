@@ -55,10 +55,17 @@ def main(argv: list[str] | None = None) -> int:
         description="대기열의 새 위임장을 분석해 작업함에 올린다 (#207)"
     )
     parser.add_argument(
-        "--scan", action="store_true", help="먼저 13F 보유 종목의 새 DEF 14A를 찾는다"
+        "--scan", action="store_true", help="먼저 13F 보유·N-PX 투표 회사의 새 DEF 14A를 찾는다"
     )
     parser.add_argument("--since", default=None, help="--scan: 이 날짜(YYYY-MM-DD) 이후 공시만")
     parser.add_argument("--top", type=int, default=None, help="--scan: 비중 큰 회사 N곳만")
+    parser.add_argument(
+        "--extra-targets",
+        type=Path,
+        default=None,
+        help="--scan: 외부 주총 일정 목록 CSV (cik[,issuer_name,ticker])",
+    )
+    parser.add_argument("--no-npx", action="store_true", help="--scan: N-PX 투표 회사 제외")
     parser.add_argument("--limit", type=int, default=5, help="이번에 분석할 최대 건수 (기본 5)")
     parser.add_argument("--offline", action="store_true", help="EDGAR 캐시만 사용 (네트워크 없음)")
     parser.add_argument("--retry-failed", action="store_true", help="'실패' 건도 다시 대기로")
@@ -88,6 +95,8 @@ def _run(args, base: Path, queue: ProxyQueue) -> int:
         scan = ["queue", "--since", args.since, "--queue", str(queue.path)]
         scan += ["--top", str(args.top)] if args.top else []
         scan += ["--offline"] if args.offline else []
+        scan += ["--extra-targets", str(args.extra_targets)] if args.extra_targets else []
+        scan += ["--no-npx"] if args.no_npx else []
         if ingest_main(scan) != 0:
             scan_failed = True
             print("[실패] 대기열 수집이 실패했습니다. 대기 건만 분석합니다.", file=sys.stderr)

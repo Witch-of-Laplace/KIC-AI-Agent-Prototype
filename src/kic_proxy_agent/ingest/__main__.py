@@ -25,8 +25,9 @@
 
     uv run python -m kic_proxy_agent.ingest queue [--since 2026-01-01] [--top 100] [--offline]
 
-- queue: KIC 13F 최신 분기 보유 회사마다 새 DEF 14A를 찾아 대기열(data/runtime/proxy_queue.json,
-  KIC_RUNTIME_DIR이 있으면 그 아래)에 넣는다. 이미 넣은 접수번호는 건너뛴다 (#186, 하루 한 번)
+- queue: KIC 13F 최근 4분기 보유 회사 + N-PX 투표 회사(+ --extra-targets 외부 목록)마다 새 DEF 14A를
+  찾아 대기열(data/runtime/proxy_queue.json, KIC_RUNTIME_DIR이 있으면 그 아래)에 넣는다.
+  이미 넣은 접수번호는 건너뛴다 (#186, 하루 한 번)
 
 - precedents: 표본(cik, meeting_date)마다 작년 KIC N-PX 투표 선례 → rules.yaml 조항(L1→L2→L3)을
   data/cache/kic/npx_*.json만으로 조회해 회사별 요약을 출력 (네트워크 없음, #19)
@@ -58,6 +59,9 @@ from kic_proxy_agent.ingest.proxy_queue import (
     QUEUE_FILE,
     ProxyQueue,
     holding_targets,
+    load_target_list,
+    merge_targets,
+    npx_targets,
     scan_new_proxies,
 )
 from kic_proxy_agent.ingest.security_map import OpenFigiClient, load_ticker_ciks, resolve_ciks
@@ -245,26 +249,53 @@ def _runtime_dir() -> Path:
 
 
 def _queue(argv: list[str], client: EdgarClient) -> int:
-    parser = argparse.ArgumentParser(description="13F 보유 종목의 새 DEF 14A → 분석 대기열 (#186)")
+    parser = argparse.ArgumentParser(
+        description="13F 보유·N-PX 투표 회사의 새 DEF 14A → 분석 대기열 (#186)"
+    )
     parser.add_argument("--since", required=True, help="이 날짜(YYYY-MM-DD) 이후 공시만")
-    parser.add_argument("--top", type=int, default=None, help="비중 큰 회사 N곳만 조회")
+    parser.add_argument(
+        "--top", type=int, default=None, help="13F 비중 큰 회사 N곳만 (N-PX·외부 목록은 모두)"
+    )
     parser.add_argument(
         "--kic-dir", type=Path, default=DEFAULT_OUT, help="13F 캐시 (ingest kic 결과)"
     )
     parser.add_argument("--queue", type=Path, default=None, help="대기열 파일 (기본 runtime 폴더)")
+    parser.add_argument(
+        "--lookback-quarters",
+        type=int,
+        default=4,
+        help="최근 N개 분기 13F 보유 회사를 조회 (분기 중 매매로 최신 13F에서 빠진 회사 포함)",
+    )
+    parser.add_argument(
+        "--no-npx", action="store_true", help="N-PX 투표 회사(13F에 없는 곳)를 더하지 않음"
+    )
+    parser.add_argument(
+        "--extra-targets",
+        type=Path,
+        default=None,
+        help="외부 주총 일정 목록 CSV (cik[,issuer_name,ticker]) — 수탁은행·의결권 플랫폼 피드",
+    )
     _client_options(parser)  # 클라이언트는 main에서 _batch_client로 만든다
     args = parser.parse_args(argv)
-    holdings = load_kic_context(args.kic_dir).holdings
-    if not holdings:
+    kic = load_kic_context(args.kic_dir)
+    npx = [] if args.no_npx else npx_targets(kic.npx_records or [])
+    extra = load_target_list(args.extra_targets) if args.extra_targets else []
+    if not kic.holdings and not npx and not extra:
         print(f"[실패] 13F 캐시가 없습니다: {args.kic_dir} (먼저 `ingest kic`)", file=sys.stderr)
         return 1
-    targets, unmapped = holding_targets(holdings, top=args.top)
+    held, unmapped = holding_targets(
+        kic.holdings or [], top=args.top, lookback_quarters=args.lookback_quarters
+    )
+    targets = merge_targets(held, npx, extra)
     if not targets:
         print(
-            f"[실패] 최신 13F 분기에 CIK가 연결된 종목이 없습니다 (미연결 {unmapped}행)",
+            f"[실패] 13F·N-PX·외부 목록에 CIK가 연결된 종목이 없습니다 (13F CIK 미연결 {unmapped}행)",
             file=sys.stderr,
         )
         return 1
+    by_source: dict[str, int] = {}
+    for t in targets:
+        by_source[t.source] = by_source.get(t.source, 0) + 1
     queue = ProxyQueue(args.queue or _runtime_dir() / QUEUE_FILE)
     result = scan_new_proxies(client, targets, queue, since=args.since)
     for item in result.added:
@@ -274,7 +305,8 @@ def _queue(argv: list[str], client: EdgarClient) -> int:
     for err in result.errors:
         print(f"[조회 실패] {err}", file=sys.stderr)
     print(
-        f"조회 {result.checked}곳 (13F {targets[0].report_period}, CIK 미연결 {unmapped}행) · "
+        f"조회 {result.checked}곳 ({' · '.join(f'{k} {v}' for k, v in by_source.items())}, "
+        f"13F CIK 미연결 {unmapped}행) · "
         f"새 공시 {len(result.added)}건 · 실패 {len(result.errors)}곳 · 대기열 {len(queue.items())}건 → {queue.path}"
     )
     return 1 if result.errors and not result.added and len(result.errors) == result.checked else 0
