@@ -12,9 +12,11 @@
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import smtplib
+import urllib.error
 import urllib.request
 from collections.abc import Iterable, Mapping
 from email.message import EmailMessage
@@ -29,6 +31,16 @@ class Notifier(Protocol):
         ...
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """리다이렉트를 따라가지 않는다: https로 검사한 주소가 http로 바뀌지 않게."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect)
+
+
 class WebhookNotifier:
     def __init__(self, url: str, *, timeout: float = 10.0) -> None:
         if not url.startswith("https://"):
@@ -40,11 +52,14 @@ class WebhookNotifier:
         req = urllib.request.Request(
             self.url, data=data, headers={"Content-Type": "application/json"}, method="POST"
         )
+        # 실패 사유에 예외 문구는 넣지 않는다: 웹훅 주소(토큰 경로)가 섞여 찍힐 수 있다
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+            with _OPENER.open(req, timeout=self.timeout) as resp:
                 return None if 200 <= resp.status < 300 else f"웹훅 응답 {resp.status}"
-        except OSError as exc:
-            return f"웹훅 실패: {type(exc).__name__}: {exc}"
+        except urllib.error.HTTPError as exc:  # 3xx(리다이렉트 거부)·4xx·5xx
+            return f"웹훅 응답 {exc.code}"
+        except (OSError, http.client.HTTPException, ValueError) as exc:
+            return f"웹훅 실패: {type(exc).__name__}"
 
 
 class EmailNotifier:
@@ -57,27 +72,42 @@ class EmailNotifier:
         self.sender = env.get("KIC_NOTIFY_EMAIL_FROM") or self.user or "kic-proxy-agent@localhost"
 
     def send(self, subject: str, body: str) -> str | None:
-        msg = EmailMessage()
-        msg["Subject"], msg["From"], msg["To"] = subject, self.sender, ", ".join(self.to)
-        msg.set_content(body)
         try:
+            msg = EmailMessage()
+            msg["Subject"], msg["From"], msg["To"] = subject, self.sender, ", ".join(self.to)
+            msg.set_content(body)
             with smtplib.SMTP(self.host, self.port, timeout=10) as smtp:
                 smtp.starttls()
                 if self.user and self.password:
                     smtp.login(self.user, self.password)
                 smtp.send_message(msg)
-        except (OSError, smtplib.SMTPException) as exc:
+        except (
+            OSError,
+            smtplib.SMTPException,
+            ValueError,
+        ) as exc:  # ValueError: 헤더 CR/LF·비ASCII 로그인
             return f"메일 실패: {type(exc).__name__}: {exc}"
         return None
 
 
-def notifiers_from_env(env: Mapping[str, str] | None = None) -> list[Notifier]:
+def notifiers_from_env(
+    env: Mapping[str, str] | None = None, errors: list[str] | None = None
+) -> list[Notifier]:
+    """설정된 알림 채널. 잘못된 설정(http 웹훅, 숫자 아닌 포트)은 건너뛰고 사유를 errors에 남긴다."""
     env = os.environ if env is None else env
     out: list[Notifier] = []
     if url := (env.get("KIC_NOTIFY_WEBHOOK") or "").strip():
-        out.append(WebhookNotifier(url))
+        try:
+            out.append(WebhookNotifier(url))
+        except ValueError as exc:
+            if errors is not None:
+                errors.append(f"웹훅 설정 오류: {exc}")
     if (env.get("KIC_NOTIFY_EMAIL_TO") or "").strip() and (env.get("KIC_SMTP_HOST") or "").strip():
-        out.append(EmailNotifier(env))
+        try:
+            out.append(EmailNotifier(env))
+        except ValueError:
+            if errors is not None:
+                errors.append("메일 설정 오류: KIC_SMTP_PORT는 숫자여야 합니다")
     return out
 
 

@@ -147,20 +147,23 @@ def _run(args, base: Path, queue: ProxyQueue) -> int:
 
 def _notify(jobs, runs, failed: int) -> None:
     """승인 대기 알림 (#190). 설정(KIC_NOTIFY_*)이 없으면 아무것도 하지 않는다.
-    중복 원문으로 분석을 생략한 건은 새로 올라온 것이 아니라 알리지 않는다."""
-    notifiers = notifiers_from_env()
-    if not notifiers:
-        return
-    records = [
-        r
-        for j in jobs
-        if j.status == "완료" and not j.duplicate_of and j.thread_id
-        if (r := runs.get_run(j.thread_id)) is not None
-    ]
-    digest = queue_digest(records, failed)
-    if digest is None:
-        return
-    for err in notify_all(notifiers, *digest):
+    중복 원문으로 분석을 생략한 건은 새로 올라온 것이 아니라 알리지 않는다.
+    알림은 부가 기능이라 어떤 오류도 종료 코드를 바꾸지 않는다 (분석 결과는 이미 저장됨)."""
+    errors: list[str] = []
+    try:
+        notifiers = notifiers_from_env(errors=errors)
+        if notifiers:
+            records = [
+                r
+                for j in jobs
+                if j.status == "완료" and not j.duplicate_of and j.thread_id
+                if (r := runs.get_run(j.thread_id)) is not None
+            ]
+            if digest := queue_digest(records, failed):
+                errors += notify_all(notifiers, *digest)
+    except Exception as exc:  # noqa: BLE001
+        errors.append(f"알림 처리 오류: {type(exc).__name__}")
+    for err in errors:
         print(f"[알림 실패] {err}", file=sys.stderr)
 
 
