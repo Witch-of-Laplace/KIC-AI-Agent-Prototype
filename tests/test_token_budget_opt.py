@@ -292,8 +292,8 @@ def test_gate_failed_pre_tier1_caps_max_replan_at_one(tmp_path: Path) -> None:
     base = SampleSecProvider().fetch_meeting("acorp")
     docs = [
         s.DocumentChunk(doc_id="D1", section="S1", page=1, kind="section", text="base sct"),
-        s.DocumentChunk(doc_id="D2", section="FN1", page=2, kind="footnote", text="alpha_extra"),
-        s.DocumentChunk(doc_id="D3", section="FN2", page=3, kind="footnote", text="beta_extra"),
+        s.DocumentChunk(doc_id="D2", section="FN1", page=2, kind="footnote", text="alphonse"),
+        s.DocumentChunk(doc_id="D3", section="FN2", page=3, kind="footnote", text="quokka"),
     ]
     ag = _ag("AG-GF", s.AgendaType.SAY_ON_PAY)
     ag = ag.model_copy(update={"prior_year_support_pct": 55.0})  # 사전 Tier 1(RISK-002)
@@ -305,7 +305,9 @@ def test_gate_failed_pre_tier1_caps_max_replan_at_one(tmp_path: Path) -> None:
 
         def audit_draft(self, *a: Any, **kw: Any) -> s.AuditResult:
             self.n += 1
-            q = "alpha_extra" if self.n == 1 else "beta_extra"
+            q = (
+                "alphonse" if self.n == 1 else "quokka"
+            )  # 서로 겹치지 않는 근거 (매 재계획이 새 근거를 찾음)
             return s.AuditResult(
                 passed=False,
                 failure_type=s.AuditFailureType.MISSING_EVIDENCE,
@@ -755,3 +757,47 @@ def test_numeric_guard_ignores_rule_threshold_yoy_and_replan_uses_single_sample(
     assert "screening signal" in pr.DRAFTER_SYSTEM_PROMPT
     assert "engagement_flag=false" in pr.DRAFTER_SYSTEM_PROMPT
     assert "engagement_flag=false" in pr.AUDITOR_SYSTEM_PROMPT
+
+
+def test_missing_evidence_already_provided_skips_replan(tmp_path: Path) -> None:
+    """감사가 요청한 근거가 이미 근거 묶음에 있으면 재계획 패스를 돌리지 않고 보류한다 (#150 7번)."""
+    base = SampleSecProvider().fetch_meeting("acorp")
+    docs = [
+        s.DocumentChunk(doc_id="D1", section="S1", page=1, kind="section", text="base sct"),
+        s.DocumentChunk(doc_id="D2", section="FN1", page=2, kind="footnote", text="alphonse"),
+    ]
+    ag = _ag("AG-AP", s.AgendaType.SAY_ON_PAY).model_copy(
+        update={"prior_year_support_pct": 55.0, "source_doc_ids": ["D1", "D2"]}
+    )
+    mtg = base.model_copy(update={"documents": docs, "agendas": [ag]})
+
+    class _AsksForGiven(MockAgentLLMClient):
+        def audit_draft(self, *a: Any, **kw: Any) -> s.AuditResult:
+            return s.AuditResult(
+                passed=False,
+                failure_type=s.AuditFailureType.MISSING_EVIDENCE,
+                repair_action=s.RepairAction.REPLAN_SEARCH,
+                confidence=0.50,
+                notes="추가 확인",
+                missing_queries=["alphonse"],
+            )
+
+    r = build_agenda_graph(
+        rule_engine=RuleEngine(), llm=_AsksForGiven(), memory=LocalJsonMemoryStore(tmp_path / "a")
+    ).invoke({"meeting": mtg, "agenda": ag, "quality_gate": s.QualityGateResult(passed=True)})[
+        "result"
+    ]
+    assert r.replan_count == 0 and r.final_tier == s.Tier.TIER_1
+
+    # 사람 지시가 있으면 지시로 새 근거를 찾을 수 있으므로 재계획을 건너뛰지 않는다
+    r_h = build_agenda_graph(
+        rule_engine=RuleEngine(), llm=_AsksForGiven(), memory=LocalJsonMemoryStore(tmp_path / "h")
+    ).invoke(
+        {
+            "meeting": mtg,
+            "agenda": ag,
+            "quality_gate": s.QualityGateResult(passed=True),
+            "human_instruction": "check base sct",
+        }
+    )["result"]
+    assert r_h.replan_count >= 1
