@@ -10,6 +10,7 @@ SEC는 "보유 종목에 새 위임장이 올라왔다"는 알림을 주지 않�
 
 from __future__ import annotations
 
+import csv
 import json
 import os
 import threading
@@ -20,7 +21,7 @@ from pathlib import Path
 
 from kic_proxy_agent.ingest.edgar_client import EdgarClient, EdgarError
 from kic_proxy_agent.ingest.edgar_filings import list_filings
-from kic_proxy_agent.schemas import FormType, HoldingRecord
+from kic_proxy_agent.schemas import FormType, HoldingRecord, NpxVoteRecord, normalize_cik
 
 QUEUE_FILE = "proxy_queue.json"
 # 대기 → 분석 중 → 분석 완료 / 실패 (#207). 분석 중에 프로세스가 죽으면 '분석 중'으로 남으므로
@@ -39,6 +40,7 @@ class HoldingTarget:
     ticker: str | None
     weight_bps: float
     report_period: str
+    source: str = "13F"  # 조회 대상이 된 근거: 13F / 13F 이전 분기 / N-PX {연도} 투표 / 외부 목록
 
 
 @dataclass
@@ -57,6 +59,7 @@ class QueueItem:
     thread_id: str | None = None  # 분석 실행 기록 (작업함에서 여는 키)
     error: str | None = None  # 실패 사유
     updated_at: str | None = None
+    target_source: str = "13F"  # HoldingTarget.source (예전 대기열 파일은 13F)
 
 
 _ITEM_FIELDS = {f.name for f in fields(QueueItem)}
@@ -69,30 +72,112 @@ class ScanResult:
     checked: int = 0
 
 
+def _quarter_index(period: str) -> int:
+    """'YYYY-MM-DD' 13F 기준일 → 분기 번호 (연도*4 + 분기)."""
+    year, month = int(period[:4]), int(period[5:7])
+    return year * 4 + (month - 1) // 3
+
+
 def holding_targets(
-    holdings: Iterable[HoldingRecord], *, top: int | None = None
+    holdings: Iterable[HoldingRecord], *, top: int | None = None, lookback_quarters: int = 1
 ) -> tuple[list[HoldingTarget], int]:
-    """최신 13F 분기 보유 종목을 회사(CIK) 단위로 묶어 비중 큰 순으로. CIK 미연결 행 수를 함께 돌려준다."""
+    """최근 `lookback_quarters`개 13F 분기 보유 종목을 회사(CIK) 단위로 묶어 비중 큰 순으로.
+
+    회사마다 가장 최근에 보유한 분기의 비중(같은 분기 여러 종목은 합산)과 그 기준일을 쓴다.
+    13F는 분기 말 하루의 목록이라 분기 중에 사고판 종목은 빠지므로, 이전 분기 보유분도 대상에 넣는다.
+    CIK 미연결 행 수(최신 분기)를 함께 돌려준다.
+    """
     rows = list(holdings)
     if not rows:
         return [], 0
     latest = max(r.report_period for r in rows)
+    # 파일이 빠진 분기가 있어도 기간으로 자른다 (최신 분기 포함 lookback_quarters개 분기)
+    periods = sorted(
+        {
+            r.report_period
+            for r in rows
+            if _quarter_index(latest) - _quarter_index(r.report_period) < max(1, lookback_quarters)
+        },
+        reverse=True,
+    )
     by_cik: dict[str, HoldingTarget] = {}
     unmapped = 0
-    for r in rows:
-        if r.report_period != latest:
-            continue
-        if not r.cik:
-            unmapped += 1
-            continue
-        t = by_cik.get(r.cik)
-        if t is None:
-            by_cik[r.cik] = HoldingTarget(r.cik, r.issuer_name, r.ticker, r.weight_bps, latest)
-        else:
-            t.weight_bps += r.weight_bps
-            t.ticker = t.ticker or r.ticker
+    for period in periods:  # 최근 분기부터: 먼저 잡힌 분기의 비중을 쓴다
+        source = "13F" if period == latest else "13F 이전 분기"
+        for r in rows:
+            if r.report_period != period:
+                continue
+            if not r.cik:
+                unmapped += period == latest
+                continue
+            t = by_cik.get(r.cik)
+            if t is None:
+                by_cik[r.cik] = HoldingTarget(
+                    r.cik, r.issuer_name, r.ticker, r.weight_bps, period, source
+                )
+            elif t.report_period == period:
+                t.weight_bps += r.weight_bps
+                t.ticker = t.ticker or r.ticker
     targets = sorted(by_cik.values(), key=lambda t: (-t.weight_bps, t.cik))
     return (targets[:top] if top else targets), unmapped
+
+
+def npx_targets(records: Iterable[NpxVoteRecord]) -> list[HoldingTarget]:
+    """KIC N-PX 투표 기록의 회사 (13F에 없어도 KIC가 의결권을 행사한 곳).
+
+    CIK가 있는 회사만 (EDGAR 조회 키). 해외 CUSIP이어도 미국 상장 해외 법인(ACN·AON 등)은 DEF 14A를 내고,
+    20-F 회사는 DEF 14A 조회 결과가 비어 대기열에 들어가지 않는다.
+    같은 회사는 가장 최근 N-PX 연도로 한 번만 넣는다. 13F 비중이 없으므로 비중은 0이다.
+    """
+    by_cik: dict[str, HoldingTarget] = {}
+    for r in sorted(records, key=lambda r: -r.filing_year):
+        if not r.cik or r.cik in by_cik:
+            continue
+        by_cik[r.cik] = HoldingTarget(
+            r.cik, r.issuer_name, None, 0.0, "", f"N-PX {r.filing_year} 투표"
+        )
+    return sorted(by_cik.values(), key=lambda t: t.cik)
+
+
+def load_target_list(path: Path) -> list[HoldingTarget]:
+    """외부 주총 일정 목록 CSV(수탁은행·의결권 플랫폼 피드 등)를 조회 대상으로 읽는다.
+
+    열: cik(필수), issuer_name, ticker. CIK가 빈 행은 조회할 수 없어 건너뛴다.
+    """
+    with path.open(encoding="utf-8-sig", newline="") as f:
+        reader = csv.DictReader(f)
+        if "cik" not in (reader.fieldnames or []):
+            raise ValueError(f"외부 목록에 cik 열이 없습니다: {path}")
+        out: list[HoldingTarget] = []
+        for row in reader:
+            raw = (row.get("cik") or "").strip()
+            if not raw:
+                continue
+            name = (row.get("issuer_name") or "").strip()
+            out.append(
+                HoldingTarget(
+                    normalize_cik(raw),
+                    name or raw,
+                    (row.get("ticker") or "").strip() or None,
+                    0.0,
+                    "",
+                    "외부 목록",
+                )
+            )
+    return out
+
+
+def merge_targets(*groups: Iterable[HoldingTarget]) -> list[HoldingTarget]:
+    """여러 근거의 조회 대상을 CIK 하나에 한 번만 (앞 근거 우선), 13F 비중 큰 순으로 합친다.
+
+    비중 상위 N곳 제한은 13F 쪽(holding_targets top)에만 건다: N-PX·외부 목록은 비중이 0이라
+    합친 뒤 자르면 항상 잘려 나간다.
+    """
+    by_cik: dict[str, HoldingTarget] = {}
+    for group in groups:
+        for t in group:
+            by_cik.setdefault(t.cik, t)
+    return sorted(by_cik.values(), key=lambda t: (-t.weight_bps, t.cik))
 
 
 class ProxyQueue:
@@ -244,6 +329,7 @@ def scan_new_proxies(
                     weight_bps=round(t.weight_bps, 4),
                     report_period=t.report_period,
                     queued_at=stamp,
+                    target_source=t.source,
                 )
             )
     result.added = queue.add(found)
