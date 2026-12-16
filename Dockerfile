@@ -8,7 +8,7 @@ WORKDIR /app
 # 코드가 저장소 구조(config/, data/samples/)를 기준으로 경로를 잡으므로 editable 설치로 /app에 둔다
 COPY pyproject.toml README.md ./
 COPY src ./src
-RUN uv pip install --system --no-cache -e ".[ui,db,sec]"
+RUN uv pip install --system --no-cache -e ".[ui,db,sec,llm]"
 
 COPY app ./app
 COPY config ./config

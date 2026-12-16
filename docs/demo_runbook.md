@@ -96,6 +96,9 @@ Mock LLM 결과를 넣어도 화면은 `source`를 보고 걸러내고, 테스�
 docker compose exec -T app python -m kic_proxy_agent.ingest kic
 # 하루 한 번 (예: 매일 07:00, 서버 crontab). 보유 640여 곳 조회에 1~2분 (SEC 초당 10건 제한)
 0 7 * * * cd /srv/kic && docker compose exec -T app python -m kic_proxy_agent.ingest queue --since "$(date -d '-60 days' +\%F)"
+# 수집 + 분석까지 자동으로 (KIC_APP_LLM=real과 LLM 키 필요, 비용이 든다). 위 수집 명령 대신 이것 하나만 건다.
+# 새 공시를 찾고 바로 실제 LLM으로 분석해 '미열람 주총 목록'에 올린다. 하루 최대 5건, 남은 건은 다음 날
+0 7 * * * cd /srv/kic && docker compose exec -T app python app/queue_worker.py --scan --since "$(date -d '-60 days' +\%F)" --limit 5
 # 로컬 시험: 비중 상위 20곳만
 SEC_USER_AGENT="이름 이메일" uv run python -m kic_proxy_agent.ingest queue --since 2026-01-01 --top 20
 ```
