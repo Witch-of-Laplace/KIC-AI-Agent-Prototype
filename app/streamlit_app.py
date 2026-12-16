@@ -26,6 +26,7 @@ sys.path.insert(0, str(ROOT / "app"))
 import streamlit as st
 from abstract import agenda_abstract
 from demo_cache import BUNDLED_CACHE_DIR, DemoCacheError, cache_dir, list_caches, load_cache
+from korean import english_original, korean
 from langgraph.types import Command
 from llm_mode import NoLLM, llm_mode, make_llm, runtime_dir
 from real_jobs import Job, JobBoard, queue_job, run_job, run_queue
@@ -461,7 +462,7 @@ def _render_abstract(res, wid: str) -> None:
 def _render_key_numbers(meeting, res) -> None:
     """② 핵심 판단과 수치: 요약 한 줄 + 결과에 있는 수치와 rules.yaml 기준선만."""
     st.markdown("**핵심 판단**")
-    st.markdown(_md(res.selected_draft.summary))
+    st.markdown(_md(korean(res.selected_draft.summary)))
     for m in key_metrics(res.agenda, _thresholds()):
         mark = {True: " :red[기준 밖]", False: " :green[기준 안]"}.get(m["outside"], "")
         base = f" · {m['baseline']}" if m["baseline"] else ""
@@ -486,13 +487,13 @@ def _render_arguments(meeting, res) -> None:
     cited = [c for c in d.claims if c.evidence_ids]
     for claim in cited:
         refs = [_loc_link(locs[e]) if e in locs else f"`{e}`" for e in claim.evidence_ids]
-        st.markdown(f"- {_md(claim.statement)}  \n  원문: {' · '.join(refs)}")
+        st.markdown(f"- {_md(korean(claim.statement))}  \n  원문: {' · '.join(refs)}")
     if len(cited) < len(d.claims):
         st.warning(
             f"원문 인용이 없는 주장 {len(d.claims) - len(cited)}건은 보여 주지 않습니다. "
             "필요하면 '이 안건만 다시 조사'를 지시해 주세요."
         )
-    st.markdown(f"**반론** {_md(d.counter_argument)}")
+    st.markdown(f"**반론** {_md(korean(d.counter_argument))}")
     if d.cited_precedent_ids:
         st.markdown(f"**참고한 선례** `{', '.join(d.cited_precedent_ids)}`")
     with st.popover(f"원문 발췌 {len(locs)}건 보기", icon=":material/article:", width="stretch"):
@@ -505,6 +506,11 @@ def _render_arguments(meeting, res) -> None:
         for loc in locs.values():
             st.markdown(f"- {format_location_md(loc)}")
             st.caption(_md(_clean_snippet(loc["snippet"])))
+        originals = english_original([d.summary, *(c.statement for c in cited), d.counter_argument])
+        if originals:  # 번역해 보여 준 예전 분석은 원래 문장과 대조할 수 있게 둔다
+            st.markdown("**AI가 쓴 영어 원본** (위 내용은 이 문장을 번역한 것입니다)")
+            for text in originals:
+                st.caption(_md(text))
 
 
 def _widget_ns(cfg, state) -> str:
@@ -548,7 +554,7 @@ def main() -> None:
     st.set_page_config(
         page_title="KIC 의결권 검토", page_icon=":material/how_to_vote:", layout="wide"
     )
-    st.logo(ASSETS / "kic_logo.svg", size="large", icon_image=ASSETS / "kic_logo_navy.svg")
+    st.logo(ASSETS / "kic_logo.svg", size="large")
     st.markdown(CSS, unsafe_allow_html=True)
     graph, _ = get_graph()
     with st.sidebar:
@@ -999,7 +1005,7 @@ def _render_links(state, agendas: dict) -> None:
     with st.expander(f"안건 연계 점검 {len(syn.issues)}건", icon=":material/link:"):
         for issue in syn.issues:
             st.markdown(f"**{_md(link_sentence(issue.related_agenda_ids, agendas))}**")
-            st.caption(_md(plain_text(issue.description, agendas)))
+            st.caption(_md(plain_text(korean(issue.description), agendas)))
 
 
 def _render_state(graph, cfg, state) -> None:

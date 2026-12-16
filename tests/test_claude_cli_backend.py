@@ -271,9 +271,9 @@ def test_response_cache_ignores_lesson_and_precedent_created_at(tmp_path: Path) 
             agenda_id="AG-SOP",
             recommended_vote=VoteChoice.AGAINST,
             confidence=0.85,
-            summary="ok",
-            claims=[Claim(statement="s", evidence_ids=["D1"], rule_ids=["L1-COMP-01"])],
-            counter_argument="c",
+            summary="요약",
+            claims=[Claim(statement="근거", evidence_ids=["D1"], rule_ids=["L1-COMP-01"])],
+            counter_argument="반론",
         )
         return RawLLMResponse(draft.model_dump_json(), model, 10, 5, False, "claude_cli", 0.01)
 

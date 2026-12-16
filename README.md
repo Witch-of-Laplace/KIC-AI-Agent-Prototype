@@ -113,3 +113,11 @@ uv run python -m eval.report run --batch-dir data/cache/batch_eval --targets dat
 - `.env`·API 키는 커밋하지 않고(gitleaks), 에이전트는 `.env`를 읽거나 출력하지 않도록 `AGENTS.md`에 금지했습니다.
 - `main` 직접 push 금지(브랜치 보호, CI 필수). 투표를 실제로 제출하는 기능은 만들지 않습니다.
 - 데모 실행 스크립트에서 실명을 제거했고, 외부 공시 원문은 LLM 프롬프트에서 데이터 칸으로 격리합니다.
+
+## 6. 외부 자료·이미지 출처
+
+| 자료 | 출처 | 쓰는 곳 |
+|---|---|---|
+| 위임장(DEF 14A)·8-K·13F·N-PX 공시, XBRL | 미국 SEC EDGAR (`sec.gov`) | 분석 원문, 보유 비중, 작년 KIC 투표 |
+| CUSIP → 종목 식별자 | OpenFIGI API | 보유 종목과 공시 연결 |
+| KIC 로고 (`app/assets/kic_logo.svg`) | 한국투자공사 홈페이지 (`www.kic.kr`), 2026-12-16 내려받음, 색·모양 변경 없음 | 화면 왼쪽 위. 공모전 시연용이며 KIC의 공식 서비스가 아닙니다 |

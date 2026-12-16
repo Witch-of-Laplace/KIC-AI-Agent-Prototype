@@ -756,7 +756,7 @@ def test_numeric_guard_ignores_rule_threshold_yoy_and_replan_uses_single_sample(
     assert "QualityGate-verified" in pr.AUDITOR_SYSTEM_PROMPT
     assert "screening signal" in pr.DRAFTER_SYSTEM_PROMPT
     assert "engagement_flag=false" in pr.DRAFTER_SYSTEM_PROMPT
-    assert "<=300 chars including spaces" in pr.DRAFTER_SYSTEM_PROMPT
+    assert "<=200 Korean chars" in pr.DRAFTER_SYSTEM_PROMPT
     assert "engagement_flag=false" in pr.AUDITOR_SYSTEM_PROMPT
 
 

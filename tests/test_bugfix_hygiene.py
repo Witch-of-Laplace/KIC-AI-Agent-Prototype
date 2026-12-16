@@ -585,9 +585,9 @@ def test_self_consistency_caps_overconfident_split_draft_and_audit(tmp_path: Pat
             agenda_id="AG-3",
             recommended_vote=vote,
             confidence=conf,
-            summary="s",
-            claims=[Claim(statement="c", evidence_ids=["D1"], rule_ids=["L1-COMP-01"])],
-            counter_argument="k",
+            summary="요약",
+            claims=[Claim(statement="근거", evidence_ids=["D1"], rule_ids=["L1-COMP-01"])],
+            counter_argument="반론",
             sample_index=idx,
         )
 
@@ -628,15 +628,15 @@ def test_self_consistency_caps_overconfident_split_draft_and_audit(tmp_path: Pat
             agenda_id=ag.agenda_id,
             recommended_vote=votes[i],
             confidence=0.95,
-            summary="s",
+            summary="요약",
             claims=[
                 Claim(
-                    statement="c",
+                    statement="근거",
                     evidence_ids=[p["valid_doc_ids"][0]],
                     rule_ids=[p["valid_rule_ids"][0]],
                 )
             ],
-            counter_argument="k",
+            counter_argument="반론",
             sample_index=i,
         )
         return RawLLMResponse(d.model_dump_json(), m, 50, 20)

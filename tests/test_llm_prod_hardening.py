@@ -33,7 +33,7 @@ def _draft(v: s.VoteChoice, conf: float, i: int, doc: str = "D1", rule: str = "R
         recommended_vote=v,
         engagement_flag=False,
         confidence=conf,
-        summary=f"s-{i}",
+        summary=f"요약-{i}",
         claims=[c],
         counter_argument="반론",
         sample_index=i,
