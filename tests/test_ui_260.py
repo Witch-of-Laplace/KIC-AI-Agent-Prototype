@@ -17,6 +17,8 @@ import llm_mode
 import saved_results
 from ui_text import display_title
 
+from kic_proxy_agent.db import make_vote_record_store
+from kic_proxy_agent.db.vote_records import latest_records
 from kic_proxy_agent.schemas import HumanAction, HumanDecision
 
 
@@ -62,9 +64,10 @@ def test_mock_bundles_are_filtered_even_if_placed_in_cache_dir(monkeypatch, tmp_
     assert "TSLA" not in tickers and {"AMZN", "MRVL", "MU"} <= tickers
 
 
-def test_open_approve_then_edit_from_history(app) -> None:
+@pytest.mark.parametrize("ticker", ["AMZN", "MRVL", "MU"])
+def test_open_approve_then_edit_from_history(app, ticker) -> None:
     at = app
-    at.button(key="open_saved:real_MRVL.json.gz").click().run()
+    at.button(key=f"open_saved:real_{ticker}.json.gz").click().run()
     assert not at.exception
     total = len(at.session_state["state"]["agenda_results"])
     assert len([m for m in at.markdown if m.value == "**초록**"]) == total
@@ -91,7 +94,7 @@ def test_open_approve_then_edit_from_history(app) -> None:
 
     # 처리한 주총은 목록에서 빠지고 결정 이력에 안건마다 한 줄
     at.button(key="back_to_inbox").click().run()
-    assert not [k for k in _keys(at, "open_") if "MRVL" in k]
+    assert not [k for k in _keys(at, "open_") if ticker in k]
     at.sidebar.radio[0].set_value("history").run()
     edits = _keys(at, "edit_")
     assert len(edits) == total
@@ -107,8 +110,51 @@ def test_open_approve_then_edit_from_history(app) -> None:
     state = at.session_state["state"]
     assert state["human_decisions"][aid].rationale == "추가 확인 뒤 사유를 고침"
     assert state["deliverable"] and at.session_state["run"].finished
+    records = make_vote_record_store(base_dir=llm_mode.runtime_dir()).list_records(
+        state["meeting"].meeting_id
+    )
+    last = next(r for r in latest_records(records) if r.agenda_id == aid)
+    assert last.rationale == "추가 확인 뒤 사유를 고침"  # 안건 하나만 열어 고쳐도 남는다
     logs = at.session_state["memory"].list_audit_logs()
     assert len([e for e in logs if e.agenda_id == aid and e.event == "approve"]) == 2
+
+
+def test_stale_window_does_not_overwrite_or_claim_success(app) -> None:
+    """다른 창에서 먼저 결정한 안건은 덮어쓰지 않고, 저장했다고 말하지 않는다."""
+    at = app
+    at.button(key="open_saved:real_MRVL.json.gz").click().run()
+    approve = _type_reason(at, "늦게 저장하는 창의 사유")
+    aid = approve[len("approve_") :].split("@")[0]
+    other = HumanDecision(
+        agenda_id=aid, reviewer="박승호", action=HumanAction.APPROVE, rationale="먼저 저장한 사유"
+    )
+    at.session_state["graph"].invoke(
+        Command(resume=[other.model_dump()]), config=at.session_state["thread_cfg"]
+    )
+    at.button(key=approve).click().run()
+    assert not at.exception
+    assert any("다른 창에서" in e.value for e in at.error)
+    assert at.session_state["state"]["human_decisions"][aid].rationale == "먼저 저장한 사유"
+
+
+def test_second_approver_is_asked_again_when_editing(monkeypatch, app) -> None:
+    monkeypatch.setenv("KIC_DUAL_APPROVAL", "1")
+    monkeypatch.setenv("KIC_REVIEWERS", "김영건,박승호")
+    at = app
+    at.run()
+    at.button(key="open_saved:real_MRVL.json.gz").click().run()
+    second = next(s for s in at.selectbox if s.key.startswith("second_"))
+    wid = second.key[len("second_") :]
+    second.select("박승호").run()
+    at.text_area(key=f"rat_{wid}").input("원문 확인 후 동의").run()
+    at.button(key=f"approve_{wid}").click().run()
+    assert not at.exception
+    aid = wid.split("@")[0]
+    assert at.session_state["state"]["human_decisions"][aid].second_reviewer == "박승호"
+    at.selectbox(key=f"tier_{wid}").select(3).run()
+    at.text_area(key=f"rat_{wid}").input("Tier를 낮춰 고침").run()
+    again = next(s for s in at.selectbox if s.key.startswith("second_") and s.key.endswith(wid))
+    assert again.value is None and at.button(key=f"approve_{wid}").disabled
 
 
 def test_real_mode_without_backend_does_not_fall_back_to_mock(monkeypatch) -> None:

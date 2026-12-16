@@ -85,6 +85,7 @@ Mock LLM 결과를 넣어도 화면은 `source`를 보고 걸러내고, 테스�
 2. 실행 (Docker Compose 2.24 이상): `docker compose up --build -d` → http://localhost:8501
 3. 상태 확인: `docker compose ps`에서 `app`이 `healthy`(Streamlit `/_stcore/health`), `db`가 `healthy`
 4. 저장 위치: 선례·교훈·감사 로그·실행 기록·체크포인트는 Postgres 볼륨 `pgdata`, EDGAR 캐시는 볼륨 `edgar`. 앱을 다시 띄워도 목록·이어서 승인이 그대로 남는다
+   - **처음 배포하기 전에**: 전에 Mock으로 돌려 본 볼륨이 있으면 Mock 선례·교훈이 실제 분석에 섞인다. 백업한 뒤 새 볼륨으로 시작한다(`COMPOSE_PROJECT_NAME=kic-prod`처럼 이름을 바꾸면 기존 볼륨을 지우지 않아도 된다). `KIC_APP_LLM=mock`은 운영 DB에 연결하지 않는다
 5. 백업: `docker compose exec -T db pg_dump -U "${POSTGRES_USER:-kic}" "${POSTGRES_DB:-kic}" > backup_$(date +%F).sql`
 6. 종료: `docker compose down` (볼륨은 남는다. `-v`를 붙이면 DB까지 지워지므로 쓰지 않는다)
 

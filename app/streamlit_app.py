@@ -529,8 +529,11 @@ def _render_questions(graph, cfg, state) -> None:
     answers = {}
     for aid, question in state["pending_human_questions"].items():
         answers[aid] = st.text_area(f"{aid} · {question}", key=f"qa_{aid}@{_widget_ns(cfg, state)}")
-    locked = _cannot_save()
-    if locked:
+    no_llm = not st.session_state.get("can_analyze", False)  # 답변하면 그 안건을 다시 조사한다
+    locked = _cannot_save() or no_llm
+    if no_llm:
+        st.caption("실제 LLM이 연결되지 않아 답변을 제출할 수 없습니다. 질문은 그대로 남습니다.")
+    if _cannot_save():
         st.caption(":orange[담당자(열람자 제외)를 정해야 답변을 제출할 수 있습니다.]")
     if st.button(
         "답변 제출",
@@ -950,15 +953,38 @@ def _render_summary(results, decided: dict, ns: str) -> str:
     return view
 
 
-def _save_decision(graph, cfg, state, decision: HumanDecision) -> None:
-    """결정 저장. 끝난 주총이면 그 안건만 고치고 결재 요약·투표 지시를 다시 만든다."""
-    if is_finished(state):
-        run = st.session_state.run
-        state = revise_decision(graph, st.session_state.memory, run, decision)
-        st.session_state.run = record_progress(st.session_state.runs, run, state)
-    else:
-        state = graph.invoke(Command(resume=[decision.model_dump()]), config=cfg)
-    st.session_state.state = state
+def _save_decision(graph, cfg, shown: HumanDecision | None, decision: HumanDecision) -> str | None:
+    """결정 저장. 저장하지 못했으면 담당자에게 보일 이유를 돌려준다.
+
+    화면의 state는 다른 창에서 바뀌었을 수 있어 체크포인트를 다시 읽고 판단한다. 끝난 주총이면
+    그 안건만 고치고 결재 요약·투표 지시를 다시 만든다.
+    """
+    aid = decision.agenda_id
+    try:
+        snapshot = graph.get_state(cfg)
+        if snapshot.next == ("generate_deliverable",):  # 지난 저장이 산출물 단계에서 멈춘 경우
+            graph.invoke(None, config=cfg)
+            snapshot = graph.get_state(cfg)
+        latest = dict(snapshot.values)
+        if (latest.get("human_decisions") or {}).get(aid) != shown:
+            st.session_state.state = latest
+            return (
+                "다른 창에서 이 안건의 결정이 바뀌어 저장하지 않았습니다. 최신 결정을 불러왔습니다."
+            )
+        if is_finished(latest):
+            out = revise_decision(graph, st.session_state.memory, st.session_state.run, decision)
+        else:
+            out = graph.invoke(Command(resume=[decision.model_dump()]), config=cfg)
+    except Exception as exc:  # noqa: BLE001  저장소 오류 등을 숨기지 않고 알린다
+        return f"결정을 저장하지 못했습니다. 다시 시도해 주세요. ({type(exc).__name__}: {exc})"
+    st.session_state.state = out
+    if (out.get("human_decisions") or {}).get(aid) != decision:
+        return "결정이 저장되지 않았습니다. 목록에서 주총을 다시 열어 확인해 주세요."
+    if is_finished(out):
+        if run := st.session_state.run:
+            st.session_state.run = record_progress(st.session_state.runs, run, out)
+        _save_vote_records(out)  # 안건 하나만 열어 고쳐도 행사 기록에 남긴다
+    return None
 
 
 def _show_all() -> None:
@@ -1020,6 +1046,8 @@ def _render_state(graph, cfg, state) -> None:
         st.warning("담당자를 정해야 결정·재조사를 저장할 수 있습니다 (왼쪽 아래 담당자).")
     elif no_reviewer:  # 열람자는 보기만 한다 (#190): 저장 버튼을 모두 잠근다
         st.warning(f"{reviewer}님은 열람자라 결정·재조사를 저장할 수 없습니다.")
+    if problem := st.session_state.pop("save_error", None):
+        st.error(problem)
     if decided and not finished and not focus:
         st.caption("모든 안건을 저장하면 결재 요약과 투표 지시 파일이 만들어집니다.")
 
@@ -1060,6 +1088,16 @@ def _render_state(graph, cfg, state) -> None:
                 _render_decision(graph, cfg, state, res, wid)
 
 
+def _has_lesson(state, res) -> bool:
+    """이 안건에서 나온 교훈이 저장소에 있는지 (저장된 분석은 교훈 본문이 없을 수 있다)."""
+    ids = set((state.get("meeting_lesson_ids_by_agenda") or {}).get(res.agenda.agenda_id, []))
+    memory = st.session_state.get("memory")
+    if not ids or memory is None:
+        return False
+    stored = memory.query_lessons(res.agenda.agenda_type, only_confirmed=False)
+    return any(lesson.lesson_id in ids for lesson in stored)
+
+
 def _render_decision(graph, cfg, state, res, wid: str) -> None:
     """담당자 결정. 이미 저장한 안건이면 저장한 값으로 채워 두고 고칠 수 있게 한다 (#260)."""
     aid, draft = res.agenda.agenda_id, res.selected_draft
@@ -1086,7 +1124,9 @@ def _render_decision(graph, cfg, state, res, wid: str) -> None:
     )
     # 2인 결재 (#190): Agent·담당자 Tier 중 위험한 쪽이 Tier 1이면 2차 승인자 필요
     second = None
-    check_tier = min(int(res.final_tier), int(tier_override))
+    # 앞 결정이 Tier 1이었으면 낮춰 고칠 때도 2차 승인을 받는다
+    old_tier = int((old and old.final_tier) or res.final_tier)
+    check_tier = min(int(res.final_tier), int(tier_override), old_tier)
     if needs_second_approval(check_tier, HumanAction.APPROVE, enabled=dual):
         picks = second_approver_options(os.environ.get(REVIEWERS_ENV), reviewer or "")
         if not picks:
@@ -1099,7 +1139,7 @@ def _render_decision(graph, cfg, state, res, wid: str) -> None:
             "2차 승인자 (Tier 1 안건, 작성자와 다른 승인자)",
             options=[None, *picks],
             format_func=lambda n: "선택하세요" if n is None else n,
-            key=f"second_{wid}",
+            key=f"second_{_css_key(old.decided_at)}_{wid}" if old else f"second_{wid}",
         )
     action_area = st.container()  # 승인 버튼은 사유 바로 아래에 둔다
     can_rerun = st.session_state.get("can_analyze", False) and not finished
@@ -1118,9 +1158,12 @@ def _render_decision(graph, cfg, state, res, wid: str) -> None:
                 else old.engagement_flag,
             ),
         )
+        has_lesson = _has_lesson(state, res)
         confirm_lessons = st.checkbox(
             "이번에 찾은 교훈을 다음 회사 분석에 반영",
             key=_seed(f"les_{wid}", bool(old and old.confirm_lessons)),
+            disabled=not has_lesson,
+            help=None if has_lesson else "이 안건에서 저장된 교훈이 없습니다.",
         )
         exclude_prec = st.checkbox(
             "이 판단을 선례로 쓰지 않음",
@@ -1193,7 +1236,9 @@ def _render_decision(graph, cfg, state, res, wid: str) -> None:
                     else old.engagement_flag,
                 }
             )
-            same = filled.model_dump(exclude=skip) == decision.model_dump(exclude=skip)
+            same = filled.model_dump(exclude=skip) == decision.model_dump(exclude=skip) and (
+                checked in (None, old.second_reviewer)  # 빠진 2차 승인자는 따로 더할 수 있다
+            )
         if same:
             st.caption("저장한 결정입니다. 값을 바꾸면 고쳐서 저장할 수 있습니다.")
         elif reason_error:
@@ -1206,8 +1251,10 @@ def _render_decision(graph, cfg, state, res, wid: str) -> None:
             width="stretch",
             disabled=no_reviewer or reason_error is not None or same,
         ):
-            _save_decision(graph, cfg, state, decision)
-            st.toast("결정을 저장했습니다.", icon=":material/check:")
+            if problem := _save_decision(graph, cfg, old, decision):
+                st.session_state.save_error = problem
+            else:
+                st.toast("결정을 저장했습니다.", icon=":material/check:")
             st.rerun()
 
 
