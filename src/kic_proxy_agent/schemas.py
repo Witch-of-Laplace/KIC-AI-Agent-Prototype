@@ -225,6 +225,8 @@ class VoteDraft(BaseModel):
     engagement_flag: bool = False  # 찬성하되 다음 기업 관여 대상으로 표시
     confidence: float = Field(ge=0.0, le=1.0)
     summary: str
+    # 안건이 무엇을 묻는지 한국어 100자 안팎 (의견 없이, #260). 예전 결과·Mock은 None → 화면이 규칙 문장으로 만든다
+    abstract_ko: str | None = None
     claims: list[Claim] = Field(default_factory=list)
     counter_argument: str  # 반대 논거(또는 찬성 논거) 필수 병기
     cited_precedent_ids: list[str] = Field(default_factory=list)

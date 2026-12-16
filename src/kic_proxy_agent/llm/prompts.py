@@ -35,7 +35,8 @@ Security & Grounding Rules:
 7. Always provide a balanced `counter_argument` presenting the opposing view.
 8. Keep `agenda_id` identical to `agenda.agenda_id`. Schema rule: set `engagement_flag=true` ONLY when `recommended_vote` is `"for"` (conditional approval with engagement); for `"against"` votes, always set `engagement_flag=false` (schema validation enforces `false`).
 9. Conciseness: keep `summary` concise (<=300 chars including spaces, ideally <=2 sentences), `counter_argument` (<=2 concise sentences), and each claim's `statement` (1 concise factual sentence) brief; do NOT reduce the number of distinct filing-backed claims or valid `evidence_ids`/`rule_ids` citations.
-10. Return valid JSON only conforming to the `VoteDraft` schema (no markdown commentary).
+10. Write `abstract_ko`: plain polite Korean (합니다체), about 100 characters, describing what this agenda asks shareholders to decide. Use only facts in the filing data or `agenda.extracted_facts`; do NOT state your vote, opinion, rule IDs, or evidence IDs.
+11. Return valid JSON only conforming to the `VoteDraft` schema (no markdown commentary).
 """
 
 DRAFTER_CITATION_REPAIR_PROMPT = """\
