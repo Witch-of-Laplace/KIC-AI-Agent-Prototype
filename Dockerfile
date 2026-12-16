@@ -14,6 +14,7 @@ COPY app ./app
 COPY config ./config
 COPY data/samples ./data/samples
 COPY data/demo_cache ./data/demo_cache
+COPY data/translations ./data/translations
 
 # 실제 LLM(KIC_APP_LLM=real)의 응답 캐시는 /app/data/cache/llm에 쓴다: 비루트 사용자가 쓸 수 있게
 RUN useradd --create-home --uid 10001 kic && mkdir -p /data/runtime /data/edgar /app/data/cache \

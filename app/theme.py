@@ -16,6 +16,9 @@ CSS = """
 }
 .stApp { background: var(--wash); }
 [data-testid="stHeader"] { background: transparent; }
+/* 사이드바를 접으면 흰 로고가 밝은 바탕에 놓인다: 로고 색을 바꾸지 않고 남색 바탕을 깐다 */
+[data-testid="stHeader"] [data-testid="stHeaderLogo"], [data-testid="stHeader"] [data-testid="stLogo"] {
+  background: var(--navy); border-radius: 6px; padding: 6px 10px; }
 [data-testid="stMainBlockContainer"] { max-width: 1280px; padding-top: 2.6rem; }
 h1 { font-size: 1.7rem !important; font-weight: 700 !important; letter-spacing: -0.02em;
      color: var(--ink); padding: 0 !important; }

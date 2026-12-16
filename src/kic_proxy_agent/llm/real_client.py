@@ -31,9 +31,12 @@ from kic_proxy_agent.llm.client import (
     validate_citations_deterministic,
     wrap_untrusted_document,
 )
+from kic_proxy_agent.llm.korean_text import KoreanTexts, is_korean, numbers_kept
 from kic_proxy_agent.llm.runtime import ModelRole, ProviderCaller, RawLLMResponse
 
 _M = TypeVar("_M", bound=BaseModel)
+
+
 DEFAULT_MAX_SNIPPET_CHARS = 2500
 DEFAULT_MAX_TABLE_SNIPPET_CHARS = 4000
 DEFAULT_MAX_WHOLE_PROXY_CHARS = 350_000
@@ -964,8 +967,61 @@ class RealAgentLLMClient:
                     ]
                 }
             )
-            drafts.append(draft)
+            drafts.append(self._draft_in_korean(draft, meta))
         return drafts
+
+    def _in_korean(self, texts: list[str], metadata: dict[str, Any]) -> list[str]:
+        """영어로 답한 문장만 다시 불러 한국어로 바꾼다 (최대 2번, #264).
+
+        끝내 실패하거나 수치가 달라진 문장은 원문을 둔다: 분석을 멈추거나 틀린 수치를 보이지 않게.
+        한도 초과·인증 오류처럼 실행을 멈춰야 하는 것은 그대로 올린다.
+        """
+        out = list(texts)
+        for attempt in (1, 2):
+            todo = [i for i, t in enumerate(out) if t.strip() and not is_korean(t)]
+            if not todo:
+                return out
+            payload: dict[str, Any] = {"texts": [out[i] for i in todo]}
+            if attempt > 1:  # 응답 캐시가 같은 답을 돌려주지 않게
+                payload["attempt"] = attempt
+
+            try:
+                answer = self._model_call(
+                    ModelRole.CLAUDE,
+                    KoreanTexts,
+                    "rewrite_korean",
+                    payload,
+                    system_prompt=pr.KOREAN_REWRITE_PROMPT,
+                    metadata=metadata,
+                )
+            except ValidationError:
+                continue
+            except Exception as exc:
+                if not rt.is_retryable_llm_error(exc):
+                    raise
+                logging.getLogger(__name__).warning("한국어 다시 쓰기 실패: %s", exc)
+                break
+            if len(answer.texts) != len(todo):
+                continue
+            for i, ko in zip(todo, answer.texts, strict=True):
+                if is_korean(ko) and numbers_kept(out[i], ko):
+                    out[i] = ko
+        if left := sum(1 for t in out if t.strip() and not is_korean(t)):
+            logging.getLogger(__name__).warning("한국어로 바꾸지 못한 문장 %d개", left)
+        return out
+
+    def _draft_in_korean(self, draft: s.VoteDraft, metadata: dict[str, Any]) -> s.VoteDraft:
+        """요약·근거·반론을 한국어로. 찬반·인용·확신도는 건드리지 않는다."""
+        texts = [draft.summary, draft.counter_argument, *(c.statement for c in draft.claims)]
+        ko = self._in_korean(texts, metadata)
+        if ko == texts:
+            return draft
+        claims = [
+            c.model_copy(update={"statement": t}) for c, t in zip(draft.claims, ko[2:], strict=True)
+        ]
+        return draft.model_copy(
+            update={"summary": ko[0], "counter_argument": ko[1], "claims": claims}
+        )
 
     def audit_draft(self, *args: Any, **kwargs: Any) -> s.AuditResult:
         ag: s.AgendaItem = args[0] if args else kwargs["agenda"]
@@ -1077,6 +1133,17 @@ class RealAgentLLMClient:
             data,
             system_prompt=pr.SYNTHESIS_SYSTEM_PROMPT,
             metadata={"meeting_id": meeting.meeting_id},
+        )
+        ko = self._in_korean(
+            [i.description for i in report.issues], {"meeting_id": meeting.meeting_id}
+        )
+        report = report.model_copy(
+            update={
+                "issues": [
+                    i.model_copy(update={"description": t})
+                    for i, t in zip(report.issues, ko, strict=True)
+                ]
+            }
         )
         return enforce_synthesis_consistency(meeting, agenda_results, report)
 

@@ -168,6 +168,35 @@ _CLAIM_YOY_RE = re.compile(
     r"(?:([+-]?\d+(?:,\d{3})*(?:\.\d+)?)\s*%\s*YoY|YoY\s*([+-]?\d+(?:,\d{3})*(?:\.\d+)?)\s*%)",
     re.IGNORECASE,
 )
+# 한국어 초안: "CEO 보수는 전년 대비 29.6% 증가". 이익·TSR 증감과 섞이지 않게 같은 절에 보수가 나와야 한다 (#264)
+_CLAIM_YOY_KO_RE = re.compile(
+    r"전년(?:도)?\s*(?:대비|보다)\s*(?:약\s*)?([+-]?\d+(?:,\d{3})*(?:\.\d+)?)\s*%"
+)
+_PAY_WORD_RE = re.compile(r"보수|compensation|\bpay\b", re.IGNORECASE)
+_DECREASE_RE = re.compile(r"^\s*(?:YoY)?[^\d.,]{0,8}?(?:감소|줄|하락|삭감)", re.IGNORECASE)
+
+
+def _claimed_yoy(statement: str) -> list[tuple[float, int, int]]:
+    """주장 문장에 적힌 CEO 보수 증감률 (값, 시작, 끝). 부호 없이 '감소'라고 쓰면 음수로 읽는다."""
+    matches = list(_CLAIM_YOY_RE.finditer(statement))
+    for m in _CLAIM_YOY_KO_RE.finditer(statement):
+        clause = re.split(r"[.!?]\s|,\s", statement[: m.start()])[-1]
+        if _PAY_WORD_RE.search(clause) and not any(
+            m.end() >= o.start() and o.end() >= m.start() for o in matches
+        ):
+            matches.append(m)
+    found = []
+    for m in matches:
+        raw = next(g for g in m.groups() if g)
+        value = _to_float(raw.replace(",", ""))
+        if value is None:
+            continue
+        if raw[0] not in "+-" and _DECREASE_RE.search(statement[m.end() :]):
+            value = -value
+        found.append((value, m.start(), m.end()))
+    return found
+
+
 _YOY_THRESHOLD_PRE_RE = re.compile(
     r"(?:threshold|임계값?|기준|상한|>=|>|≤|<=|l2-comp-\d+)\s*[\(:]?\s*$",
     re.IGNORECASE,
@@ -233,23 +262,15 @@ def check_numeric_consistency(
                 expected_yoy = _to_float(facts.get("ceo_pay_yoy_pct"))
         if expected_yoy is not None:
             for cl in draft.claims:
-                matches = list(_CLAIM_YOY_RE.finditer(cl.statement))
-                if not matches:
+                claimed_vals = _claimed_yoy(cl.statement)
+                if any(abs(v - expected_yoy) <= 1.5 for v, _, _ in claimed_vals):
                     continue
-                parsed_vals = [
-                    v
-                    for m in matches
-                    if (v := _to_float((m.group(1) or m.group(2)).replace(",", ""))) is not None
-                ]
-                if any(abs(v - expected_yoy) <= 1.5 for v in parsed_vals):
-                    continue
-                for m in matches:
-                    pre = cl.statement[max(0, m.start() - 18) : m.start()]
-                    post = cl.statement[m.end() : min(len(cl.statement), m.end() + 16)]
+                for stated, start, end in claimed_vals:
+                    pre = cl.statement[max(0, start - 18) : start]
+                    post = cl.statement[end : end + 16]
                     if _YOY_THRESHOLD_PRE_RE.search(pre) or _YOY_THRESHOLD_POST_RE.search(post):
                         continue
-                    stated = _to_float((m.group(1) or m.group(2)).replace(",", ""))
-                    if stated is not None and abs(stated - expected_yoy) > 1.5:
+                    if abs(stated - expected_yoy) > 1.5:
                         action = (
                             RepairAction.RECALCULATE
                             if "ceo_pay_yoy_pct" not in recalc
