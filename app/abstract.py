@@ -32,6 +32,56 @@ _TOPICS: tuple[tuple[str, str], ...] = (
 )
 
 
+# 그만두거나 되돌리라는 제안은 위 문장과 뜻이 반대라 원문 제목만 보여 준다
+_REVERSE = re.compile(
+    r"\b(ceas|abolish|eliminat|rescind|repeal|discontinu|withdraw|end(ing)?\b|stop|reduc|oppos|"
+    r"revers|roll ?back|against|anti|risks? of)",
+    re.IGNORECASE,
+)
+_REPORTS = re.compile(r"\b(report|disclos|publish|transparen)", re.IGNORECASE)
+
+
+def _ask(title: str) -> str | None:
+    """제목에서 요구 내용이 분명할 때만 한국어로 옮긴다."""
+    if _REVERSE.search(title):
+        return None
+    for pattern, ask in _TOPICS:
+        if re.search(pattern, title, re.IGNORECASE):
+            needs_report = "보고" in ask or "공개할" in ask
+            return ask if not needs_report or _REPORTS.search(title) else None
+    return None
+
+
+_NUM = re.compile(r"\d[\d,]*(?:\.\d+)?")
+_OPINION = re.compile(r"해야 합니다|바람직|타당|우려|적절|L[123]-[A-Z]|SEC-")
+MAX_WRITTEN = 220
+
+
+def _values(text: str) -> list[float]:
+    return [float(m.replace(",", "")) for m in _NUM.findall(text)]
+
+
+def _grounded(text: str, res: AgendaAnalysisResult) -> bool:
+    """LLM 초록을 그대로 보여도 되는지: 길이, 의견·내부 코드 없음, 숫자가 모두 안건 데이터에 있음."""
+    if len(text) > MAX_WRITTEN or _OPINION.search(text):
+        return False
+    a = res.agenda
+    source = " ".join(
+        [a.title, str(a.extracted_facts), str(a.prior_year_support_pct or "")]
+        + [e.snippet for e in res.evidences]
+    )
+    known = _values(source)
+    for token in _NUM.findall(text):
+        value = float(token.replace(",", ""))
+        half = 0.5 * 10 ** -len(token.partition(".")[2]) + 1e-9
+        # $25.1M·2,506만·12.0%처럼 단위를 바꿔 쓴 값도 같은 숫자로 본다
+        if not any(
+            abs(k / unit - value) <= half for k in known for unit in (1, 1e4, 1e6, 1e8, 0.01)
+        ):
+            return False
+    return True
+
+
 def _board_line(agenda: AgendaItem) -> str:
     rec = {
         VoteChoice.FOR: "찬성을",
@@ -99,10 +149,8 @@ def _auditor(agenda: AgendaItem) -> str:
 def _by_title(agenda: AgendaItem) -> str:
     title = _clean_title(agenda.title)
     proposal = agenda.agenda_type == AgendaType.SHAREHOLDER_PROPOSAL
-    if proposal:
-        for pattern, ask in _TOPICS:
-            if re.search(pattern, title, re.IGNORECASE):
-                return f"주주가 낸 제안으로, {ask}을 요구합니다."
+    if proposal and (ask := _ask(title)):
+        return f"주주가 낸 제안으로, {ask}을 요구합니다."
     kind = (
         "주주가 낸 제안입니다."
         if proposal
@@ -119,7 +167,7 @@ def _by_title(agenda: AgendaItem) -> str:
 def agenda_abstract(res: AgendaAnalysisResult) -> str:
     """안건 초록. 이사회 권고까지 붙여 100자 안팎."""
     written = (res.selected_draft.abstract_ko or "").strip()
-    if written:
+    if written and _grounded(written, res):
         return written
     agenda = res.agenda
     body = {

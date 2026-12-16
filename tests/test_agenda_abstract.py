@@ -61,3 +61,38 @@ def test_missing_values_are_left_out_and_llm_abstract_wins() -> None:
     assert "“Proposal on Widgets”" in agenda_abstract(bare.model_copy(update={"agenda": other}))
     draft = res.selected_draft.model_copy(update={"abstract_ko": " LLM이 쓴 초록 "})
     assert agenda_abstract(res.model_copy(update={"selected_draft": draft})) == "LLM이 쓴 초록"
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Request to Cease DEI Efforts",
+        "Stockholder Proposal to Abolish Net Zero Goals",
+        "Proposal to Eliminate Special Meeting Rights",
+        "Proposal on Climate Strategy",
+    ],
+)
+def test_unclear_or_reversed_proposals_show_the_title(title: str) -> None:
+    res = _results("MRVL")["4"]
+    agenda = res.agenda.model_copy(update={"title": title})
+    text = agenda_abstract(res.model_copy(update={"agenda": agenda}))
+    assert f"“{title}”" in text and "요구합니다" not in text
+
+
+@pytest.mark.parametrize(
+    ("written", "shown"),
+    [
+        (
+            "경영진 보수에 대한 권고 투표로, CEO 총보수는 $25.1M이고 전년보다 22.1% 줄었습니다.",
+            True,
+        ),
+        ("경영진 보수에 대한 권고 투표로, CEO 총보수는 $91.7M입니다.", False),  # 없는 숫자
+        ("경영진 보수 안건으로 반대해야 합니다.", False),  # 의견
+        ("경영진 보수 안건입니다. " * 20, False),  # 너무 김
+    ],
+)
+def test_llm_abstract_is_checked_before_shown(written: str, shown: bool) -> None:
+    res = _results("MRVL")["2"]
+    draft = res.selected_draft.model_copy(update={"abstract_ko": written})
+    text = agenda_abstract(res.model_copy(update={"selected_draft": draft}))
+    assert (text == written.strip()) is shown
