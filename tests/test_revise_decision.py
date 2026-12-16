@@ -10,7 +10,9 @@ from langgraph.types import Command
 from kic_proxy_agent.db import make_checkpointer
 from kic_proxy_agent.db.runs import (
     LocalJsonRunStore,
+    RunRecord,
     adopt_saved_state,
+    inbox,
     resume_state,
     revise_decision,
     run_config,
@@ -20,7 +22,7 @@ from kic_proxy_agent.engine.history import decided_agendas
 from kic_proxy_agent.engine.tier_engine import RuleEngine
 from kic_proxy_agent.graph.meeting_graph import build_meeting_graph
 from kic_proxy_agent.llm.client import MockAgentLLMClient
-from kic_proxy_agent.schemas import HumanAction, HumanDecision, VoteChoice
+from kic_proxy_agent.schemas import HumanAction, HumanDecision, LessonMemory, VoteChoice
 from kic_proxy_agent.tools.memory import LocalJsonMemoryStore
 from kic_proxy_agent.tools.sec_ingest import SampleSecProvider
 
@@ -148,3 +150,75 @@ def test_revise_rejects_reinvestigation_and_unfinished(adopted) -> None:
         revise_decision(
             graph, memory, record, _dec(aid, action=HumanAction.REQUEST_REINVESTIGATION)
         )
+
+
+def test_failed_revision_restores_finished_state_and_can_retry(adopted, monkeypatch) -> None:
+    graph, _, memory, record, state = adopted
+    state = _approve_all(graph, record, state)
+    aid = min(state["agenda_results"])
+    new = _dec(aid, rationale="고친 사유입니다")
+
+    def broken(_):
+        raise OSError("디스크 가득 참")
+
+    with monkeypatch.context() as m:
+        m.setattr(type(memory), "save_precedent", lambda self, p: broken(p))
+        with pytest.raises(OSError):
+            revise_decision(graph, memory, record, new)
+    after = resume_state(graph, record)
+    assert after["deliverable"] == state["deliverable"]
+    assert after["human_decisions"] == state["human_decisions"]
+    assert revise_decision(graph, memory, record, new)["human_decisions"][aid] == new
+
+
+def test_lowering_tier1_decision_still_needs_second_approver(adopted, monkeypatch) -> None:
+    graph, _, memory, record, state = adopted
+    monkeypatch.setenv("KIC_DUAL_APPROVAL", "1")
+    aid = next(a for a, r in state["agenda_results"].items() if int(r.final_tier) == 3)
+    first = _dec(aid, action=HumanAction.OVERRIDE, final_tier=1, second_reviewer="박승호")
+    _approve_all(graph, record, state, **{aid: first})
+    with pytest.raises(ValueError, match="2차 승인자"):
+        revise_decision(graph, memory, record, _dec(aid, final_tier=3))
+    out = revise_decision(graph, memory, record, _dec(aid, final_tier=3, second_reviewer="박승호"))
+    assert out["human_decisions"][aid].second_reviewer == "박승호"
+
+
+def test_unchecking_lesson_unconfirms_only_this_meetings_lesson(adopted) -> None:
+    graph, _, memory, record, state = adopted
+    aid = min(state["agenda_results"])
+    kind = state["agenda_results"][aid].agenda.agenda_type
+    for lid, done in (("LES-mine", False), ("LES-other-meeting", True)):
+        memory.save_lesson(
+            LessonMemory(
+                lesson_id=lid,
+                agenda_type=kind,
+                trigger="auditor_failure",
+                lesson_text="각주 확인",
+                confirmed_by_human=done,
+            )
+        )
+    graph.update_state(
+        run_config(record.thread_id),
+        {"meeting_lesson_ids_by_agenda": {aid: ["LES-mine", "LES-other-meeting"]}},
+        as_node="synthesis",
+    )
+    graph.invoke(None, config=run_config(record.thread_id))
+    _approve_all(graph, record, state, **{aid: _dec(aid, confirm_lessons=True)})
+
+    def confirmed() -> set[str]:
+        return {x.lesson_id for x in memory.query_lessons(kind, only_confirmed=True)}
+
+    assert {"LES-mine", "LES-other-meeting"} <= confirmed()
+    revise_decision(graph, memory, record, _dec(aid, rationale="교훈 반영을 취소함"))
+    assert "LES-mine" not in confirmed() and "LES-other-meeting" in confirmed()
+
+
+def test_inbox_keeps_two_meetings_of_one_company() -> None:
+    def run(seq, **kw):
+        return RunRecord(thread_id=f"t{seq}", meeting_ref="AMZN", run_seq=seq, **kw)
+
+    annual = run(1, meeting_id="M-2026", agenda_total=3)
+    special = run(2, meeting_id="M-2026-special", agenda_total=1)
+    failed = run(3, error="시간 초과")
+    assert {r.thread_id for r in inbox([failed, special, annual])} == {"t1", "t2"}
+    assert [r.thread_id for r in inbox([failed])] == ["t3"]
