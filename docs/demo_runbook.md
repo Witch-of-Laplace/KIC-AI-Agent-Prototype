@@ -40,8 +40,9 @@ uv run streamlit run app/streamlit_app.py
 | `real_MSFT` | 이상 신호가 없으면 이사·보수 안건은 Tier 3, 주주제안 6건은 Tier 2 카드(30초 검토) | Tier 1 없음 |
 
 말할 때 주의:
-- 실기업 캐시의 요약·논거 문장은 **Mock LLM 템플릿**이라 "+0.0% 급증" 같은 어색한 문장이 있다. Tier·인용 ID·원문 위치 중심으로 설명한다.
-- 실기업 13F 비중은 `미확인(13F 보유 행 미연결 — 0bps로 계산)`으로 나온다. 표본 CSV에는 비중이 있지만 그래프 입력(13F 행)을 연결하지 않아 유형×보유 비중 상향은 이 캐시에서 돌지 않았다.
+- `real_AMZN`·`real_MRVL`·`real_MU`는 **실제 LLM 결과**(2026-12-16 실행, 화면 안내 줄에는 UTC라 2026-12-15로 보인다)이고 나머지 실기업 12곳은 Mock LLM 결과(2026-12-02)다. 화면 위 안내 줄의 `real-offline-real-llm`·`real-offline-mock-llm`로 구분한다. 두 묶음의 Tier·찬반을 섞어 성능처럼 말하지 않는다.
+- 나머지 12곳 캐시의 요약·논거 문장은 **Mock LLM 템플릿**이라 "+0.0% 급증" 같은 어색한 문장이 있다. Tier·인용 ID·원문 위치 중심으로 설명한다.
+- 위 12곳의 13F 비중은 `미확인(13F 보유 행 미연결 — 0bps로 계산)`으로 나온다. 표본 CSV에는 비중이 있지만 그래프 입력(13F 행)을 연결하지 않아 유형×보유 비중 상향은 이 캐시에서 돌지 않았다.
 
 ## 3. 실시간 1건 시연 (오프라인 캐시 경로 우선)
 
@@ -61,7 +62,7 @@ KIC_DEMO_CACHE_DIR=outputs/live1/demo uv run streamlit run app/streamlit_app.py 
 
 ## 4. 배포 (Streamlit Community Cloud)
 
-저장소만으로 돈다: `app/requirements.txt`(검증한 버전 고정)와 커밋된 캐시 번들 `data/demo_cache/`(17개, 2.3MB)를 쓴다.
+저장소만으로 돈다: `app/requirements.txt`(검증한 버전 고정)와 커밋된 캐시 번들 `data/demo_cache/`(17개, 2.4MB)를 쓴다.
 `KIC_DEMO_CACHE_DIR`가 없고 `data/cache/demo/`가 비어 있으면 화면이 번들을 읽으므로 환경 변수를 설정하지 않아도 된다.
 
 사람이 할 일 (계정·권한이 필요해 에이전트가 못 함):
@@ -74,13 +75,16 @@ KIC_DEMO_CACHE_DIR=outputs/live1/demo uv run streamlit run app/streamlit_app.py 
 
 배포본 주의: 실행 모드 메모리(`data/runtime/memory/`)는 앱 프로세스 하나를 모든 방문자가 같이 쓰고 재시작하면 지워진다. 녹화는 로컬에서 한다.
 
-캐시 번들 갱신 (스키마·추출이 바뀐 뒤):
+캐시 번들 갱신 (스키마·추출이 바뀐 뒤). 첫 줄은 Mock LLM이라 그대로 묶으면 실제 LLM 결과 3곳(AMZN·MRVL·MU)도 Mock으로 덮어쓴다. 그래서 3곳을 지우고 묶는다. 화면이 먼저 읽는 `data/cache/demo/` 대신 `data/cache/demo_build/`에서 만든다:
 
 ```bash
-SEC_USER_AGENT="KIC Prototype offline@kic-proto.invalid" uv run python scripts/run_real_15.py --demo-cache data/cache/demo
-uv run python app/demo_cache.py --out-dir data/cache/demo      # Mock A·B 샘플
-uv run python app/demo_cache.py --bundle-from data/cache/demo  # data/demo_cache/*.json.gz 갱신 (gzip mtime=0, 같은 입력이면 같은 바이트)
+SEC_USER_AGENT="KIC Prototype offline@kic-proto.invalid" uv run python scripts/run_real_15.py --demo-cache data/cache/demo_build
+uv run python app/demo_cache.py --out-dir data/cache/demo_build acorp bcorp  # Mock A·B 샘플
+rm -f data/cache/demo_build/real_{AMZN,MRVL,MU}.json  # 실제 LLM 결과 3곳은 번들에 있는 것을 유지
+uv run python app/demo_cache.py --bundle-from data/cache/demo_build  # data/demo_cache/*.json.gz 갱신 (gzip mtime=0, 같은 입력이면 같은 바이트)
 ```
+
+스키마가 바뀌어 남겨 둔 3곳을 화면이 읽지 못하면 `--llm real --tickers <티커>`로 한 곳씩 다시 만든다(실제 LLM 호출이 생기므로 먼저 상의한다).
 
 ## 4-1. 운영 실행 (Docker, #189)
 
