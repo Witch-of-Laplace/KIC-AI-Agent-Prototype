@@ -23,6 +23,11 @@ def test_anchor_id_is_html_safe():
     assert ui_text.anchor_id("meeting:X/AG 3") == "agenda-meeting-x-ag-3"
 
 
+def _cards(at):
+    """안건 카드 (안건 연계 점검 등 다른 접는 칸 제외)."""
+    return [e for e in at.expander if "Tier " in e.label]
+
+
 def _app(monkeypatch, tmp_path):
     testing = pytest.importorskip("streamlit.testing.v1")
     monkeypatch.setenv("KIC_DEMO_CACHE_DIR", str(tmp_path))
@@ -38,7 +43,7 @@ def test_cards_follow_proposal_order_with_tier_badge(monkeypatch, tmp_path, samp
     at.sidebar.selectbox[0].select(sample).run()
     at.sidebar.button[0].click().run()
     assert not at.exception
-    labels = [e.label for e in at.expander]
+    labels = [e.label for e in _cards(at)]
     results = at.session_state["state"]["agenda_results"].values()
     expected = [r.agenda.proposal_number for r in ui_text.order_results(results)]
     assert expected[0] == "1A" and len(labels) == len(expected)
@@ -57,7 +62,7 @@ def test_view_filter_keeps_typed_rationale(monkeypatch, tmp_path):
     next(s for s in at.selectbox if s.key.startswith("tier_AG-04@")).select(1).run()
     view = next(r for r in at.radio if r.key.startswith("view@"))
     view.set_value("1").run()
-    assert len(at.expander) == len(t1)
+    assert len(_cards(at)) == len(t1)
     assert not [t for t in at.text_area if t.key.startswith("rat_AG-04@")]
     next(r for r in at.radio if r.key.startswith("view@")).set_value("all").run()
     box = next(t for t in at.text_area if t.key.startswith("rat_AG-04@"))
@@ -65,22 +70,6 @@ def test_view_filter_keeps_typed_rationale(monkeypatch, tmp_path):
     # 숨겼다 돌아와도 바꾼 결정·Tier가 Agent 초안 값으로 돌아가지 않는다 (사유와 결정이 어긋나지 않게)
     assert next(s for s in at.selectbox if s.key.startswith("vote_AG-04@")).value == "against"
     assert next(s for s in at.selectbox if s.key.startswith("tier_AG-04@")).value == 1
-
-
-def test_saved_real_result_follows_proposal_order(monkeypatch):
-    """저장된 결과 보기(real_*)도 1A → 1B → … → 2 → … → 10 순서다."""
-    demo_cache = pytest.importorskip("demo_cache")
-    at = _app(monkeypatch, demo_cache.BUNDLED_CACHE_DIR)
-    at.sidebar.radio[0].set_value("cache").run()
-    path = demo_cache.BUNDLED_CACHE_DIR / "real_TSLA.json.gz"
-    at.sidebar.selectbox[0].select(path).run()
-    assert not at.exception
-    state, _ = demo_cache.load_cache(path)
-    expected = [
-        r.agenda.proposal_number for r in ui_text.order_results(state["agenda_results"].values())
-    ]
-    shown = [e.label.split("안건 ", 1)[1].split(".", 1)[0] for e in at.expander]
-    assert shown == expected and shown[0] == "1A"
 
 
 def _agenda(agenda_type, **facts):
@@ -191,7 +180,7 @@ def test_card_head_flags_only_real_agency_difference_and_deferral(tmp_path):
     assert any(r.agency_rec_diff and not r.differs_from_agency for r in results)
     deferred = [w for w in at.warning if "판단을 보류했습니다" in w.value]
     assert len(deferred) == sum(1 for r in results if r.judgment_deferred) >= 1
-    heads = [c.value for c in at.caption if c.value.startswith("Agent 초안")]
+    heads = [m.value for m in at.markdown if m.value.startswith("Agent 초안")]
     assert len(heads) == len(state["agenda_results"])
 
 
@@ -241,7 +230,8 @@ def test_screen_text_has_no_internal_codes(monkeypatch, tmp_path, sample):
     assert "안건 연계 점검" in text and "연계된 안건 1A" in text
     # 규칙 ID는 rules.yaml 이름과 함께, Tier 사유는 담당자 문구로
     assert re.search(r"적용한 기준: .*성과-보수 연계성 및 주주권리 부합 여부 \(L1-COMP-01\)", text)
-    assert "Tier 1인 이유:" in text
+    # 에이전트 내부 사정은 보이지 않는다 (#260)
+    assert "인 이유:" not in text and "Agent가 확인하려던 것" not in text
     assert not re.search(
         r"\b[AB]G-\d+|Block\s*\d+|Synthesis|Auditor (확신도|미해결)|관여플래그", text
     )

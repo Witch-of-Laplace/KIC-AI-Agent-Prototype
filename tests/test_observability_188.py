@@ -110,7 +110,7 @@ def test_usage_totals_skip_unknown() -> None:
     }
 
 
-def test_inbox_shows_usage_per_run_and_totals(monkeypatch, tmp_path: Path) -> None:
+def test_usage_is_recorded_but_not_shown(monkeypatch, tmp_path: Path) -> None:
     import pytest
 
     testing = pytest.importorskip("streamlit.testing.v1")
@@ -122,7 +122,6 @@ def test_inbox_shows_usage_per_run_and_totals(monkeypatch, tmp_path: Path) -> No
     at.sidebar.button[0].click().run()  # A사 분석 (Mock)
     at.button(key="back_to_inbox").click().run()
     assert not at.exception
-    captions = [c.value for c in at.caption]
-    assert any(c.startswith("LLM 사용 합계 (기록이 있는 실행 1건): 호출 ") for c in captions)
-    row = next(c for c in captions if c.startswith("LLM ") and "회" in c and "합계" not in c)
-    assert "토큰" not in row and "₩" not in row  # Mock은 토큰·비용을 만들지 않는다
+    assert at.session_state["runs"].list_runs()[0].llm_calls > 0  # 기록은 남긴다
+    shown = " ".join(e.value for kind in (at.caption, at.markdown, at.text) for e in kind)
+    assert "토큰" not in shown and "LLM 사용" not in shown  # 화면에는 보이지 않는다 (#260)

@@ -177,9 +177,29 @@ def short_title(title: str) -> str:
     return short or title
 
 
+_KEEP_UPPER = {"LLP", "CEO", "CFO", "ESG", "DEI", "AI", "PLC", "LLC", "SEC", "US", "U.S"}
+_SMALL = {"of", "the", "to", "and", "on", "in", "as", "a", "an", "for", "by", "our"}
+
+
+def display_title(title: str) -> str:
+    """화면용 제목: 앞뒤 줄표를 떼고, 전부 대문자인 원문 제목만 읽기 쉽게 바꾼다 (낱말은 그대로)."""
+    text = re.sub(r"\s+", " ", title).strip(" —–-")
+    if not text.isupper():
+        return text
+    words = []
+    for i, w in enumerate(text.split(" ")):
+        if w.strip(".,()“”") in _KEEP_UPPER:
+            words.append(w)
+        elif i and w.lower() in _SMALL:
+            words.append(w.lower())
+        else:
+            words.append(re.sub(r"[A-Z]+", lambda m: m.group().capitalize(), w))
+    return " ".join(words)
+
+
 def agenda_label(agenda: AgendaItem) -> str:
     """'안건 2(임원 보수 승인)'."""
-    return f"안건 {agenda.proposal_number}({short_title(agenda.title)})"
+    return f"안건 {agenda.proposal_number}({short_title(display_title(agenda.title))})"
 
 
 def plain_text(text: str, agendas: dict[str, AgendaItem]) -> str:

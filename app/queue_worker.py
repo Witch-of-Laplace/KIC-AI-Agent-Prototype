@@ -6,13 +6,14 @@
     uv run python app/queue_worker.py --scan --since 2026-01-01 --top 100 --limit 10
     uv run python app/queue_worker.py --limit 5 --offline        # 수집 없이 대기 건만, 캐시만
 
-- LLM은 화면과 같은 KIC_APP_LLM(기본 mock)을 따른다. real은 구독·API를 쓰므로 --limit을 작게 둔다.
+- LLM은 화면과 같은 KIC_APP_LLM을 따른다(app/llm_mode.py). real은 구독·API를 쓰므로 --limit을 작게 둔다.
+  정하지 않았거나 키가 없으면 분석하지 않고 1로 끝난다 (Mock 결과를 실제 결과로 남기지 않게).
 - 투표를 제출하지 않는다. 결과는 승인 대기 상태로 작업함에 뜬다.
 - 한 번에 한 곳만 돈다 (runtime 폴더의 proxy_queue.lock). 다른 워커나 화면 버튼이 돌고 있으면 바로 끝난다.
 
 종료 코드 (cron이 실패를 알아채게):
     0  모두 완료, 분석할 대기 건 없음, 또는 다른 곳이 이미 분석 중
-    1  수집(--scan) 실패, 또는 한 건 이상 분석 실패
+    1  수집(--scan) 실패, LLM 미설정, 또는 한 건 이상 분석 실패
     2  인자 오류
 """
 
@@ -28,6 +29,7 @@ for p in (ROOT / "src", ROOT / "app"):
     if str(p) not in sys.path:
         sys.path.insert(0, str(p))
 
+from llm_mode import LLMUnavailable, make_llm, runtime_dir
 from real_jobs import queue_job, run_queue
 
 from kic_proxy_agent.db import make_checkpointer, make_memory_store, make_run_store
@@ -35,20 +37,6 @@ from kic_proxy_agent.engine.notify import notifiers_from_env, notify_all, queue_
 from kic_proxy_agent.engine.tier_engine import RuleEngine
 from kic_proxy_agent.ingest.edgar_client import DEFAULT_CACHE_DIR
 from kic_proxy_agent.ingest.proxy_queue import LOCK_FILE, QUEUE_FILE, ProxyQueue, QueueLock
-from kic_proxy_agent.llm.client import MockAgentLLMClient
-
-
-def runtime_dir() -> Path:
-    return Path(os.environ.get("KIC_RUNTIME_DIR") or ROOT / "data" / "runtime")
-
-
-def make_llm():
-    """화면(_app_llm)과 같은 규칙: KIC_APP_LLM=real일 때만 실제 LLM."""
-    if os.environ.get("KIC_APP_LLM", "mock").strip().lower() == "real":
-        from kic_proxy_agent.llm.real_client import RealAgentLLMClient
-
-        return RealAgentLLMClient(), "real"
-    return MockAgentLLMClient(), "mock"
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -118,7 +106,11 @@ def _run(args, base: Path, queue: ProxyQueue) -> int:
         print(f"분석할 대기 건이 없습니다 → {queue.path}")
         return 1 if scan_failed else 0
 
-    llm, llm_name = make_llm()
+    try:
+        llm, llm_name = make_llm()
+    except LLMUnavailable as exc:
+        print(f"[실패] {exc}", file=sys.stderr)
+        return 1
     jobs = [queue_job(i, offline=args.offline, llm=llm_name) for i in items]
     runs = make_run_store(base_dir=base)
     run_queue(
@@ -139,7 +131,7 @@ def _run(args, base: Path, queue: ProxyQueue) -> int:
         )
     failed = sum(1 for j in jobs if j.status != "완료")
     print(
-        f"분석 {len(jobs)}건 · 완료 {len(jobs) - failed} · 실패 {failed} (LLM {llm_name}) → 작업함"
+        f"분석 {len(jobs)}건 · 완료 {len(jobs) - failed} · 실패 {failed} (LLM {llm_name}) → 미열람 주총 목록"
     )
     _notify(jobs, runs, failed)
     return 1 if failed or scan_failed else 0

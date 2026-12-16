@@ -118,9 +118,12 @@ def test_history_screen_shows_reviewer(monkeypatch) -> None:
     at.button(key="approve_" + box.key[4:]).click().run()
     at.sidebar.radio[0].set_value("history").run()
     assert not at.exception
+    assert len([b for b in at.button if (b.key or "").startswith("edit_")]) == 1
+    at.sidebar.radio[0].set_value("audit").run()
+    assert not at.exception
     table = at.dataframe[0].value
-    assert list(table["담당자"]) == ["박승호"]
-    assert list(table["사유"]) == ["원문 위치 확인 후 초안 동의"]
+    saved = table[table["담당자"] == "박승호"]
+    assert list(saved["사유"]) == ["원문 위치 확인 후 초안 동의"]
 
 
 def test_citation_button_opens_run_in_live_mode(monkeypatch) -> None:
@@ -131,9 +134,10 @@ def test_citation_button_opens_run_in_live_mode(monkeypatch) -> None:
     for ref in ("acorp", "bcorp"):
         at.sidebar.selectbox[0].select(ref).run()
         at.sidebar.button[0].click().run()
-    at.sidebar.radio[0].set_value("history").run()
+    at.sidebar.radio[0].set_value("precedents").run()
     cite = next(b for b in at.button if (b.key or "").startswith("cite_"))
     cite.click().run()
     assert not at.exception
-    assert at.session_state["mode"] == "live"
-    assert at.session_state["state"]["agenda_results"]
+    # 인용한 안건 하나만 펼쳐 보여 준다 (#260)
+    assert at.session_state["focus_agenda"] in at.session_state["state"]["agenda_results"]
+    assert len([e for e in at.expander if "Tier " in e.label]) == 1

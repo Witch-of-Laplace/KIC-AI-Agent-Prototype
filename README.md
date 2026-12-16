@@ -22,7 +22,7 @@ DACON 국부펀드 KIC AI 에이전트 공모전 · 팀 독서삼매경 (김영�
 | 6~9 Planner·Investigator·Drafter·Auditor | 가설·예산, 읽기 전용 검색(BM25+n-gram RRF), 초안, 교차 검토·수리 경로 | `graph/agenda_graph.py`, `tools/retrieval.py`, `llm/` | **실 LLM 클라이언트** + Mock 폴백 (#10·#18·#20~#22) |
 | 10 Tier 확정 | 코드·조사 결과로 재판정(하향 가능, 하한 유지), 대행사 가상 권고 차이, Tier 3 표본 10% | `engine/tier_engine.py` | 구현 완료 |
 | 11 Synthesis | 보수안↔보수위원 선임 모순 → Block 9 재검증 | `graph/meeting_graph.py` | 실 LLM 연결 (#23) |
-| 12 담당자 승인 | `interrupt` 대기·재개, 사유 필수, 원문 위치·Tier 2 카드·담당자 질문 | `graph/meeting_graph.py`, `app/streamlit_app.py` | Streamlit UI + 데모 캐시 모드 (#25·#34) |
+| 12 담당자 승인 | `interrupt` 대기·재개, 사유 필수, 원문 위치·Tier 2 카드·담당자 질문 | `graph/meeting_graph.py`, `app/streamlit_app.py` | Streamlit UI: 주총 목록·승인·결정 이력 수정 (#25·#260) |
 | 13 산출물 | 결재 요약 MD, 투표 지시 CSV(수식 주입 차단), 선례 생애주기 | `graph/meeting_graph.py` | 구현 완료 (#25) |
 | 메모리 | 선례·교훈·감사 로그, 작년 KIC N-PX 선례(candidate) | `tools/memory.py`, `db/postgres_store.py`, `engine/precedent_lookup.py` | `DATABASE_URL` 있으면 Postgres+pgvector/`PostgresSaver`, 없으면 로컬 JSON (#19·#24) |
 | 평가 | B0~B3·B2′, 소거 4종, 누수 방지(마스킹·수치 교란), L2 보정, 라벨 채점, 근거 지지율 | `eval/benchmark.py`, `eval/report.py`, `eval/l2_calibrator.py`, `eval/evaluate_labels.py`, `eval/support_eval.py` | CLI 구현 완료, **실 LLM 본실험 대기** (#31·#32·#33) |
@@ -49,7 +49,7 @@ uv pip install -e ".[dev,ui,llm,sec,db]"
 
 uv run pytest -q                       # 단위·통합 테스트 (LLM·SEC는 Mock/캐시)
 uv run python scripts/run_demo.py      # 기획서 데모 시나리오 1~5 (Mock 샘플 A사·B사)
-uv run streamlit run app/streamlit_app.py   # Block 12 승인 화면 (데모 캐시 모드 포함)
+uv run streamlit run app/streamlit_app.py   # 담당자 화면 (저장된 실제 결과 승인·수정, KIC_APP_LLM=mock이면 가상 A·B사)
 ```
 
 uv를 쓸 수 없는 환경(예: 애플리케이션 제어 정책으로 uv Python이 막힌 PC)에서는 시스템 Python venv에서 `python -m pytest -q`로 같은 테스트를 돌립니다(`PYTHONPATH=src` 필요 시 지정).

@@ -297,6 +297,9 @@ def test_streamlit_buttons_disabled_after_deliverable(tmp_path: Path) -> None:
     assert not at.exception
     # 위젯 키 = 안건@주총:thread (#34)
     aid = f"AG-01@{state['meeting'].meeting_id}:test-ui-finished"
-    at.text_area(f"rat_{aid}").input("원문 확인 후 승인").run()
+    # 저장한 값 그대로면 잠그고, 바꾸면 고칠 수 있다 (#260). 다시 조사는 끝난 주총에서 막는다
+    assert at.text_area(f"rat_{aid}").value == "원문 확인 후 승인"
     assert at.button(f"approve_{aid}").disabled
+    at.text_area(f"rat_{aid}").input("사유를 고침: 추가 확인").run()
+    assert not at.button(f"approve_{aid}").disabled
     assert at.button(f"reinv_{aid}").disabled
