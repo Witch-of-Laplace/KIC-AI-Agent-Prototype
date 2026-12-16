@@ -16,3 +16,4 @@ eval
 tests
 docs
 uv.lock
+.streamlit/secrets.toml

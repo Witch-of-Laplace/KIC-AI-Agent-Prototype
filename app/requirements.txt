@@ -7,3 +7,5 @@ pydantic==2.14.4
 pyyaml==6.0.4
 langgraph==1.2.25
 langchain-core==1.8.5
+# 로그인(선택, #267): Secrets에 [auth]를 넣었을 때만 쓰인다
+authlib==1.9.11
