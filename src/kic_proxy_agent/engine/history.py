@@ -6,9 +6,16 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
-from kic_proxy_agent.schemas import AgendaType, AuditLogEntry, Precedent, PrecedentStatus
+from kic_proxy_agent.schemas import (
+    AgendaAnalysisResult,
+    AgendaType,
+    AuditLogEntry,
+    HumanDecision,
+    Precedent,
+    PrecedentStatus,
+)
 
 APPROVAL_BLOCK = "Block 12 (Human Approval)"
 STATUS_KO = {
@@ -58,6 +65,52 @@ def decision_rows(
             )
         )
     return [row for _, row in sorted(keyed, key=lambda kr: kr[0], reverse=True)]
+
+
+@dataclass(frozen=True)
+class DecidedAgenda:
+    """결정 이력 한 줄: 안건의 지금 결정과 그 전에 저장했던 결정들."""
+
+    agenda_id: str
+    result: AgendaAnalysisResult
+    decision: HumanDecision
+    saved_at: str = ""  # 감사 로그 시각. 못 찾으면 빈 값
+    previous: list[dict] = field(default_factory=list)  # 앞 결정 (최근 것부터, 감사 로그 detail)
+
+
+def decided_agendas(record, state: Mapping, logs: Iterable[AuditLogEntry]) -> list[DecidedAgenda]:
+    """실행 하나의 결정 이력 (안건 ID 순). 같은 주총의 이전 실행 기록은 시작 시각으로 가른다."""
+    decisions = state.get("human_decisions") or {}
+    results = state.get("agenda_results") or {}
+    since = record.started_at.isoformat()
+    saved: dict[str, list[AuditLogEntry]] = {}
+    for e in logs:
+        if (
+            e.block == APPROVAL_BLOCK
+            and e.event in ("approve", "override")
+            and e.meeting_id == record.meeting_id
+            and e.timestamp >= since
+        ):
+            saved.setdefault(e.agenda_id or "", []).append(e)
+    out = []
+    for aid in sorted(decisions):
+        if aid not in results:
+            continue
+        entries = saved.get(aid, [])
+        now = decisions[aid].model_dump(mode="json")
+        last = next((i for i in reversed(range(len(entries))) if entries[i].detail == now), None)
+        out.append(
+            DecidedAgenda(
+                agenda_id=aid,
+                result=results[aid],
+                decision=decisions[aid],
+                saved_at=entries[last].timestamp if last is not None else "",
+                previous=[
+                    {**e.detail, "saved_at": e.timestamp} for e in reversed(entries[: last or 0])
+                ],
+            )
+        )
+    return out
 
 
 def all_precedents(memory, status: PrecedentStatus | None = None) -> list[Precedent]:

@@ -16,7 +16,10 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, Protocol
 
+from langgraph.types import Command
 from pydantic import BaseModel, Field
+
+from kic_proxy_agent.schemas import HumanAction, HumanDecision
 
 if TYPE_CHECKING:
     from kic_proxy_agent.llm.metering import LLMMeter
@@ -259,6 +262,71 @@ def resume_state(graph, record: RunRecord) -> dict | None:
     return dict(values) if values else None
 
 
+SAVED_STATE_KEYS = ("meeting", "agenda_results", "synthesis")
+
+
+def adopt_saved_state(
+    graph, runs: RunStore, state: dict[str, Any], *, meeting_ref: str, **meta: Any
+) -> tuple[RunRecord, dict]:
+    """미리 분석해 저장한 상태를 새 실행으로 이어받아 승인 대기(Block 12)에 세운다.
+
+    분석을 다시 하지 않으므로 LLM·SEC를 부르지 않는다. 저장 파일에 남은 결정·산출물은 버리고
+    담당자가 처음부터 정하게 한다.
+    """
+    missing = [k for k in SAVED_STATE_KEYS if not state.get(k)]
+    if missing:
+        raise ValueError(f"승인할 수 없는 저장 결과입니다 (빠진 값: {', '.join(missing)})")
+    values = {
+        **{k: v for k, v in state.items() if k != "deliverable"},
+        "human_decisions": {},
+        "all_approved": False,
+        "target_agenda_ids": [],
+        "synthesis_recheck_ids": [],
+        "pending_human_questions": {},
+    }
+    record = runs.reserve_run(meeting_ref, **meta)
+    cfg = run_config(record.thread_id)
+    try:
+        graph.update_state(cfg, values, as_node="synthesis")
+        graph.invoke(None, config=cfg)  # 승인 대기(interrupt)까지만 간다
+    except Exception as exc:
+        runs.save_run(record.model_copy(update={"error": f"{type(exc).__name__}: {exc}"}))
+        raise
+    adopted = dict(graph.get_state(cfg).values)
+    record = record.with_state(adopted)
+    runs.save_run(record)
+    return record, adopted
+
+
+def revise_decision(graph, memory, record: RunRecord, decision: HumanDecision) -> dict:
+    """승인이 끝난 주총의 안건 결정 하나를 고치고 결재 요약·투표 지시를 다시 만든다.
+
+    앞 결정은 감사 로그에 그대로 남고(추가 전용) 새 결정이 뒤에 붙는다. 다른 안건 결정은 그대로다.
+    """
+    if decision.action == HumanAction.REQUEST_REINVESTIGATION:
+        raise ValueError("끝난 주총에서는 다시 조사를 할 수 없습니다.")
+    cfg = run_config(record.thread_id)
+    state = graph.get_state(cfg).values
+    if not state or not state.get("deliverable"):
+        raise ValueError("승인이 끝난 주총만 고칠 수 있습니다.")
+    old = state["human_decisions"].get(decision.agenda_id)
+    if old is None:
+        raise ValueError(f"고칠 결정이 없습니다: {decision.agenda_id}")
+    graph.update_state(
+        cfg,
+        {"deliverable": None, "all_approved": False, "synthesis_recheck_ids": []},
+        as_node="synthesis",
+    )
+    graph.invoke(None, config=cfg)
+    out = graph.invoke(Command(resume=[decision.model_dump()]), config=cfg)
+    if old.action == HumanAction.OVERRIDE and decision.action != HumanAction.OVERRIDE:
+        # 초안대로 되돌렸으면 앞서 확정한 '담당자 수정' 교훈을 다음 분석에 쓰지 않는다
+        memory.confirm_lesson(
+            f"LES-OVR-{state['meeting'].ticker}-{decision.agenda_id}", confirmed=False
+        )
+    return out
+
+
 def record_progress(runs: RunStore, record: RunRecord, state: dict | None) -> RunRecord:
     """승인 한 번마다 진행(n/m)·완료를 다시 계산해 저장한다."""
     updated = record.with_state(state)
@@ -271,9 +339,11 @@ __all__ = [
     "RunRecord",
     "RunStatus",
     "RunStore",
+    "adopt_saved_state",
     "inbox",
     "record_progress",
     "resume_state",
+    "revise_decision",
     "run_config",
     "start_run",
     "thread_id_for",
