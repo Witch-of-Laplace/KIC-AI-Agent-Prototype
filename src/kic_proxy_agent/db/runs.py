@@ -16,7 +16,15 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, Protocol
 
+from langgraph.types import Command
 from pydantic import BaseModel, Field
+
+from kic_proxy_agent.engine.approval import (
+    approval_tier,
+    dual_approval_enabled,
+    has_valid_second_approval,
+)
+from kic_proxy_agent.schemas import HumanAction, HumanDecision
 
 if TYPE_CHECKING:
     from kic_proxy_agent.llm.metering import LLMMeter
@@ -168,15 +176,18 @@ def inbox(records: list[RunRecord]) -> list[RunRecord]:
     13F 비중이 없거나 0이면 맨 뒤로 (0은 미연결과 구분되지 않는다). 주총일이 없으면 같은 순위 안에서 뒤로.
     """
     latest: dict[str, RunRecord] = {}
+    openable = {r.meeting_ref for r in records if not r.error and r.agenda_total}
     for r in records:
-        if not r.error and not r.agenda_total:
+        if r.meeting_ref in openable if r.error else not r.agenda_total:
             continue
-        cur = latest.get(r.meeting_ref)
+        # 같은 회사라도 다른 주총(임시주총·다음 해)은 따로 보인다. 실패는 주총을 몰라 회사로 묶는다
+        key = r.meeting_ref if r.error else (r.meeting_id or r.meeting_ref)
+        cur = latest.get(key)
         if cur is None or (bool(r.error), -r.started_at.timestamp()) < (
             bool(cur.error),
             -cur.started_at.timestamp(),
         ):
-            latest[r.meeting_ref] = r
+            latest[key] = r
     return sorted(
         latest.values(),
         key=lambda r: (
@@ -259,6 +270,103 @@ def resume_state(graph, record: RunRecord) -> dict | None:
     return dict(values) if values else None
 
 
+SAVED_STATE_KEYS = ("meeting", "agenda_results", "synthesis")
+
+
+def adopt_saved_state(
+    graph, runs: RunStore, state: dict[str, Any], *, meeting_ref: str, **meta: Any
+) -> tuple[RunRecord, dict]:
+    """미리 분석해 저장한 상태를 새 실행으로 이어받아 승인 대기(Block 12)에 세운다.
+
+    분석을 다시 하지 않으므로 LLM·SEC를 부르지 않는다. 저장 파일에 남은 결정·산출물은 버리고
+    담당자가 처음부터 정하게 한다.
+    """
+    missing = [k for k in SAVED_STATE_KEYS if not state.get(k)]
+    if missing:
+        raise ValueError(f"승인할 수 없는 저장 결과입니다 (빠진 값: {', '.join(missing)})")
+    values = {
+        **{k: v for k, v in state.items() if k != "deliverable"},
+        "human_decisions": {},
+        "all_approved": False,
+        "target_agenda_ids": [],
+        "synthesis_recheck_ids": [],
+        "pending_human_questions": {},
+    }
+    record = runs.reserve_run(meeting_ref, **meta)
+    cfg = run_config(record.thread_id)
+    try:
+        graph.update_state(cfg, values, as_node="synthesis")
+        graph.invoke(None, config=cfg)  # 승인 대기(interrupt)까지만 간다
+    except Exception as exc:
+        runs.save_run(record.model_copy(update={"error": f"{type(exc).__name__}: {exc}"}))
+        raise
+    adopted = dict(graph.get_state(cfg).values)
+    record = record.with_state(adopted)
+    runs.save_run(record)
+    return record, adopted
+
+
+def revise_decision(graph, memory, record: RunRecord, decision: HumanDecision) -> dict:
+    """승인이 끝난 주총의 안건 결정 하나를 고치고 결재 요약·투표 지시를 다시 만든다.
+
+    앞 결정은 감사 로그에 그대로 남고(추가 전용) 새 결정이 뒤에 붙는다. 다른 안건 결정은 그대로다.
+    """
+    if decision.action == HumanAction.REQUEST_REINVESTIGATION:
+        raise ValueError("끝난 주총에서는 다시 조사를 할 수 없습니다.")
+    cfg = run_config(record.thread_id)
+    state = graph.get_state(cfg).values
+    if not state or not state.get("deliverable"):
+        raise ValueError("승인이 끝난 주총만 고칠 수 있습니다.")
+    aid = decision.agenda_id
+    old = state["human_decisions"].get(aid)
+    if old is None:
+        raise ValueError(f"고칠 결정이 없습니다: {aid}")
+    # 2인 결재: 앞 결정이 Tier 1이었으면 Tier를 낮춰 고칠 때도 2차 승인이 필요하다
+    tier = min(int(approval_tier(state["agenda_results"][aid], d)) for d in (old, decision))
+    if not has_valid_second_approval(decision, tier, enabled=dual_approval_enabled()):
+        raise ValueError("Tier 1 안건을 고치려면 작성자와 다른 2차 승인자가 필요합니다.")
+    before = {k: state.get(k) for k in ("human_decisions", "deliverable", "all_approved")}
+    try:
+        graph.update_state(
+            cfg,
+            {"deliverable": None, "all_approved": False, "synthesis_recheck_ids": []},
+            as_node="synthesis",
+        )
+        graph.invoke(None, config=cfg)
+        out = graph.invoke(Command(resume=[decision.model_dump()]), config=cfg)
+    except Exception:
+        # 저장소 오류 등으로 중간에 멈추면 고치기 전의 끝난 상태로 되돌린다 (다시 저장할 수 있게)
+        graph.update_state(cfg, before, as_node="generate_deliverable")
+        raise
+    _retract_lessons(memory, state, old, decision)
+    return out
+
+
+def _retract_lessons(memory, state: dict, old: HumanDecision, new: HumanDecision) -> None:
+    """고친 결정이 더는 뒷받침하지 않는 교훈의 확정을 푼다 (다음 분석에 쓰이지 않게)."""
+    aid, meeting = new.agenda_id, state["meeting"]
+    if old.action == HumanAction.OVERRIDE and new.action != HumanAction.OVERRIDE:
+        memory.confirm_lesson(f"LES-OVR-{meeting.ticker}-{aid}", confirmed=False)
+    if not old.confirm_lessons or new.confirm_lessons:
+        return
+    by_agenda = state.get("meeting_lesson_ids_by_agenda") or {}
+    # 교훈 ID는 안건 유형 단위라, 이 주총이 확정한 것만 풀고 다른 안건이 여전히 확정한 것은 둔다
+    ours = {
+        lid
+        for e in memory.list_audit_logs(meeting.meeting_id)
+        if e.event == "deliverable_generated"
+        for lid in e.detail.get("confirmed_lessons", [])
+    }
+    kept = {
+        lid
+        for other, dec in state["human_decisions"].items()
+        if other != aid and dec.confirm_lessons
+        for lid in by_agenda.get(other, [])
+    }
+    for lid in (set(by_agenda.get(aid, [])) & ours) - kept:
+        memory.confirm_lesson(lid, confirmed=False)
+
+
 def record_progress(runs: RunStore, record: RunRecord, state: dict | None) -> RunRecord:
     """승인 한 번마다 진행(n/m)·완료를 다시 계산해 저장한다."""
     updated = record.with_state(state)
@@ -271,9 +379,11 @@ __all__ = [
     "RunRecord",
     "RunStatus",
     "RunStore",
+    "adopt_saved_state",
     "inbox",
     "record_progress",
     "resume_state",
+    "revise_decision",
     "run_config",
     "start_run",
     "thread_id_for",
