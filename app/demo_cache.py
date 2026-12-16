@@ -5,14 +5,12 @@
 - 복원: 승인 화면이 LLM·SEC·DB 없이 캐시 파일만으로 같은 안건 카드를 그린다.
 - 기본 위치 `data/cache/demo/`는 .gitignore(data/cache/) 대상이라 커밋되지 않는다.
   배포 환경에서는 `KIC_DEMO_CACHE_DIR`로 바꿀 수 있다.
-- 배포 번들 `data/demo_cache/*.json.gz`는 커밋한다. 환경 변수가 없고 기본 폴더가 비어 있으면
-  화면이 이 번들을 읽으므로, 저장소만 받아 배포해도 캐시 모드가 바로 돈다.
+- 배포 번들 `data/demo_cache/*.json.gz`는 커밋한다 (실제 LLM 결과만, #260). 화면 목록은
+  app/saved_results.py가 만들며 Mock LLM 결과는 걸러낸다.
 
 실행:
     uv run python app/demo_cache.py acorp bcorp
-    uv run python scripts/run_real_15.py --demo-cache data/cache/demo   # 실기업 15곳 (#30 오프라인)
-    uv run python app/demo_cache.py --bundle-from data/cache/demo      # 배포 번들(gzip) 갱신
-    streamlit run app/streamlit_app.py   # 사이드바에서 '데모 캐시' 모드 선택
+    uv run python app/demo_cache.py --bundle-from data/cache/demo_build   # 배포 번들(gzip) 갱신
 """
 
 from __future__ import annotations

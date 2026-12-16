@@ -97,12 +97,11 @@ def test_screen_starts_real_meeting_and_shows_it_in_inbox(
 ) -> None:
     testing = pytest.importorskip("streamlit.testing.v1")
     monkeypatch.delenv("DATABASE_URL", raising=False)
-    monkeypatch.delenv("KIC_APP_LLM", raising=False)
     monkeypatch.setenv("KIC_EDGAR_CACHE_DIR", str(seeded_cache))
     at = testing.AppTest.from_file(APP, default_timeout=60)
     at.run()
-    at.sidebar.text_input(key="real_query").input("TES").run()
-    at.sidebar.button(key="real_start").click().run()
+    at.text_input(key="real_query").input("TES").run()
+    at.button(key="real_start").click().run()
     assert not at.exception
     deadline = time.time() + 30
     while time.time() < deadline:

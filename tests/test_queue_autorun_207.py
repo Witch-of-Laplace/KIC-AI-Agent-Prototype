@@ -88,7 +88,6 @@ def test_worker_cli_analyzes_pending_offline(
     monkeypatch.setenv("KIC_RUNTIME_DIR", str(runtime))
     monkeypatch.setenv("KIC_EDGAR_CACHE_DIR", str(seeded_cache))
     monkeypatch.delenv("DATABASE_URL", raising=False)
-    monkeypatch.delenv("KIC_APP_LLM", raising=False)
     q = ProxyQueue(runtime / "proxy_queue.json")
     q.add([_item(_cached_accession(seeded_cache))])
     old = datetime(2026, 1, 1, tzinfo=UTC)
@@ -97,6 +96,16 @@ def test_worker_cli_analyzes_pending_offline(
     assert q.items()[0].status == DONE
     assert "완료 1" in capsys.readouterr().out
     assert queue_worker.main(["--offline"]) == 0  # 대기 건이 없으면 아무것도 안 한다
+
+
+def test_worker_without_llm_fails_instead_of_mocking(tmp_path, monkeypatch, capsys) -> None:
+    """KIC_APP_LLM을 정하지 않으면 Mock으로 대신하지 않고 실패로 끝난다 (#260)."""
+    monkeypatch.setenv("KIC_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.delenv("KIC_APP_LLM")
+    ProxyQueue(tmp_path / "proxy_queue.json").add([_item("a")])
+    assert queue_worker.main(["--offline"]) == 1
+    assert "KIC_APP_LLM" in capsys.readouterr().err
+    assert ProxyQueue(tmp_path / "proxy_queue.json").items()[0].status == PENDING
 
 
 def test_one_broken_item_does_not_stop_the_rest(
@@ -150,7 +159,6 @@ def test_screen_queue_button_analyzes_into_inbox(
     monkeypatch.setenv("KIC_RUNTIME_DIR", str(runtime))
     monkeypatch.setenv("KIC_EDGAR_CACHE_DIR", str(seeded_cache))
     monkeypatch.delenv("DATABASE_URL", raising=False)
-    monkeypatch.delenv("KIC_APP_LLM", raising=False)
     q = ProxyQueue(runtime / "proxy_queue.json")
     q.add([_item(_cached_accession(seeded_cache))])
     at = testing.AppTest.from_file(str(ROOT / "app" / "streamlit_app.py"), default_timeout=60)
@@ -176,7 +184,6 @@ def test_worker_sends_approval_digest_when_configured(
     monkeypatch.setenv("KIC_RUNTIME_DIR", str(runtime))
     monkeypatch.setenv("KIC_EDGAR_CACHE_DIR", str(seeded_cache))
     monkeypatch.delenv("DATABASE_URL", raising=False)
-    monkeypatch.delenv("KIC_APP_LLM", raising=False)
     sent: list[tuple[str, str]] = []
 
     class _Fake:
@@ -200,7 +207,6 @@ def test_worker_exit_code_survives_bad_notify_settings_and_skips_duplicates(
     monkeypatch.setenv("KIC_RUNTIME_DIR", str(runtime))
     monkeypatch.setenv("KIC_EDGAR_CACHE_DIR", str(seeded_cache))
     monkeypatch.delenv("DATABASE_URL", raising=False)
-    monkeypatch.delenv("KIC_APP_LLM", raising=False)
     monkeypatch.setenv("KIC_NOTIFY_WEBHOOK", "http://insecure")  # 잘못된 설정
     acc = _cached_accession(seeded_cache)
     q = ProxyQueue(runtime / "proxy_queue.json")

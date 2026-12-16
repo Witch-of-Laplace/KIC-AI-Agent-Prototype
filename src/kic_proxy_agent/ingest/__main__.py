@@ -245,7 +245,11 @@ def _precedents(argv: list[str]) -> int:
 
 def _runtime_dir() -> Path:
     env = os.environ.get("KIC_RUNTIME_DIR")
-    return Path(env) if env else DEFAULT_CACHE_DIR.parent.parent / "runtime"
+    if env:
+        return Path(env)
+    # 화면(app/llm_mode.py runtime_dir)과 같은 기본 폴더: Mock 개발 기록은 따로 둔다
+    base = DEFAULT_CACHE_DIR.parent.parent / "runtime"
+    return base if os.environ.get("KIC_APP_LLM", "").strip().lower() == "mock" else base / "app"
 
 
 def _queue(argv: list[str], client: EdgarClient) -> int:

@@ -1,12 +1,12 @@
-# 담당자 화면 테마 (#174): 발표자료와 같은 IBM Carbon 톤 — 흰 바탕, 회색 면, 파랑 강조
+# 담당자 화면 테마 (#174 → #260): 옅은 회색 바탕에 흰 패널, KIC 남색 사이드바
 [theme]
 base = "light"
-primaryColor = "#0F62FE"
+primaryColor = "#1746C7"
 backgroundColor = "#FFFFFF"
-secondaryBackgroundColor = "#F4F4F4"
-textColor = "#161616"
-borderColor = "#C6C6C6"
-linkColor = "#0F62FE"
+secondaryBackgroundColor = "#F3F5F9"
+textColor = "#141B2E"
+borderColor = "#DCE1EA"
+linkColor = "#1746C7"
 font = "'IBM Plex Sans KR':https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap"
 baseRadius = "small"
 showSidebarBorder = true
@@ -20,7 +20,12 @@ greenTextColor = "#198038"
 violetTextColor = "#8A3FFC"
 
 [theme.sidebar]
-backgroundColor = "#F4F4F4"
+# KIC 홈페이지의 남색. 흰 로고가 그대로 올라간다 (#260)
+backgroundColor = "#00114D"
+secondaryBackgroundColor = "#16265F"
+textColor = "#FFFFFF"
+borderColor = "#3A4A85"
+primaryColor = "#8FB0FF"
 
 [client]
 toolbarMode = "minimal"

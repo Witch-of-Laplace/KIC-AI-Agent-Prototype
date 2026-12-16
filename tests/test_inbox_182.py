@@ -81,7 +81,7 @@ def test_inbox_screen_round_trip_and_resume(monkeypatch, tmp_path: Path) -> None
 
     at = testing.AppTest.from_file(APP, default_timeout=60)
     at.run()
-    assert any("아직 분석한 주총이 없습니다" in i.value for i in at.info)
+    assert any("처리할 주총이 없습니다" in i.value for i in at.info)
     at.sidebar.selectbox[0].select("bcorp").run()
     at.sidebar.button[0].click().run()
     at.button(key="back_to_inbox").click().run()
@@ -100,12 +100,15 @@ def test_inbox_screen_round_trip_and_resume(monkeypatch, tmp_path: Path) -> None
     st.cache_resource.clear()  # 앱 재시작
     at2 = testing.AppTest.from_file(APP, default_timeout=60)
     at2.run()
-    status = [m.value for m in at2.markdown]
-    assert f"진행 중 2/{total}" in status, status
+    assert at2.button(key="open_meeting:acorp:1").label == "이어서 검토"
+    assert at2.button(key="open_meeting:bcorp:1").label == "검토하기"
     at2.button(key="open_meeting:acorp:1").click().run()
     for _ in range(total - 2):
         approve_one(at2)
     at2.button(key="back_to_inbox").click().run()
-    assert "완료" in [m.value for m in at2.markdown]
+    # 끝난 주총은 목록에서 빠지고 결정 이력에 남는다 (#260)
+    assert "open_meeting:acorp:1" not in [b.key for b in at2.button]
+    at2.sidebar.radio[0].set_value("history").run()
+    assert any("처리 완료" in e.label for e in at2.expander)
     run = LocalJsonRunStore(base_dir=tmp_path).get_run("meeting:acorp:1")
     assert run.finished and run.decided == total

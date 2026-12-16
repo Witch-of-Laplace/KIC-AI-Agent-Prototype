@@ -1,21 +1,22 @@
-"""Block 12 담당자 승인 화면 (Streamlit Prototype).
+"""담당자 화면 (Streamlit).
 
-기능 (기획서 p.4, p.8):
-- 안건 번호 순서(1A → 1B → 2 → 3) 카드, Tier는 카드 머리 배지 · 상단 요약(Tier별 건수·저장 진행·필터·빠른 이동) (#206)
-- 카드 4단(권고 비교 → 핵심 판단·기준선 대비 수치 → 찬반 근거·원문 → 담당자 결정), 내부 코드 대신 담당자 문구 (#206)
-- 해당 안건만 재조사 지시(Block 6 직행) / 담당자 Tier 수정 / 선례 제외·교훈 확정 / 표본 오류 신고
-- Block 13 결재 요약 및 대행사 플랫폼 업로드용 투표 지시 CSV 다운로드(제출 금지)
-- 데모 캐시 모드(#34): 미리 저장한 결과를 LLM·SEC·DB 없이 읽기 전용으로 시연 (app/demo_cache.py)
+- 좌측 메뉴: 미열람 주총 목록(첫 화면) · 결정 이력 · 선례 · 감사 로그 (#260)
+- 미열람 주총 목록: 아직 처리하지 않은 주총. 저장된 실제 분석을 이어받아 승인한다 (LLM 재호출 없음)
+- 주총 화면: 안건 번호 순서 카드. 승인이 끝나면 결재 요약·투표 지시 파일
+- 결정 이력: 안건을 눌러 그 안건으로 돌아가 결정을 고친다. 앞 결정은 감사 로그에 남는다
+- 투표는 제출하지 않는다 (파일만 만든다)
 
 실행:
-    streamlit run app/streamlit_app.py
+    streamlit run app/streamlit_app.py      # LLM 설정은 app/llm_mode.py
 """
 
 from __future__ import annotations
 
+import html
 import os
 import re
 import sys
+from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -23,25 +24,24 @@ sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "app"))
 
 import streamlit as st
-from demo_cache import (
-    DemoCacheError,
-    cache_dir,
-    cache_label,
-    list_caches,
-    load_cache,
-    save_cache,
-)
+from abstract import agenda_abstract
+from demo_cache import BUNDLED_CACHE_DIR, DemoCacheError, cache_dir, list_caches, load_cache
 from langgraph.types import Command
+from llm_mode import NoLLM, llm_mode, make_llm, runtime_dir
 from real_jobs import Job, JobBoard, queue_job, run_job, run_queue
+from saved_results import SavedMeeting, saved_meetings
 from streamlit.errors import StreamlitSecretNotFoundError
+from theme import CSS
 from ui_text import (
     VIEW_FILTERS,
     VIEW_LABEL,
     anchor_id,
+    display_title,
     key_metrics,
     link_sentence,
     order_results,
     plain_text,
+    proposal_key,
     visible,
 )
 
@@ -53,12 +53,13 @@ from kic_proxy_agent.db import (
 )
 from kic_proxy_agent.db.runs import (
     RunRecord,
+    adopt_saved_state,
     inbox,
     record_progress,
     resume_state,
+    revise_decision,
     run_config,
     start_run,
-    usage_totals,
 )
 from kic_proxy_agent.db.vote_records import build_vote_records, latest_records, render_npx_xml
 from kic_proxy_agent.engine.approval import (
@@ -83,7 +84,7 @@ from kic_proxy_agent.engine.approval import (
 from kic_proxy_agent.engine.history import (
     STATUS_KO,
     all_precedents,
-    decision_rows,
+    decided_agendas,
     precedent_citations,
 )
 from kic_proxy_agent.engine.tier_engine import RuleEngine
@@ -96,30 +97,24 @@ from kic_proxy_agent.ingest.proxy_queue import (
     ProxyQueue,
     QueueLock,
 )
-from kic_proxy_agent.llm.client import MockAgentLLMClient
 from kic_proxy_agent.llm.metering import LLMMeter
-from kic_proxy_agent.schemas import HumanAction, HumanDecision, Tier, VoteChoice
+from kic_proxy_agent.schemas import AuditLogEntry, HumanAction, HumanDecision, Tier, VoteChoice
 from kic_proxy_agent.tools.sec_ingest import SampleSecProvider
 
-RUNTIME_DIR_ENV = "KIC_RUNTIME_DIR"
-MODE_LABEL = {"live": "직접 실행 (Mock)", "cache": "저장된 결과 보기", "history": "지난 결정"}
+PAGES = {
+    "inbox": ":material/inbox: 미열람 주총 목록",
+    "history": ":material/history: 결정 이력",
+    "precedents": ":material/gavel: 선례",
+    "audit": ":material/receipt_long: 감사 로그",
+}
+ASSETS = ROOT / "app" / "assets"
 REVIEWERS_ENV = "KIC_REVIEWERS"
-APP_LLM_ENV = "KIC_APP_LLM"  # "real"이면 실제 주총 분석에 RealAgentLLMClient (구독·API 사용)
 EDGAR_CACHE_ENV = "KIC_EDGAR_CACHE_DIR"
 
 
 @st.cache_resource
 def _job_board() -> JobBoard:
     return JobBoard()
-
-
-def _app_llm():
-    """기본은 Mock (토큰 0). KIC_APP_LLM=real일 때만 실제 LLM을 부른다."""
-    if os.environ.get(APP_LLM_ENV, "mock").strip().lower() == "real":
-        from kic_proxy_agent.llm.real_client import RealAgentLLMClient
-
-        return RealAgentLLMClient(), "real"
-    return MockAgentLLMClient(), "mock"
 
 
 @st.cache_resource
@@ -146,7 +141,7 @@ QUEUE_STATES = ("대기", "분석 중", "분석 완료", "실패")
 
 
 def _render_queue() -> None:
-    """새 위임장 대기열 (#186·#207): 13F 보유 종목에 올라온 새 DEF 14A. 버튼 하나로 분석 → 작업함."""
+    """새 위임장 대기열 (#186·#207): 13F 보유 종목에 올라온 새 DEF 14A. 버튼 하나로 분석 → 목록."""
     queue = ProxyQueue(_runtime_dir() / QUEUE_FILE)
     items = queue.items()
     if not items:
@@ -185,9 +180,13 @@ def _render_queue() -> None:
             st.caption("다른 곳(하루 한 번 도는 워커 등)에서 대기열을 분석 중입니다.")
         offline = st.checkbox("캐시만 사용 (네트워크 없음)", value=True, key="queue_offline")
         n = min(len(pending), QUEUE_BATCH)
-        if st.button(f"대기 {n}건 분석 시작", disabled=n == 0 or busy, key="queue_start"):
+        if st.button(
+            f"대기 {n}건 분석 시작",
+            disabled=n == 0 or busy or llm_mode() == "off",
+            key="queue_start",
+        ):
             try:
-                llm, llm_name = _app_llm()
+                llm, llm_name = make_llm()
                 deps = _job_deps(llm)
             except Exception as exc:  # noqa: BLE001  인증·설정 오류를 화면에 알린다
                 st.error(f"실제 LLM을 준비하지 못했습니다: {type(exc).__name__}: {exc}")
@@ -197,43 +196,30 @@ def _render_queue() -> None:
                 return
             jobs = [queue_job(i, offline=offline, llm=llm_name) for i in pending[:n]]
             _job_board().submit_sequence(jobs, lambda js: run_queue(js, queue, lock=lock, **deps))
-            st.success(f"{n}건 분석을 시작했습니다. 끝나는 대로 아래 작업함에 뜹니다.")
+            st.success(f"{n}건 분석을 시작했습니다. 끝나는 대로 아래 목록에 뜹니다.")
 
 
-def _real_meeting_sidebar() -> None:
-    """실제 주총 분석 시작 (#185): 티커·CIK → EDGAR(또는 캐시) → 백그라운드 분석 → 작업함."""
-    st.markdown("#### 실제 주총 분석 (EDGAR)")
+def _new_meeting() -> None:
+    """새 주총 분석 (#185): 티커·CIK → EDGAR(또는 캐시) → 백그라운드 분석 → 목록."""
     query = st.text_input("티커 또는 CIK", key="real_query", placeholder="예: AAPL")
-    offline = st.checkbox("캐시만 사용 (네트워크 없음)", value=True, key="real_offline")
-    real = os.environ.get(APP_LLM_ENV, "mock").strip().lower() == "real"
-    st.caption("LLM: 실제 (구독·API 사용)" if real else "LLM: Mock (토큰 0)")
-    if st.button("실제 주총 분석 시작", disabled=not query.strip(), key="real_start"):
+    offline = st.checkbox("받아 둔 공시만 사용 (네트워크 없음)", value=True, key="real_offline")
+    if st.button("분석 시작", type="primary", disabled=not query.strip(), key="real_start"):
         try:
-            llm, llm_name = _app_llm()
+            llm, llm_name = make_llm()
         except Exception as exc:  # noqa: BLE001  인증·설정 오류를 화면에 알린다
             st.error(f"실제 LLM을 준비하지 못했습니다: {type(exc).__name__}: {exc}")
             return
-        memory, checkpointer, runs = _shared_storage()
-        cache = Path(os.environ.get(EDGAR_CACHE_ENV) or DEFAULT_CACHE_DIR)
-
-        def work(job: Job) -> None:
-            run_job(
-                job,
-                memory=memory,
-                checkpointer=checkpointer,
-                runs=runs,
-                llm=llm,
-                cache_dir=cache,
-                rules_version=RuleEngine().rules_version,
-            )
-
-        _job_board().submit(Job(query=query.strip(), offline=offline, llm=llm_name), work)
-        st.success(f"{query.strip()} 분석을 시작했습니다. 작업함에서 진행을 볼 수 있습니다.")
+        deps = _job_deps(llm)
+        _job_board().submit(
+            Job(query=query.strip(), offline=offline, llm=llm_name),
+            lambda job: run_job(job, **deps),
+        )
+        st.success(f"{query.strip()} 분석을 시작했습니다. 끝나면 목록에 뜹니다.")
 
 
 @st.fragment(run_every=2)
 def _running_jobs() -> None:
-    """분석 중인 실제 주총 (2초마다 갱신). 끝난 작업이 생기면 작업함 전체를 다시 그린다."""
+    """분석 중인 실제 주총 (2초마다 갱신). 끝난 작업이 생기면 목록 전체를 다시 그린다."""
     board = _job_board()
     seen = st.session_state.setdefault("jobs_seen_done", set())
     finished = {j.job_id for j in board.jobs() if j.done}
@@ -273,7 +259,6 @@ def _role_of(name: str | None) -> str | None:
 
 def _reviewer_sidebar() -> str | None:
     """승인·감사 로그·CSV에 남을 담당자 (#183). 로그인을 켰는데 안 했으면 None → 승인 잠금."""
-    st.markdown("#### 담당자")
     auth = _auth_config()
     if auth == "broken":
         st.error("secrets.toml을 읽지 못했습니다. 고치기 전에는 승인을 저장할 수 없습니다.")
@@ -308,11 +293,12 @@ def _reviewer_sidebar() -> str | None:
         ),
     )
     st.session_state.reviewer_pick = picked
+    st.caption(f"역할: {ROLE_KO.get(_role_of(picked) or '', '')}")
     return picked
 
 
 def _runtime_dir() -> Path:
-    return Path(os.environ.get(RUNTIME_DIR_ENV) or ROOT / "data" / "runtime")
+    return runtime_dir()
 
 
 @st.cache_resource
@@ -352,7 +338,12 @@ def get_graph():
         memory, checkpointer, runs = _shared_storage()
         st.session_state.runs = runs
         st.session_state.memory = memory
-        st.session_state.meter = LLMMeter(MockAgentLLMClient())  # 실행별 호출 수 (#188)
+        try:
+            llm, _ = make_llm()
+        except Exception:  # noqa: BLE001  LLM 없이도 저장된 분석의 승인·수정은 된다
+            llm = NoLLM()
+        st.session_state.can_analyze = not isinstance(llm, NoLLM)
+        st.session_state.meter = LLMMeter(llm)  # 실행별 호출 수 (#188)
         st.session_state.graph = build_meeting_graph(
             sec_provider=SampleSecProvider(),
             rule_engine=RuleEngine(),
@@ -371,6 +362,14 @@ def _md(text: str) -> str:
     return str(text).replace("$", "\\$")
 
 
+AGENDA_TYPE_KO = {
+    "say_on_pay": "경영진 보수",
+    "director_election": "이사 선임",
+    "auditor_ratification": "감사인 선임",
+    "shareholder_proposal": "주주제안",
+    "charter_amendment": "정관 변경",
+    "other": "기타 안건",
+}
 VOTE_KO = {"for": "찬성", "against": "반대", "abstain": "기권"}
 # Tier 색은 발표자료와 같다: 1 주황(사람이 직접), 2 파랑(요약 검토), 3 회색(정책 확인)
 TIER_NAME = {1: "직접 검토", 2: "요약 검토", 3: "정책 확인"}
@@ -379,15 +378,6 @@ TIER_TAG = {
     2: f":blue-background[**Tier 2 · {TIER_NAME[2]}**]",
     3: f":gray-background[Tier 3 · {TIER_NAME[3]}]",
 }
-_CSS = """
-<style>
-h1 { font-size: 1.6rem !important; font-weight: 600 !important; padding-bottom: 0 !important; }
-h3 { font-weight: 600 !important; }
-[data-testid="stMetricValue"] { font-size: 2.2rem; font-weight: 600; }
-[data-testid="stExpander"] summary p { font-size: 1.02rem; }
-[data-testid="stCaptionContainer"] { color: #525252; }
-</style>
-"""
 
 
 def _vote_ko(vote) -> str:
@@ -406,6 +396,34 @@ def _clean_snippet(text: str, limit: int = 240) -> str:
     return flat if len(flat) <= limit else flat[:limit].rstrip() + " …"
 
 
+def _css_key(text: str) -> str:
+    """컨테이너 key에 쓸 글자만 남긴다 (CSS 클래스가 된다)."""
+    return re.sub(r"[^A-Za-z0-9_-]+", "-", text)
+
+
+def _when(iso: str) -> str:
+    """UTC ISO 시각 → 이 컴퓨터 시간대의 '2026-12-16 14:03'."""
+    try:
+        return datetime.fromisoformat(iso).astimezone().strftime("%Y-%m-%d %H:%M")
+    except ValueError:
+        return ""
+
+
+def _tier_chips(counts: dict[str, int]) -> str:
+    chips = (
+        f'<span class="tier t{k}{"" if counts.get(k) else " zero"}">'
+        f"{TIER_NAME[int(k)]} {counts.get(k, 0)}</span>"
+        for k in ("1", "2", "3")
+    )
+    return f'<div class="tiers">{"".join(chips)}</div>'
+
+
+def _cell(main: str, sub: str = "", cls: str = "val") -> None:
+    """목록 한 칸: 값 한 줄 + 설명 한 줄. 회사명 등 바깥 글자가 HTML로 해석되지 않게 막는다."""
+    tail = f'<div class="sub">{html.escape(sub)}</div>' if sub else ""
+    st.html(f'<div class="{cls}">{html.escape(main)}</div>{tail}')
+
+
 def _loc_link(loc: dict) -> str:
     label = _md(f"{loc['doc_id']} · {loc['section']} p.{loc['page']}")
     label = label.replace("[", "\\[").replace("]", "\\]")
@@ -417,20 +435,27 @@ def _rec_ko(vote) -> str:
 
 
 def _render_card_head(res, agendas: dict) -> None:
-    """① 머리 아래 한 줄: Agent 초안·이사회·대행사(가상) 권고를 나란히. 다르면 차이를 풀어 쓴다."""
+    """① 권고 비교: Agent 초안·이사회, 대행사 권고는 있을 때만. 다르면 차이를 풀어 쓴다."""
     d, a = res.selected_draft, res.agenda
-    st.caption(
-        f"Agent 초안 **{_vote_ko(d.recommended_vote)}** (확신도 {d.confidence:.2f}) · "
-        f"이사회 권고 {_rec_ko(a.management_rec)} · 대행사(가상) 권고 {_rec_ko(a.mock_agency_rec)}"
-    )
+    parts = [
+        f"Agent 초안 **{_vote_ko(d.recommended_vote)}** (확신도 {d.confidence:.2f})",
+        f"이사회 권고 **{_rec_ko(a.management_rec)}**",
+    ]
+    if a.mock_agency_rec is not None:
+        parts.append(f"대행사(가상) 권고 **{_rec_ko(a.mock_agency_rec)}**")
+    st.markdown("&emsp;".join(parts))
     if res.differs_from_agency and res.agency_rec_diff:
         diff = plain_text(res.agency_rec_diff, agendas)
         st.info(f"**대행사(가상) 권고와 다릅니다.** {_md(diff)}")
     if res.judgment_deferred:
         st.warning("Agent가 판단을 보류했습니다. 원문을 직접 확인하고 결정해 주세요.")
-    if res.tier_escalation_reasons:
-        why = " · ".join(_md(plain_text(r, agendas)) for r in res.tier_escalation_reasons)
-        st.caption(f"Tier {int(res.final_tier)}인 이유: {why}")
+
+
+def _render_abstract(res, wid: str) -> None:
+    """② 초록: 무엇을 묻는 안건인지 100자 안팎 (의견 없이, #260)."""
+    with st.container(key=f"abstract_{_css_key(wid)}"):
+        st.markdown("**초록**")
+        st.markdown(_md(agenda_abstract(res)))
 
 
 def _render_key_numbers(meeting, res) -> None:
@@ -470,13 +495,7 @@ def _render_arguments(meeting, res) -> None:
     st.markdown(f"**반론** {_md(d.counter_argument)}")
     if d.cited_precedent_ids:
         st.markdown(f"**참고한 선례** `{', '.join(d.cited_precedent_ids)}`")
-    with st.popover(f"원문 발췌 {len(locs)}건 · 조사 과정 보기", width="stretch"):
-        # 조사 턴·초안 수 같은 실행 정보 대신, 담당자가 판단에 쓸 확인 내용만 풀어 쓴다
-        st.caption(f"Agent가 확인하려던 것: {_md(res.plan.hypothesis)}")
-        if res.plan.budget.skip_investigation:
-            st.caption("기존 정책을 충족하는 안건이라 추가 조사는 하지 않았습니다.")
-        if res.replan_count:
-            st.caption(f"검증 단계 요청으로 {res.replan_count}회 다시 조사했습니다.")
+    with st.popover(f"원문 발췌 {len(locs)}건 보기", icon=":material/article:", width="stretch"):
         rules = sorted({r for c in d.claims for r in c.rule_ids})
         if rules:
             titles = _rule_titles()
@@ -504,18 +523,21 @@ def _cannot_save() -> bool:
     return reviewer is None or not can_decide(_role_of(reviewer))
 
 
-def _render_questions(graph, cfg, state, readonly: bool = False) -> None:
+def _render_questions(graph, cfg, state) -> None:
     """Block 6·7 담당자 질문: 답변을 받아 해당 안건만 Block 6 재계획으로 재개."""
     st.warning("공개 자료만으로 판단할 수 없는 안건이 있습니다. 아래 질문에 답해 주세요.")
     answers = {}
     for aid, question in state["pending_human_questions"].items():
         answers[aid] = st.text_area(f"{aid} · {question}", key=f"qa_{aid}@{_widget_ns(cfg, state)}")
-    locked = not readonly and _cannot_save()
-    if locked:
+    no_llm = not st.session_state.get("can_analyze", False)  # 답변하면 그 안건을 다시 조사한다
+    locked = _cannot_save() or no_llm
+    if no_llm:
+        st.caption("실제 LLM이 연결되지 않아 답변을 제출할 수 없습니다. 질문은 그대로 남습니다.")
+    if _cannot_save():
         st.caption(":orange[담당자(열람자 제외)를 정해야 답변을 제출할 수 있습니다.]")
     if st.button(
         "답변 제출",
-        disabled=readonly or locked or not all(a.strip() for a in answers.values()),
+        disabled=locked or not all(a.strip() for a in answers.values()),
     ):
         resume = {aid: ans.strip() for aid, ans in answers.items()}
         st.session_state.state = graph.invoke(Command(resume=resume), config=cfg)
@@ -523,63 +545,94 @@ def _render_questions(graph, cfg, state, readonly: bool = False) -> None:
 
 
 def main() -> None:
-    st.set_page_config(page_title="KIC 의결권 직접 행사 지원 Agent", layout="wide")
-    st.markdown(_CSS, unsafe_allow_html=True)
-    st.title("KIC 의결권 검토")
-    st.caption(
-        "Agent가 Tier와 초안을 제안하고, 최종 결정과 Tier는 담당자가 정합니다. "
-        "투표는 이 화면에서 제출되지 않습니다."
+    st.set_page_config(
+        page_title="KIC 의결권 검토", page_icon=":material/how_to_vote:", layout="wide"
     )
-
+    st.logo(ASSETS / "kic_logo.svg", size="large", icon_image=ASSETS / "kic_logo_navy.svg")
+    st.markdown(CSS, unsafe_allow_html=True)
+    graph, _ = get_graph()
     with st.sidebar:
-        mode = st.radio(
-            "화면",
-            options=["live", "cache", "history"],
-            format_func=MODE_LABEL.get,
-            horizontal=True,
-            key="mode",
+        page = st.radio(
+            "메뉴",
+            options=list(PAGES),
+            format_func=PAGES.get,
+            key="nav",
+            label_visibility="collapsed",
+            on_change=_close_run,  # 메뉴를 바꾸면 보던 주총을 닫고 그 화면을 연다
         )
-    if mode == "history":
-        graph, _ = get_graph()
-        _render_history(graph)
-        return
-    if mode == "cache":
-        state = _load_cached_state()
-        graph, cfg, readonly = None, None, True
-    else:
-        graph, _ = get_graph()
-        state, readonly = _run_live_sidebar(graph), False
-        cfg = (
-            st.session_state.thread_cfg
-        )  # '분석 시작'·'이어서 하기'가 thread를 바꿀 수 있어 다시 읽는다
+        if llm_mode() == "mock":
+            st.divider()
+            _sample_sidebar(graph)
+        st.divider()
+        st.session_state.reviewer_name = _reviewer_sidebar()
+        st.caption("투표는 이 화면에서 제출되지 않습니다. 결재 요약과 투표 지시 파일만 만듭니다.")
+    state = st.session_state.state
+    if state:
         _save_progress(state)
-    _render_state(graph, cfg, state, readonly)
+        _render_state(graph, st.session_state.thread_cfg, state)
+    elif page == "history":
+        _render_history(graph)
+    elif page == "precedents":
+        _render_precedents(graph)
+    elif page == "audit":
+        _render_audit()
+    else:
+        _render_inbox(graph)
 
 
-def _load_cached_state():
-    """데모 캐시 모드: 캐시 폴더(기본 data/cache/demo/)의 JSON 하나를 골라 상태를 복원한다."""
-    with st.sidebar:
-        st.markdown("#### 저장된 결과")
-        caches = list_caches()
-        if not caches:
-            st.info(
-                "캐시가 없습니다. `uv run python app/demo_cache.py`로 Mock 샘플을 저장하거나 "
-                "KIC_DEMO_CACHE_DIR를 확인하세요."
-            )
-            return None
-        path = st.selectbox("회사", options=caches, format_func=cache_label)
-        st.caption(f"읽는 폴더: {path.parent.name}/")
+@st.cache_resource(max_entries=1)
+def _load_saved(stamp: tuple) -> list[SavedMeeting]:
+    """저장된 분석 목록. stamp(파일·수정 시각)가 바뀔 때만 다시 읽는다."""
+    return saved_meetings()
+
+
+def _saved() -> list[SavedMeeting]:
+    if llm_mode() == "mock":  # 개발·테스트 모드에는 실제 결과를 섞지 않는다
+        return []
+    paths = [p for d in (cache_dir(), BUNDLED_CACHE_DIR) for p in list_caches(d)]
+    return _load_saved(tuple((str(p), p.stat().st_mtime_ns) for p in paths))
+
+
+def _runs() -> list[RunRecord]:
+    """화면에 보이는 실행. Mock LLM으로 돌린 기록은 개발 모드에서만 보인다 (#260)."""
+    records = st.session_state.runs.list_runs()
+    return records if llm_mode() == "mock" else [r for r in records if r.llm != "mock"]
+
+
+def _open_saved(graph, saved: SavedMeeting) -> None:
+    """저장된 분석을 새 실행으로 이어받아 승인 화면을 연다 (분석을 다시 하지 않는다)."""
+    # 다른 창에서 먼저 열었으면 그 실행을 연다 (같은 주총의 결정이 두 실행으로 갈리지 않게)
+    for r in _runs():
+        if r.meeting_id == saved.record.meeting_id and not r.error and r.agenda_total:
+            _open_run(graph, r)
+            return
     try:
-        state, meta = load_cache(path)
+        state, _ = load_cache(saved.path)
+        if state["meeting"].prior_kic_votes:  # 작년 KIC 투표도 선례 화면에서 보이게
+            st.session_state.memory.seed_precedents(state["meeting"].prior_kic_votes)
+        record, state = adopt_saved_state(
+            graph,
+            st.session_state.runs,
+            state,
+            meeting_ref=saved.record.meeting_ref,
+            source="saved",
+            llm=saved.record.llm,
+            rules_version=RuleEngine().rules_version,
+        )
+        st.session_state.memory.append_audit_log(
+            AuditLogEntry(
+                meeting_id=record.meeting_id,
+                block="저장된 분석",
+                event="adopt",
+                detail={"file": saved.path.name, "thread_id": record.thread_id},
+            )
+        )
     except (DemoCacheError, OSError, ValueError) as exc:
-        st.error(f"캐시를 읽지 못했습니다: {exc}")
-        return None
-    saved = str(meta.get("saved_at") or "")[:10]
-    st.caption(
-        f"저장된 결과를 보는 중입니다 ({meta['source']}, {saved} 저장). "
-        "승인과 다시 조사는 '직접 실행'에서만 됩니다."
-    )
-    return state
+        st.session_state.open_error = f"저장된 분석을 열지 못했습니다: {exc}"
+        return
+    st.session_state.run = record
+    st.session_state.thread_cfg = run_config(record.thread_id)
+    st.session_state.state = state
 
 
 def _open_run(graph, record: RunRecord) -> bool:
@@ -592,7 +645,6 @@ def _open_run(graph, record: RunRecord) -> bool:
         return False
     st.session_state.run = record
     st.session_state.thread_cfg = run_config(record.thread_id)
-    st.session_state.meeting_ref = record.meeting_ref
     st.session_state.state = state
     return True
 
@@ -608,222 +660,242 @@ def _save_progress(state) -> None:
         st.session_state.run = record_progress(runs, run, state)
 
 
-def _open_from_history(graph, record: RunRecord) -> None:
-    """지난 결정 화면에서 인용한 실행으로 이동 (버튼 콜백이라 위젯 그리기 전에 mode를 바꿀 수 있다)."""
+def _open_from_history(graph, record: RunRecord, agenda_id: str | None = None) -> None:
+    """이력·선례에서 그 주총의 그 안건으로 이동 (버튼 콜백)."""
     if _open_run(graph, record):
-        st.session_state.mode = "live"
+        st.session_state.focus_agenda = agenda_id
+
+
+def _page_head(title: str, text: str) -> None:
+    st.title(title, anchor=False)
+    st.caption(text)
+    if err := st.session_state.pop("open_error", None):
+        st.error(err)
+
+
+def _decided_runs(graph) -> list[tuple[RunRecord, dict]]:
+    """결정이 하나라도 있는 주총과 그 상태. 주총마다 가장 최근 실행 하나.
+
+    체크포인트는 실행·진행이 바뀔 때만 다시 읽는다.
+    """
+    latest: dict[str, RunRecord] = {}
+    for r in _runs():  # 최근 실행부터
+        if r.decided and not r.error and r.meeting_id:
+            latest.setdefault(r.meeting_id, r)
+    key = tuple((r.thread_id, r.decided, r.updated_at) for r in latest.values())
+    if st.session_state.get("decided_key") != key:
+        st.session_state.decided_runs = [
+            (r, state) for r in latest.values() if (state := resume_state(graph, r))
+        ]
+        st.session_state.decided_key = key
+    return st.session_state.decided_runs
 
 
 def _render_history(graph) -> None:
-    """지난 결정·선례·감사 로그 (#184, 읽기 전용)."""
-    memory, runs = st.session_state.memory, st.session_state.runs
-    records = runs.list_runs()
-    companies = {r.meeting_id: r.company_name or r.meeting_ref for r in records if r.meeting_id}
-    logs = memory.list_audit_logs()
-    st.subheader("지난 결정")
-    if err := st.session_state.pop("open_error", None):
-        st.error(err)
-    t_dec, t_prec, t_audit = st.tabs(["결정 이력", "선례", "감사 로그"])
-    with t_dec:
-        rows = decision_rows(logs, companies)
-        if rows:
-            st.dataframe(rows, hide_index=True, width="stretch")
-        else:
-            st.info("아직 저장된 담당자 결정이 없습니다.")
-    with t_prec:
-        status = st.selectbox(
-            "상태",
-            options=[None, *STATUS_KO],
-            format_func=lambda v: "전체" if v is None else STATUS_KO[v],
-            key="prec_status",
-        )
-        by_thread = {r.thread_id: r for r in records}
-        openable = [r for r in records if not r.error and r.agenda_total]
-        # 다시 그릴 때마다 모든 체크포인트를 읽지 않게, 실행 목록·진행이 바뀔 때만 다시 계산
-        cache_key = tuple((r.thread_id, r.decided, r.finished) for r in openable)
-        if st.session_state.get("cited_key") != cache_key:
-            st.session_state.cited = precedent_citations(
-                (r, resume_state(graph, r)) for r in openable
-            )
-            st.session_state.cited_key = cache_key
-        cited = st.session_state.cited
-        precedents = all_precedents(memory, status)
-        if not precedents:
-            st.info("해당 상태의 선례가 없습니다.")
-        for prec in precedents:
-            title = (
-                f"{prec.company_name} · {prec.year} · {prec.agenda_type.value} · {prec.vote.value}"
-            )
-            with st.expander(f"[{STATUS_KO[prec.status]}] {title}"):
-                st.text(prec.rationale)
-                st.caption(f"{prec.precedent_id} · 규칙 {', '.join(prec.rule_ids) or '-'}")
-                for i, c in enumerate(cited.get(prec.precedent_id, [])):
-                    st.button(
-                        f"인용: {c.company} {c.agenda_id} 열기",
-                        key=f"cite_{prec.precedent_id}_{i}",
-                        on_click=_open_from_history,
-                        args=(graph, by_thread[c.thread_id]),
-                    )
-    with t_audit:
-        meeting = st.selectbox(
-            "주총",
-            options=[None, *companies],
-            format_func=lambda m: "전체" if m is None else companies[m],
-            key="audit_meeting",
-        )
-        entries = [e for e in logs if meeting is None or e.meeting_id == meeting]
-        st.dataframe(
-            [
-                {
-                    "시각": e.timestamp[:19].replace("T", " "),
-                    "회사": companies.get(e.meeting_id, e.meeting_id),
-                    "안건": e.agenda_id or "",
-                    "단계": e.block,
-                    "이벤트": e.event,
-                }
-                for e in entries
-            ],
-            hide_index=True,
+    """결정 이력 (#184, #260): 주총별로 저장한 결정. 안건을 누르면 그 안건으로 돌아가 고친다."""
+    _page_head(
+        "결정 이력",
+        "안건을 누르면 그 안건으로 돌아가 결정을 고칠 수 있습니다. 고치기 전 결정도 남습니다.",
+    )
+    runs = _decided_runs(graph)
+    if not runs:
+        st.info("아직 저장한 결정이 없습니다. 미열람 주총 목록에서 주총을 열어 결정해 주세요.")
+        return
+    logs = st.session_state.memory.list_audit_logs()
+    for n, (record, state) in enumerate(runs):
+        status = "처리 완료" if record.finished else f"진행 중 {record.progress}"
+        with st.expander(
+            f"**{_md(record.company_name or record.meeting_ref)}** ({record.ticker or '-'})"
+            f"&emsp;주총 {record.meeting_date or '-'}&emsp;{status}",
+            expanded=n == 0,
+        ):
+            items = decided_agendas(record, state, logs)
+            for item in sorted(items, key=lambda d: proposal_key(d.result.agenda.proposal_number)):
+                _history_row(graph, record, item)
+
+
+def _history_row(graph, record: RunRecord, item) -> None:
+    res, dec = item.result, item.decision
+    vote = dec.final_vote or res.selected_draft.recommended_vote
+    tier = int(dec.final_tier or res.final_tier)
+    key = f"{record.thread_id}_{item.agenda_id}"
+    with st.container(key=f"row_{_css_key(key)}"):
+        cols = st.columns([4.2, 0.9, 1.3, 2, 1.1], vertical_alignment="center")
+        with cols[0]:
+            _cell(f"{res.agenda.proposal_number}. {display_title(res.agenda.title)}", dec.rationale)
+        with cols[1]:
+            _cell(_vote_ko(vote), cls=f"val vote {getattr(vote, 'value', vote)}")
+        cols[2].html(f'<span class="tier t{tier}">{TIER_NAME[tier]}</span>')
+        with cols[3]:
+            who = dec.reviewer + (f", {dec.second_reviewer}" if dec.second_reviewer else "")
+            changed = f" (수정 {len(item.previous)}회)" if item.previous else ""
+            _cell(who, _when(item.saved_at) + changed)
+        cols[4].button(
+            "수정",
+            icon=":material/edit:",
+            key=f"edit_{key}",
             width="stretch",
+            on_click=_open_from_history,
+            args=(graph, record, item.agenda_id),
         )
+
+
+def _render_precedents(graph) -> None:
+    """선례 (#184, 읽기 전용): 작년 KIC 투표와 사유를 쓴 승인."""
+    _page_head("선례", "작년 KIC 투표 기록과, 담당자가 사유를 써서 승인한 결정입니다.")
+    records = _runs()
+    status = st.selectbox(
+        "상태",
+        options=[None, *STATUS_KO],
+        format_func=lambda v: "전체" if v is None else STATUS_KO[v],
+        key="prec_status",
+        width=240,
+    )
+    by_thread = {r.thread_id: r for r in records}
+    openable = [r for r in records if not r.error and r.agenda_total]
+    # 다시 그릴 때마다 모든 체크포인트를 읽지 않게, 실행 목록·진행이 바뀔 때만 다시 계산
+    cache_key = tuple((r.thread_id, r.decided, r.finished) for r in openable)
+    if st.session_state.get("cited_key") != cache_key:
+        st.session_state.cited = precedent_citations((r, resume_state(graph, r)) for r in openable)
+        st.session_state.cited_key = cache_key
+    cited = st.session_state.cited
+    precedents = all_precedents(st.session_state.memory, status)
+    if not precedents:
+        st.info("해당하는 선례가 없습니다. 주총을 열거나 승인하면 여기에 쌓입니다.")
+    for prec in precedents:
+        kind = AGENDA_TYPE_KO.get(prec.agenda_type.value, prec.agenda_type.value)
+        title = f"{prec.company_name} {prec.year}년 {kind}, {_vote_ko(prec.vote)}"
+        with st.expander(f"{_md(title)} :gray-background[{STATUS_KO[prec.status]}]"):
+            st.text(prec.rationale or "사유가 적히지 않은 결정입니다.")
+            st.caption(f"{prec.precedent_id} (규칙 {', '.join(prec.rule_ids) or '없음'})")
+            for i, c in enumerate(cited.get(prec.precedent_id, [])):
+                st.button(
+                    f"이 선례를 인용한 안건 열기: {c.company} {c.agenda_id}",
+                    key=f"cite_{prec.precedent_id}_{i}",
+                    on_click=_open_from_history,
+                    args=(graph, by_thread[c.thread_id], c.agenda_id),
+                )
+
+
+def _render_audit() -> None:
+    """감사 로그 (#184, 읽기 전용)."""
+    _page_head("감사 로그", "분석과 결정이 남긴 기록입니다. 고치거나 지울 수 없습니다.")
+    companies = {r.meeting_id: r.company_name or r.meeting_ref for r in _runs() if r.meeting_id}
+    logs = [e for e in st.session_state.memory.list_audit_logs() if e.meeting_id in companies]
+    meeting = st.selectbox(
+        "주총",
+        options=[None, *companies],
+        format_func=lambda m: "전체" if m is None else companies[m],
+        key="audit_meeting",
+        width=320,
+    )
+    entries = [e for e in logs if meeting is None or e.meeting_id == meeting]
+    if not entries:
+        st.info("아직 남은 기록이 없습니다.")
+        return
+    st.dataframe(
+        [
+            {
+                "시각": _when(e.timestamp),
+                "회사": companies[e.meeting_id],
+                "안건": e.agenda_id or "",
+                "단계": e.block,
+                "이벤트": e.event,
+                "담당자": str(e.detail.get("reviewer") or ""),
+                "사유": str(e.detail.get("rationale") or ""),
+            }
+            for e in reversed(entries)
+        ],
+        hide_index=True,
+        width="stretch",
+        height=min(560, 38 + 35 * len(entries)),
+    )
 
 
 def _close_run() -> None:
+    st.session_state.focus_agenda = None
     st.session_state.run = None
     st.session_state.thread_cfg = None
     st.session_state.state = None
 
 
-def _usage_text(r) -> str:
-    """실행 한 줄의 LLM 사용량 (#188). 남기지 않은 값은 쓰지 않는다."""
-    if r.llm_calls is None:
-        return ""
-    parts = [f"LLM {r.llm_calls}회"]
-    if r.input_tokens is not None:
-        parts.append(f"토큰 {(r.input_tokens or 0) + (r.output_tokens or 0):,}")
-    if r.cost_krw:
-        parts.append(f"약 ₩{r.cost_krw:,.0f}")
-    if r.elapsed_s is not None:
-        parts.append(f"{r.elapsed_s:,.0f}초")
-    if r.replans:
-        parts.append(f"재계획 {r.replans}회")
-    return " · ".join(parts)
-
-
-def _render_usage_totals(records) -> None:
-    """작업함 위 합계: 실행 수, LLM 호출, 토큰, 비용 추정, 시간, 재계획 (#188)."""
-    t = usage_totals(records)
-    if not t["runs"]:
-        return
-    st.caption(
-        f"LLM 사용 합계 (기록이 있는 실행 {t['runs']}건): 호출 {t['llm_calls']:,}회 · "
-        f"토큰 {t['tokens']:,} · 비용 추정 약 ₩{t['cost_krw']:,.0f} · "
-        f"분석 시간 {t['elapsed_s']:,.0f}초 · 재계획 {t['replans']}회"
-    )
-
-
 def _render_inbox(graph) -> None:
-    """작업함 (#182): 분석한 주총을 Tier 1 건수 → 13F 비중 → 주총일 순으로 보여 주고 줄을 열면 승인 화면."""
-    runs = st.session_state.get("runs")
-    records = inbox(runs.list_runs()) if runs is not None else []
-    st.subheader("주총 작업함")
+    """미열람 주총 목록 (#182, #260): 아직 처리하지 않은 주총. 줄을 누르면 분석 결과와 승인 화면."""
+    head, action = st.columns([5, 1.2], vertical_alignment="bottom")
+    with head:
+        _page_head(
+            "미열람 주총 목록",
+            "아직 처리하지 않은 주총입니다. 직접 검토할 안건이 많은 회사부터 보여 줍니다.",
+        )
+    if llm_mode() != "off":
+        with action.popover("새 주총 분석", icon=":material/add:", width="stretch"):
+            _new_meeting()
     _running_jobs()
     _render_queue()
-    if err := st.session_state.pop("open_error", None):
-        st.error(err)
-    if not records:
+
+    runs = _runs()
+    started = {r.meeting_id for r in runs if not r.error and r.agenda_total}
+    saved = {s.record.thread_id: s for s in _saved() if s.record.meeting_id not in started}
+    latest = inbox([*runs, *(s.record for s in saved.values())])
+    failed = [r for r in latest if r.error]
+    todo = [r for r in latest if not r.error and not r.finished]
+    if not todo:
         st.info(
-            "아직 분석한 주총이 없습니다. 좌측 사이드바에서 주총을 고르고 '주총 분석 시작'을 눌러주세요."
+            "모든 주총을 처리했습니다. 저장한 결정은 결정 이력에서 볼 수 있습니다."
+            if any(r.finished for r in latest)
+            else "처리할 주총이 없습니다. 새 위임장을 분석하면 여기에 뜹니다."
         )
-        return
-    _render_usage_totals(records)
-    widths = [3, 1, 1.4, 1.2, 0.7, 0.7, 0.7, 1.4, 0.8]
-    head = ["회사", "티커", "주총일", "13F 비중", "T1", "T2", "T3", "상태", ""]
-    for col, text in zip(st.columns(widths), head, strict=True):
-        col.caption(text)
-    for r in records:
-        cols = st.columns(widths)
-        cols[0].text(r.company_name or r.meeting_ref)  # 회사명의 _ * [ ] 가 서식으로 바뀌지 않게
-        cols[1].write(r.ticker or "-")
-        cols[2].write(r.meeting_date or "-")
-        cols[3].write(_short_weight(r.holding_weight_bps or 0.0))
-        for k, col in zip(("1", "2", "3"), cols[4:7], strict=True):
-            col.write(str(r.tier_counts.get(k, 0)))
-        if r.error:
-            cols[7].write("실패")
-            cols[8].caption(r.error[:40])
-            continue
-        cols[7].write(r.status if r.status != "진행 중" else f"진행 중 {r.progress}")
-        if usage := _usage_text(r):
-            cols[7].caption(usage)
-        if cols[8].button("열기", key=f"open_{r.thread_id}"):
-            _open_run(graph, r)
-            st.rerun()
+    for r in todo:
+        with st.container(key=f"row_{_css_key(r.thread_id)}"):
+            cols = st.columns([3.2, 1.2, 1.2, 3.4, 1.2, 1.3], vertical_alignment="center")
+            with cols[0]:
+                _cell(r.company_name or r.meeting_ref, r.ticker or "", cls="co")
+            with cols[1]:
+                _cell(r.meeting_date or "미확인", "주총일")
+            with cols[2]:
+                _cell(_short_weight(r.holding_weight_bps or 0.0), "13F 비중")
+            cols[3].html(_tier_chips(r.tier_counts))
+            with cols[4]:
+                _cell(r.progress, "결정한 안건")
+            if cols[5].button(
+                "이어서 검토" if r.decided else "검토하기",
+                key=f"open_{r.thread_id}",
+                width="stretch",
+            ):
+                if r.thread_id in saved:
+                    _open_saved(graph, saved[r.thread_id])
+                else:
+                    _open_run(graph, r)
+                st.rerun()
+    if failed:
+        with st.expander(f"분석 실패 {len(failed)}건"):
+            for r in failed:
+                st.text(f"{r.company_name or r.meeting_ref}: {r.error}")
 
 
-def _run_live_sidebar(graph):
-    with st.sidebar:
-        context = st.container()  # 맨 위: 지금 보는 주총·담당자 (아래 위젯을 그린 뒤 채운다)
-        st.markdown("#### 샘플 주총 분석 (Mock)")
-        sample_choice = st.selectbox(
-            "대상 주총 샘플",
-            options=["acorp", "bcorp"],
-            format_func=lambda k: (
-                "A사 (AlphaTech Corp)" if k == "acorp" else "B사 (BetaSemi Inc — 후속 기업)"
-            ),
+def _sample_sidebar(graph) -> None:
+    """개발·테스트 모드(KIC_APP_LLM=mock)에서만: 가상 회사 A·B를 Mock LLM으로 분석한다."""
+    st.caption("개발 모드: 가상 회사 + Mock LLM")
+    sample = st.selectbox(
+        "샘플 주총",
+        options=["acorp", "bcorp"],
+        format_func={"acorp": "A사 (AlphaTech Corp)", "bcorp": "B사 (BetaSemi Inc)"}.get,
+    )
+    if st.button("주총 분석 시작", type="primary"):
+        record, state = start_run(
+            graph,
+            st.session_state.runs,
+            meeting_ref=sample,
+            user_goal="이번 주 마감 주총의 반대 후보와 근거를 정리해줘",
+            source="sample",
+            llm="mock",
+            rules_version=RuleEngine().rules_version,
+            meter=st.session_state.get("meter"),
         )
-        user_goal = st.text_input(
-            "담당자 목표", value="이번 주 마감 주총의 반대 후보와 근거를 정리해줘"
-        )
-        if st.button("주총 분석 시작", type="primary"):
-            record, state = start_run(
-                graph,
-                st.session_state.runs,
-                meeting_ref=sample_choice,
-                user_goal=user_goal,
-                source="sample",
-                llm="mock",
-                rules_version=RuleEngine().rules_version,
-                meter=st.session_state.get("meter"),
-            )
-            st.session_state.run = record
-            st.session_state.thread_cfg = run_config(record.thread_id)
-            st.session_state.state = state
-            st.session_state.meeting_ref = sample_choice
-        if st.session_state.state and st.button("현재 결과를 데모 캐시로 저장", type="tertiary"):
-            ref = st.session_state.get("meeting_ref", "run")
-            name = f"{ref}-{st.session_state.state['meeting'].meeting_id}.json"
-            try:
-                path = save_cache(
-                    cache_dir() / name,
-                    st.session_state.state,
-                    source="ui-run",
-                    meeting_ref=ref,
-                )
-            except OSError as exc:  # 읽기 전용 배포 환경 등: 화면은 계속 그린다
-                st.error(f"데모 캐시 저장 실패: {exc}")
-            else:
-                st.success(f"저장: {path}")
-        st.divider()
-        _real_meeting_sidebar()
-        st.divider()
-        st.session_state.reviewer_name = _reviewer_sidebar()
-        with context:
-            _sidebar_context(st.session_state.state, st.session_state.reviewer_name)
-    return st.session_state.state
-
-
-def _sidebar_context(state, reviewer: str | None) -> None:
-    """사이드바 맨 위 요약: 지금 보는 주총과 승인에 남을 담당자. 다른 주총 분석을 시작해도 헷갈리지 않게."""
-    if state:
-        m = state["meeting"]
-        st.info(f"**지금 보는 주총** {m.company_name} ({m.ticker}) · {m.meeting_date}")
-    else:
-        st.caption("지금 보는 주총이 없습니다. 작업함에서 열거나 아래에서 분석을 시작하세요.")
-    if reviewer:
-        st.caption(f"승인 담당자: {reviewer} · {ROLE_KO.get(_role_of(reviewer) or '', '')}")
-    else:
-        st.caption(":orange[승인 담당자를 정해야 저장할 수 있습니다 (맨 아래 '담당자').]")
+        st.session_state.focus_agenda = None
+        st.session_state.run = record
+        st.session_state.thread_cfg = run_config(record.thread_id)
+        st.session_state.state = state
 
 
 CARD_INPUTS = ("vote_", "tier_", "rat_", "eng_", "les_", "exc_", "err_", "instr_", "second_")
@@ -852,7 +924,7 @@ def _seed(key: str, default) -> str:
 
 def _render_summary(results, decided: dict, ns: str) -> str:
     """상단 요약: Tier별 건수·저장 진행, 보기 필터, 안건 번호 빠른 이동. 고른 필터를 돌려준다."""
-    cols = st.columns(4)
+    cols = st.columns(4, vertical_alignment="center")
     for col, tier in zip(cols, (1, 2, 3), strict=False):
         n = sum(1 for r in results if int(r.final_tier) == tier)
         col.metric(f"Tier {tier} · {TIER_NAME[tier]}", f"{n}건")
@@ -871,36 +943,80 @@ def _render_summary(results, decided: dict, ns: str) -> str:
         aid = r.agenda.agenda_id
         if not visible(r, view, aid in decided):
             continue
-        mark = " ✓" if aid in decided else ""
-        jumps.append(f"[{_md(r.agenda.proposal_number)}](#{anchor_id(aid)}){mark}")
+        done = ' class="done" title="저장 완료"' if aid in decided else ""
+        number = html.escape(r.agenda.proposal_number)
+        jumps.append(f'<a href="#{anchor_id(aid)}" target="_self"{done}>{number}</a>')
     if jumps:
-        st.markdown("빠른 이동 (✓ 저장 완료): " + " · ".join(jumps))
+        st.markdown(f'<div class="jump">{"".join(jumps)}</div>', unsafe_allow_html=True)
     else:
         st.info("이 보기에 해당하는 안건이 없습니다.")
     return view
 
 
-def _render_state(graph, cfg, state, readonly: bool) -> None:
-    if not state:
-        if readonly:
-            st.info("좌측 사이드바에서 저장된 결과를 골라주세요.")
+def _save_decision(graph, cfg, shown: HumanDecision | None, decision: HumanDecision) -> str | None:
+    """결정 저장. 저장하지 못했으면 담당자에게 보일 이유를 돌려준다.
+
+    화면의 state는 다른 창에서 바뀌었을 수 있어 체크포인트를 다시 읽고 판단한다. 끝난 주총이면
+    그 안건만 고치고 결재 요약·투표 지시를 다시 만든다.
+    """
+    aid = decision.agenda_id
+    try:
+        snapshot = graph.get_state(cfg)
+        if snapshot.next == ("generate_deliverable",):  # 지난 저장이 산출물 단계에서 멈춘 경우
+            graph.invoke(None, config=cfg)
+            snapshot = graph.get_state(cfg)
+        latest = dict(snapshot.values)
+        if (latest.get("human_decisions") or {}).get(aid) != shown:
+            st.session_state.state = latest
+            return (
+                "다른 창에서 이 안건의 결정이 바뀌어 저장하지 않았습니다. 최신 결정을 불러왔습니다."
+            )
+        if is_finished(latest):
+            out = revise_decision(graph, st.session_state.memory, st.session_state.run, decision)
         else:
-            _render_inbox(graph)
+            out = graph.invoke(Command(resume=[decision.model_dump()]), config=cfg)
+    except Exception as exc:  # noqa: BLE001  저장소 오류 등을 숨기지 않고 알린다
+        return f"결정을 저장하지 못했습니다. 다시 시도해 주세요. ({type(exc).__name__}: {exc})"
+    st.session_state.state = out
+    if (out.get("human_decisions") or {}).get(aid) != decision:
+        return "결정이 저장되지 않았습니다. 목록에서 주총을 다시 열어 확인해 주세요."
+    if is_finished(out):
+        if run := st.session_state.run:
+            st.session_state.run = record_progress(st.session_state.runs, run, out)
+        _save_vote_records(out)  # 안건 하나만 열어 고쳐도 행사 기록에 남긴다
+    return None
+
+
+def _show_all() -> None:
+    st.session_state.focus_agenda = None
+
+
+def _render_links(state, agendas: dict) -> None:
+    """안건 연계 점검 (Block 11)."""
+    syn = state.get("synthesis")
+    if not syn or not syn.issues:
         return
-    if not readonly and st.button("← 목록으로", key="back_to_inbox"):
+    with st.expander(f"안건 연계 점검 {len(syn.issues)}건", icon=":material/link:"):
+        for issue in syn.issues:
+            st.markdown(f"**{_md(link_sentence(issue.related_agenda_ids, agendas))}**")
+            st.caption(_md(plain_text(issue.description, agendas)))
+
+
+def _render_state(graph, cfg, state) -> None:
+    if st.button("목록으로", icon=":material/arrow_back:", type="tertiary", key="back_to_inbox"):
         _close_run()
         st.rerun()
 
     meeting = state["meeting"]
     if state.get("pending_human_questions"):
-        _render_questions(graph, cfg, state, readonly)
+        _render_questions(graph, cfg, state)
         return
-    st.subheader(
-        f"{meeting.company_name} ({meeting.ticker}) · 주총 {meeting.meeting_date} · "
-        f"13F 비중 {_short_weight(meeting.kic_holding_weight_bps)}"
+    st.title(f"{meeting.company_name} ({meeting.ticker})", anchor=False)
+    st.caption(
+        f"주총 {meeting.meeting_date or '미확인'}&emsp;"
+        f"13F 비중 {_short_weight(meeting.kic_holding_weight_bps)}&emsp;"
+        "최종 결정과 Tier는 담당자가 정합니다."
     )
-    if meeting.kic_holding_weight_bps <= 0:
-        st.caption(f"13F 비중: {format_holding_weight(meeting.kic_holding_weight_bps)}")
     if is_fictional_sample(meeting):
         st.caption("가상 샘플 회사입니다. SEC에 원문이 없어 원문 위치에는 링크를 걸지 않습니다.")
 
@@ -908,40 +1024,38 @@ def _render_state(graph, cfg, state, readonly: bool) -> None:
     results = order_results(state["agenda_results"].values())
     decided = state.get("human_decisions") or {}
     ns = _widget_ns(cfg, state)
-    view = _render_summary(results, decided, ns)
     agendas = {r.agenda.agenda_id: r.agenda for r in results}  # 안건 ID → '안건 2(…)' 문구용
-
-    syn = state.get("synthesis")
-    if syn and syn.issues:
-        for issue in syn.issues:
-            st.warning(
-                f"**안건 연계 점검** {_md(link_sentence(issue.related_agenda_ids, agendas))}"
-            )
-            st.caption(_md(plain_text(issue.description, agendas)))
-
-    # 그래프가 END에 도달해 결재 요약이 나오면 종료된 thread로 resume하지 않도록 버튼을 잠근다
     finished = is_finished(state)
-    reviewer = st.session_state.get("reviewer_name")
-    no_reviewer = reviewer is None and not readonly
-    if no_reviewer:
-        st.warning("담당자를 정해야 승인·재조사를 저장할 수 있습니다 (사이드바 '담당자').")
-    elif not readonly and not can_decide(_role_of(reviewer)):
-        # 열람자는 보기만 한다 (#190): 저장 버튼을 모두 잠근다
-        no_reviewer = True
-        st.warning(f"{reviewer}님은 열람자라 승인·재조사를 저장할 수 없습니다.")
-    dual = dual_approval_enabled()
-    if finished:
-        st.info("이 주총은 승인이 끝났습니다. 다시 검토하려면 사이드바에서 분석을 새로 시작하세요.")
+    focus = st.session_state.get("focus_agenda")
+    if focus in agendas:  # 이력·선례에서 온 안건 하나만 (#260)
+        results = [r for r in results if r.agenda.agenda_id == focus]
+        _keep_card_inputs(ns)
+        view = "all"
+        st.button("이 주총의 전체 안건 보기", icon=":material/list:", on_click=_show_all)
+    else:
+        focus = None
+        if finished:
+            _render_deliverable(state)
+        with st.container(key="panel_summary"):
+            view = _render_summary(results, decided, ns)
+        _render_links(state, agendas)
 
-    if decided and not finished:
+    reviewer = st.session_state.get("reviewer_name")
+    no_reviewer = _cannot_save()
+    if reviewer is None:
+        st.warning("담당자를 정해야 결정·재조사를 저장할 수 있습니다 (왼쪽 아래 담당자).")
+    elif no_reviewer:  # 열람자는 보기만 한다 (#190): 저장 버튼을 모두 잠근다
+        st.warning(f"{reviewer}님은 열람자라 결정·재조사를 저장할 수 없습니다.")
+    if problem := st.session_state.pop("save_error", None):
+        st.error(problem)
+    if decided and not finished and not focus:
         st.caption("모든 안건을 저장하면 결재 요약과 투표 지시 파일이 만들어집니다.")
 
     for res in results:
         aid = res.agenda.agenda_id
         if not visible(res, view, aid in decided):
             continue
-        wid = f"{aid}@{ns}"  # 주총·실행마다 다른 위젯 키 (같은 AG-xx 값이 새지 않게)
-        st.markdown(f'<div id="{anchor_id(aid)}"></div>', unsafe_allow_html=True)
+        st.markdown(f'<div class="anchor" id="{anchor_id(aid)}"></div>', unsafe_allow_html=True)
         # 저장 상태는 모든 카드에 붙인다 (다시 저장하면 그 안건 결정을 고쳐 쓴다)
         if aid in decided:
             vote = decided[aid].final_vote or res.selected_draft.recommended_vote
@@ -957,154 +1071,208 @@ def _render_state(graph, cfg, state, readonly: bool) -> None:
 
         with st.expander(
             f"{TIER_TAG[int(res.final_tier)]} 안건 {res.agenda.proposal_number}. "
-            f"{_md(res.agenda.title)} — Agent 초안 **{_vote_ko(res.selected_draft.recommended_vote)}**"
-            + "  "
+            f"{_md(display_title(res.agenda.title))}&emsp;"
+            f"Agent 초안 **{_vote_ko(res.selected_draft.recommended_vote)}**&emsp;"
             + " ".join(badges),
-            expanded=(res.final_tier == Tier.TIER_1),
+            expanded=bool(focus) or res.final_tier == Tier.TIER_1,
         ):
-            # 카드 4단: ① 권고 비교 ② 핵심 판단·수치 ③ 찬반 근거·원문 ④ 담당자 결정 (#206)
-            _render_card_head(res, agendas)
-            col1, col2 = st.columns([3, 2])
+            # ① 권고 비교 ② 초록 ③ 핵심 판단·수치 ④ 찬반 근거·원문 | 오른쪽: 담당자 결정
+            wid = f"{aid}@{ns}"  # 주총·실행마다 다른 위젯 키 (같은 AG-xx 값이 새지 않게)
+            col1, col2 = st.columns([3, 2], gap="large")
             with col1:
+                _render_card_head(res, agendas)
+                _render_abstract(res, wid)
                 _render_key_numbers(meeting, res)
                 _render_arguments(meeting, res)
+            with col2, st.container(key=f"decide_{_css_key(wid)}"):
+                _render_decision(graph, cfg, state, res, wid)
 
-            with col2:
-                st.markdown("**담당자 결정**")
-                vote_choice = st.selectbox(
-                    "최종 결정",
-                    options=[v.value for v in VoteChoice],
-                    format_func=_vote_ko,
-                    key=_seed(f"vote_{wid}", res.selected_draft.recommended_vote.value),
-                )
-                tier_override = st.selectbox(
-                    "최종 Tier (담당자가 정합니다)",
-                    options=[1, 2, 3],
-                    format_func=lambda t: f"Tier {t} · {TIER_NAME[t]}",
-                    key=_seed(f"tier_{wid}", int(res.final_tier)),
-                )
-                rationale = st.text_area(
-                    "승인 사유 (필수, 사유가 있는 승인만 선례로 남습니다)", key=f"rat_{wid}"
-                )
-                # 2인 결재 (#190): Agent·담당자 Tier 중 위험한 쪽이 Tier 1이면 2차 승인자 필요
-                second = None
-                check_tier = min(int(res.final_tier), int(tier_override))
-                if needs_second_approval(check_tier, HumanAction.APPROVE, enabled=dual):
-                    picks = second_approver_options(os.environ.get(REVIEWERS_ENV), reviewer or "")
-                    if not picks:
-                        st.error(
-                            f"2차 승인자로 고를 사람이 없습니다. {REVIEWERS_ENV}에 승인자를 "
-                            "2명 이상 지정하세요 (예: 김영건:approver,박승호:approver)."
-                        )
-                    second = st.selectbox(
-                        "2차 승인자 (Tier 1 안건, 작성자와 다른 승인자)",
-                        options=[None, *picks],
-                        format_func=lambda n: "선택하세요" if n is None else n,
-                        key=f"second_{wid}",
-                    )
-                action_area = st.container()  # 승인 버튼은 사유 바로 아래에 둔다
-                extra = st.popover("추가 옵션", width="stretch")
-                reinv = st.popover("이 안건만 다시 조사", width="stretch")
 
-                with extra:
-                    engagement = st.checkbox(
-                        "관여 대상으로 등록 (찬성하더라도 회사와 대화)",
-                        key=_seed(f"eng_{wid}", res.selected_draft.engagement_flag),
-                    )
-                    confirm_lessons = st.checkbox(
-                        "이번에 찾은 교훈을 다음 회사 분석에 반영",
-                        key=_seed(f"les_{wid}", False),
-                    )
-                    exclude_prec = st.checkbox(
-                        "이 판단을 선례로 쓰지 않음",
-                        key=_seed(f"exc_{wid}", False),
-                    )
-                    sample_err = False
-                    if res.final_tier == Tier.TIER_3:
-                        sample_err = st.checkbox(
-                            "표본 검사에서 오류 발견 (같은 유형을 Tier 2로 올림)",
-                            key=_seed(f"err_{wid}", False),
-                        )
+def _has_lesson(state, res) -> bool:
+    """이 안건에서 나온 교훈이 저장소에 있는지 (저장된 분석은 교훈 본문이 없을 수 있다)."""
+    ids = set((state.get("meeting_lesson_ids_by_agenda") or {}).get(res.agenda.agenda_id, []))
+    memory = st.session_state.get("memory")
+    if not ids or memory is None:
+        return False
+    stored = memory.query_lessons(res.agenda.agenda_type, only_confirmed=False)
+    return any(lesson.lesson_id in ids for lesson in stored)
 
-                with reinv:
-                    follow_up = st.text_input(
-                        "무엇을 더 확인할까요? (이 안건만 계획부터 다시 조사)",
-                        key=f"instr_{wid}",
-                    )
-                    if st.button(
-                        "해당 안건만 재조사",
-                        key=f"reinv_{wid}",
-                        disabled=readonly or finished or no_reviewer,
-                    ):
-                        st.session_state.state = graph.invoke(
-                            Command(
-                                resume=[
-                                    HumanDecision(
-                                        agenda_id=aid,
-                                        reviewer=reviewer,
-                                        action=HumanAction.REQUEST_REINVESTIGATION,
-                                        follow_up_instruction=follow_up or "추가 근거 확인",
-                                    ).model_dump()
-                                ]
-                            ),
-                            config=cfg,
-                        )
-                        st.rerun()
 
-                with action_area:
-                    try:
-                        reason = validate_approval(HumanAction.APPROVE, rationale)
-                        second = validate_second_approver(
-                            reviewer or "", second, check_tier, HumanAction.APPROVE, enabled=dual
-                        )
-                        reason_error = None
-                    except ApprovalError as exc:
-                        reason, reason_error = "", str(exc)
-                    if reason_error:
-                        (st.error if rationale.strip() else st.caption)(reason_error)
-                    if st.button(
-                        "이 안건 승인 저장",
-                        key=f"approve_{wid}",
-                        type="primary",
-                        width="stretch",
-                        disabled=readonly or finished or no_reviewer or reason_error is not None,
-                    ):
-                        changed = (
-                            VoteChoice(vote_choice) != res.selected_draft.recommended_vote
-                            or Tier(tier_override) != res.final_tier
-                        )
-                        st.session_state.state = graph.invoke(
-                            Command(
-                                resume=[
-                                    HumanDecision(
-                                        agenda_id=aid,
-                                        reviewer=reviewer,
-                                        action=(
-                                            HumanAction.OVERRIDE if changed else HumanAction.APPROVE
-                                        ),
-                                        final_vote=VoteChoice(vote_choice),
-                                        final_tier=Tier(tier_override),
-                                        engagement_flag=engagement,
-                                        rationale=reason,
-                                        exclude_from_precedent=exclude_prec,
-                                        confirm_lessons=confirm_lessons,
-                                        tier3_sample_error_found=sample_err,
-                                        second_reviewer=second,
-                                    ).model_dump()
-                                ]
-                            ),
-                            config=cfg,
-                        )
-                        st.rerun()
+def _render_decision(graph, cfg, state, res, wid: str) -> None:
+    """담당자 결정. 이미 저장한 안건이면 저장한 값으로 채워 두고 고칠 수 있게 한다 (#260)."""
+    aid, draft = res.agenda.agenda_id, res.selected_draft
+    old: HumanDecision | None = (state.get("human_decisions") or {}).get(aid)
+    reviewer, no_reviewer = st.session_state.get("reviewer_name"), _cannot_save()
+    dual, finished = dual_approval_enabled(), is_finished(state)
 
-    if state.get("deliverable"):
-        deliverable = state["deliverable"]
-        st.success("모든 안건을 승인했습니다. 결재 요약과 투표 지시 파일을 받을 수 있습니다.")
-        st.markdown(_md(deliverable.executive_summary_md))
+    st.markdown("**담당자 결정**")
+    vote_choice = st.selectbox(
+        "최종 결정",
+        options=[v.value for v in VoteChoice],
+        format_func=_vote_ko,
+        key=_seed(f"vote_{wid}", ((old and old.final_vote) or draft.recommended_vote).value),
+    )
+    tier_override = st.selectbox(
+        "최종 Tier (담당자가 정합니다)",
+        options=[1, 2, 3],
+        format_func=lambda t: f"Tier {t} · {TIER_NAME[t]}",
+        key=_seed(f"tier_{wid}", int((old and old.final_tier) or res.final_tier)),
+    )
+    rationale = st.text_area(
+        "승인 사유 (필수, 사유가 있는 승인만 선례로 남습니다)",
+        key=_seed(f"rat_{wid}", old.rationale if old else ""),
+    )
+    # 2인 결재 (#190): Agent·담당자 Tier 중 위험한 쪽이 Tier 1이면 2차 승인자 필요
+    second = None
+    # 앞 결정이 Tier 1이었으면 낮춰 고칠 때도 2차 승인을 받는다
+    old_tier = int((old and old.final_tier) or res.final_tier)
+    check_tier = min(int(res.final_tier), int(tier_override), old_tier)
+    if needs_second_approval(check_tier, HumanAction.APPROVE, enabled=dual):
+        picks = second_approver_options(os.environ.get(REVIEWERS_ENV), reviewer or "")
+        if not picks:
+            st.error(
+                f"2차 승인자로 고를 사람이 없습니다. {REVIEWERS_ENV}에 승인자를 "
+                "2명 이상 지정하세요 (예: 김영건:approver,박승호:approver)."
+            )
+        # 고칠 때는 2차 승인을 다시 받는다: 앞 결정의 승인자를 채워 두지 않는다
+        second = st.selectbox(
+            "2차 승인자 (Tier 1 안건, 작성자와 다른 승인자)",
+            options=[None, *picks],
+            format_func=lambda n: "선택하세요" if n is None else n,
+            key=f"second_{_css_key(old.decided_at)}_{wid}" if old else f"second_{wid}",
+        )
+    action_area = st.container()  # 승인 버튼은 사유 바로 아래에 둔다
+    can_rerun = st.session_state.get("can_analyze", False) and not finished
+    why_locked = (
+        "승인이 끝난 주총은 다시 조사할 수 없습니다."
+        if finished
+        else "실제 LLM이 연결되지 않아 다시 조사할 수 없습니다."
+    )
+    with st.popover("추가 옵션", icon=":material/tune:", width="stretch"):
+        engagement = st.checkbox(
+            "관여 대상으로 등록 (찬성하더라도 회사와 대화)",
+            key=_seed(
+                f"eng_{wid}",
+                draft.engagement_flag
+                if old is None or old.engagement_flag is None
+                else old.engagement_flag,
+            ),
+        )
+        has_lesson = _has_lesson(state, res)
+        confirm_lessons = st.checkbox(
+            "이번에 찾은 교훈을 다음 회사 분석에 반영",
+            key=_seed(f"les_{wid}", bool(old and old.confirm_lessons)),
+            disabled=not has_lesson,
+            help=None if has_lesson else "이 안건에서 저장된 교훈이 없습니다.",
+        )
+        exclude_prec = st.checkbox(
+            "이 판단을 선례로 쓰지 않음",
+            key=_seed(f"exc_{wid}", bool(old and old.exclude_from_precedent)),
+        )
+        sample_err = False
+        if res.final_tier == Tier.TIER_3:
+            sample_err = st.checkbox(
+                "표본 검사에서 오류 발견 (같은 유형을 Tier 2로 올림)",
+                key=_seed(f"err_{wid}", bool(old and old.tier3_sample_error_found)),
+            )
+
+    with st.popover(
+        "이 안건만 다시 조사",
+        icon=":material/search:",
+        width="stretch",
+        disabled=not can_rerun,
+        help=None if can_rerun else why_locked,
+    ):
+        follow_up = st.text_input(
+            "무엇을 더 확인할까요? (이 안건만 계획부터 다시 조사)", key=f"instr_{wid}"
+        )
+        if st.button(
+            "해당 안건만 재조사", key=f"reinv_{wid}", disabled=not can_rerun or no_reviewer
+        ):
+            again = HumanDecision(
+                agenda_id=aid,
+                reviewer=reviewer,
+                action=HumanAction.REQUEST_REINVESTIGATION,
+                follow_up_instruction=follow_up or "추가 근거 확인",
+            )
+            st.session_state.state = graph.invoke(Command(resume=[again.model_dump()]), config=cfg)
+            st.rerun()
+
+    with action_area:
+        try:
+            reason = validate_approval(HumanAction.APPROVE, rationale)
+            checked = validate_second_approver(
+                reviewer or "", second, check_tier, HumanAction.APPROVE, enabled=dual
+            )
+            reason_error = None
+        except ApprovalError as exc:
+            reason, checked, reason_error = rationale.strip(), second, str(exc)
+        changed = (
+            VoteChoice(vote_choice) != draft.recommended_vote
+            or Tier(tier_override) != res.final_tier
+        )
+        decision = HumanDecision(
+            agenda_id=aid,
+            reviewer=reviewer or "",
+            action=HumanAction.OVERRIDE if changed else HumanAction.APPROVE,
+            final_vote=VoteChoice(vote_choice),
+            final_tier=Tier(tier_override),
+            engagement_flag=engagement,
+            rationale=reason,
+            exclude_from_precedent=exclude_prec,
+            confirm_lessons=confirm_lessons,
+            tier3_sample_error_found=sample_err,
+            second_reviewer=checked,
+        )
+        skip = {"decided_at", "reviewer", "second_reviewer", "action"}
+        same = False
+        if old:  # 예전 기록의 빈 칸은 초안 값과 같은 뜻이다
+            filled = old.model_copy(
+                update={
+                    "final_vote": old.final_vote or draft.recommended_vote,
+                    "final_tier": old.final_tier or res.final_tier,
+                    "engagement_flag": draft.engagement_flag
+                    if old.engagement_flag is None
+                    else old.engagement_flag,
+                }
+            )
+            same = filled.model_dump(exclude=skip) == decision.model_dump(exclude=skip) and (
+                checked in (None, old.second_reviewer)  # 빠진 2차 승인자는 따로 더할 수 있다
+            )
+        if same:
+            st.caption("저장한 결정입니다. 값을 바꾸면 고쳐서 저장할 수 있습니다.")
+        elif reason_error:
+            (st.error if rationale.strip() else st.caption)(reason_error)
+        if st.button(
+            "결정 수정 저장" if old else "이 안건 승인 저장",
+            key=f"approve_{wid}",
+            type="primary",
+            icon=":material/check:",
+            width="stretch",
+            disabled=no_reviewer or reason_error is not None or same,
+        ):
+            if problem := _save_decision(graph, cfg, old, decision):
+                st.session_state.save_error = problem
+            else:
+                st.toast("결정을 저장했습니다.", icon=":material/check:")
+            st.rerun()
+
+
+def _render_deliverable(state) -> None:
+    """승인이 끝난 주총의 결재 요약과 파일 (제출 아님)."""
+    deliverable = state["deliverable"]
+    with st.container(key="panel_deliverable"):
+        st.success(
+            "모든 안건을 승인했습니다. 결정을 고치면 아래 요약과 파일도 새로 만들어집니다.",
+            icon=":material/task_alt:",
+        )
+        with st.expander("결재 요약 보기"):
+            st.markdown(_md(deliverable.executive_summary_md))
         deadline = st.date_input(
-            "내부 처리 기한 (선택, 담당자가 직접 입력 — 파일에만 적힘)",
+            "내부 처리 기한 (선택, 담당자가 직접 입력하며 파일에만 적힘)",
             value=None,
             key=f"deadline_{deliverable.meeting_id}",
+            width=320,
         )
         csv_text = render_vote_instruction_csv(
             deliverable,
@@ -1114,26 +1282,34 @@ def _render_state(graph, cfg, state, readonly: bool) -> None:
         records = _save_vote_records(state)
         col_md, col_csv, col_npx = st.columns(3)
         col_md.download_button(
-            label="결재 요약 받기 (Markdown)",
+            label="결재 요약 (Markdown)",
+            icon=":material/download:",
+            width="stretch",
             data=deliverable.executive_summary_md.encode("utf-8"),
             file_name=f"{deliverable.meeting_id}_summary.md",
             mime="text/markdown",
         )
         col_csv.download_button(
-            label="투표 지시 받기 (CSV, 대행사 업로드용, 제출 아님)",
+            label="투표 지시 (CSV)",
+            icon=":material/download:",
+            width="stretch",
+            help="대행사 플랫폼 업로드용 파일입니다. 여기서 제출되지 않습니다.",
             data=csv_text.encode("utf-8-sig"),
             file_name=f"{deliverable.meeting_id}_voting_instructions.csv",
             mime="text/csv",
         )
         col_npx.download_button(
-            label="행사 기록 받기 (N-PX 형식 XML 초안, 제출 아님)",
+            label="행사 기록 (N-PX XML 초안)",
+            icon=":material/download:",
+            width="stretch",
+            help="N-PX 형식 초안입니다. 여기서 제출되지 않습니다.",
             data=render_npx_xml(records).encode("utf-8"),
             file_name=f"{deliverable.meeting_id}_npx_draft.xml",
             mime="application/xml",
             disabled=not records,
         )
         st.caption(
-            f"행사 기록 {len(records)}건을 남겼습니다 (N-PX 칸 + 사유·근거). "
+            f"행사 기록 {len(records)}건을 남겼습니다. "
             "CUSIP·투표 주식 수처럼 원문에서 확인되지 않은 칸은 비워 둡니다."
         )
 

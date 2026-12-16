@@ -190,6 +190,6 @@ A사 주총에는 안건이 4개 있습니다. 그중 임원 보수 안건을 �
 - 불변식: `engine/tier_engine.py`의 `escalate_tier`, `llm/client.py`의 `validate_citations_deterministic`, `engine/approval.py`의 `validate_approval`
 - 체크포인터: `src/kic_proxy_agent/db/__init__.py`
 - 등급 규칙: `src/kic_proxy_agent/engine/tier_engine.py`, `config/rules.yaml`
-- A사: `data/samples/sample_meeting_acorp.json`, 실행 결과 `data/demo_cache/acorp.json.gz`
+- A사: `data/samples/sample_meeting_acorp.json`, 실행 결과 `tests/fixtures/demo_cache/acorp.json.gz`
 - 기준선으로 돌아오는 경우: `tests/test_meeting_invariants.py`
 - 테슬라 문서 길이와 B2: [decisions.md](../decisions.md) 2026-12-03, 2026-12-04

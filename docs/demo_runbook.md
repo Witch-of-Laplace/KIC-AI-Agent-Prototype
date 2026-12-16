@@ -1,23 +1,26 @@
 # 데모 런북 (#34): 녹화·실시간 1건·배포·장애 대응
 
-화면 캡처는 2026-12-02에 `main`(#140 머지 후) 코드로 로컬 Streamlit을 띄워 헤드리스 Chrome으로 찍었다.
-자동 검증(AppTest): 캐시 17개(실기업 15 + Mock A·B) 모두 렌더 예외 0이고 승인·재조사 버튼이 잠긴다. Mock A·B 실행 모드는 전 안건 승인 후 결재 요약까지 확인했다.
+화면은 2026-12-16에 새로 짰다(#260). 아래 2절 캡처는 12-02 화면이라 배치가 다르다(녹화 전에 다시 찍는다).
 
-| 모드 | 필요한 것 | 용도 |
+| 실행 방법 | 보이는 것 | 용도 |
 |---|---|---|
-| 실행 (Mock 그래프) | 없음 (LLM·SEC·DB 없이 돈다) | 녹화 시나리오 1~5 |
-| 데모 캐시 (읽기 전용) | `data/demo_cache/*.json.gz`(커밋됨) | 실기업 15곳 결과 시연, 장애 시 대체 |
+| `streamlit run app/streamlit_app.py` (기본) | 실제 LLM 결과만: `data/demo_cache/*.json.gz`(AMZN·MRVL·MU). 열면 바로 승인·수정할 수 있고 새 분석은 잠긴다 | 배포·시연 |
+| `KIC_APP_LLM=real` | 위 + 새 주총 분석·다시 조사 (실제 LLM 호출) | 운영 |
+| `KIC_APP_LLM=mock` | 가상 A사·B사 + Mock LLM (LLM·SEC·DB 없이 돈다). 실제 결과는 섞지 않는다 | 개발·테스트, 녹화 시나리오 1~5 |
+
+화면 순서: 미열람 주총 목록 → 회사 줄 클릭 → 안건마다 사유를 쓰고 저장 → 모두 저장하면 결재 요약·투표 지시 파일 → 결정 이력에서 안건을 눌러 수정.
 
 ## 1. 준비 (녹화 PC)
 
 ```bash
 uv pip install -e ".[ui]"
 rm -rf data/runtime/memory          # 선례·교훈 메모리 초기화 (A사 → B사 흐름을 처음부터)
-uv run streamlit run app/streamlit_app.py
+KIC_APP_LLM=mock uv run streamlit run app/streamlit_app.py
 ```
 
-- 실행 모드의 선례·교훈은 `data/runtime/memory/`에 쌓인다. 같은 A사를 두 번 돌리면 첫 실행의 교훈이 반영돼 화면이 달라지므로(예: Synthesis 경고가 사라짐) 녹화 직전마다 지운다.
-- 브라우저 창은 1440×900 이상으로 둔다. 사이드바 '실행 모드'는 기본이 '실행 (Mock 그래프)'이다.
+- 기록 폴더: Mock은 `data/runtime/`, 그 밖은 `data/runtime/app/`(서로 섞이지 않는다). `KIC_RUNTIME_DIR`로 바꿀 수 있다.
+- Mock의 선례·교훈은 `data/runtime/memory/`에 쌓인다. 같은 A사를 두 번 돌리면 첫 실행의 교훈이 반영돼 화면이 달라지므로(예: Synthesis 경고가 사라짐) 녹화 직전마다 지운다.
+- 브라우저 창은 1440×900 이상으로 둔다.
 
 ## 2. 녹화 시나리오 1~5 (기획서 p.8, `scripts/run_demo.py`와 같은 흐름)
 
@@ -31,60 +34,37 @@ uv run streamlit run app/streamlit_app.py
 | 5b | 4건 모두 저장 | Block 13 결재 요약(대행사 가상 권고 차이·원문 위치·N-PX 사후 비교)과 투표 지시 CSV. **CSV는 대행사 플랫폼 업로드용 파일일 뿐 투표를 제출하지 않는다** | ![결재 요약](demo/03_acorp_deliverable.png) |
 | 5c | 사이드바 'B사 (BetaSemi Inc — 후속 기업)' → **주총 분석 시작** | A사에서 확정한 선례(PREC-2026-ACRP-…)를 B사 초안이 인용하고, 보수안 반대 ↔ 보수위원장 찬성 모순을 Synthesis가 잡는다 | ![B사](demo/04_bcorp_precedent.png) |
 
-이어서 실기업 결과(캐시 모드):
+이어서 실기업 결과(`KIC_APP_LLM` 없이 다시 실행): 목록에서 AMZN·MRVL·MU를 연다. 모두 **실제 LLM 결과**(2026-12-16)다.
 
-| 클릭 | 말할 포인트 | 화면 |
-|---|---|---|
-| 사이드바 '데모 캐시' → `real_TSLA` | SCT에서 CEO Total을 못 읽고 XBRL과 대조가 안 돼 품질 게이트가 실패했고, 보수 안건이 무조건 Tier 1·판단 보류로 올라갔다. 숫자를 지어내지 않고 사람에게 넘긴다 | ![TSLA](demo/05_cache_tsla.png) |
-| `real_LLY` | 2026-03-31 DFAN14A 1건이 있어 위임장 경쟁 규칙(L1-CONTEST-01)으로 전 안건 Tier 1. **실제 경쟁인지(반대 캠페인 등)는 원문을 확인하라고 말한다** | 10건 모두 Tier 1 |
-| `real_MSFT` | 이상 신호가 없으면 이사·보수 안건은 Tier 3, 주주제안 6건은 Tier 2 카드(30초 검토) | Tier 1 없음 |
+Mock LLM으로 만든 나머지 실기업 12곳과 A·B사 결과는 배포에서 뺐고 테스트용으로 `tests/fixtures/demo_cache/`에만 있다. 같은 주총의 실제 LLM 결과를 만들면 번들에 추가한다.
 
-말할 때 주의:
-- `real_AMZN`·`real_MRVL`·`real_MU`는 **실제 LLM 결과**(2026-12-16 실행, 화면 안내 줄에는 UTC라 2026-12-15로 보인다)이고 나머지 실기업 12곳은 Mock LLM 결과(2026-12-02)다. 화면 위 안내 줄의 `real-offline-real-llm`·`real-offline-mock-llm`로 구분한다. 두 묶음의 Tier·찬반을 섞어 성능처럼 말하지 않는다.
-- 나머지 12곳 캐시의 요약·논거 문장은 **Mock LLM 템플릿**이라 "+0.0% 급증" 같은 어색한 문장이 있다. Tier·인용 ID·원문 위치 중심으로 설명한다.
-- 위 12곳의 13F 비중은 `미확인(13F 보유 행 미연결 — 0bps로 계산)`으로 나온다. 표본 CSV에는 비중이 있지만 그래프 입력(13F 행)을 연결하지 않아 유형×보유 비중 상향은 이 캐시에서 돌지 않았다.
+## 3. 실시간 1건
 
-## 3. 실시간 1건 시연 (오프라인 캐시 경로 우선)
-
-EDGAR 캐시(`data/cache/edgar/`, `data/cache/batch/`)가 있는 PC에서만 된다(둘 다 gitignore). 네트워크·LLM 키가 필요 없고 1~2초 걸린다.
-
-```bash
-head -1 data/targets/pilot_15_2026.csv > outputs/one.csv
-grep ',AAPL,' data/targets/pilot_15_2026.csv >> outputs/one.csv
-SEC_USER_AGENT="KIC Prototype offline@kic-proto.invalid" PYTHONIOENCODING=utf-8 \
-  uv run python scripts/run_real_15.py --targets outputs/one.csv \
-  --out-dir outputs/live1 --demo-cache outputs/live1/demo
-KIC_DEMO_CACHE_DIR=outputs/live1/demo uv run streamlit run app/streamlit_app.py   # 방금 결과를 캐시 모드로
-```
-
-예상 출력: `| AAPL | Y | T1×2 T2×1 T3×9 | pass |`, `outputs/live1/`에 결재 요약 MD·투표 지시 CSV.
-온라인 수집(`scripts/run_real_meeting.py --ticker AAPL`)은 SEC 접속과 연락처가 든 `SEC_USER_AGENT`가 필요해 사람이 직접 돌린다.
+실제 LLM을 부르므로 먼저 팀과 상의한다. `KIC_APP_LLM=real`로 켜고 목록 오른쪽 위 **새 주총 분석**에 티커를 넣는다. EDGAR 캐시가 없으면 '받아 둔 공시만 사용'을 끄고 연락처가 든 `SEC_USER_AGENT`를 넣는다.
 
 ## 4. 배포 (Streamlit Community Cloud)
 
-저장소만으로 돈다: `app/requirements.txt`(검증한 버전 고정)와 커밋된 캐시 번들 `data/demo_cache/`(17개, 2.4MB)를 쓴다.
-`KIC_DEMO_CACHE_DIR`가 없고 `data/cache/demo/`가 비어 있으면 화면이 번들을 읽으므로 환경 변수를 설정하지 않아도 된다.
+저장소만으로 돈다: `app/requirements.txt`(검증한 버전 고정)와 커밋된 실제 LLM 결과 `data/demo_cache/`를 쓴다.
+환경 변수를 설정하지 않아도 된다. `KIC_DEMO_CACHE_DIR`(기본 `data/cache/demo/`)에 실제 LLM 결과가 더 있으면 함께 보인다.
 
 사람이 할 일 (계정·권한이 필요해 에이전트가 못 함):
 - [ ] 이 PR 머지 후 `main` 기준으로 배포
 - [ ] share.streamlit.io에 GitHub로 로그인하고 `Witch-of-Laplace` 조직 저장소 접근을 허용한다 (조직 소유자 승인이 필요할 수 있음)
 - [ ] Create app → 저장소 `Witch-of-Laplace/KIC-AI-Agent-Prototype`, 브랜치 `main`, Main file `app/streamlit_app.py`, Advanced settings에서 Python 3.12
 - [ ] Secrets는 비워 둔다. `DATABASE_URL`·API 키를 넣으면 Postgres·실 LLM 경로를 타므로 넣지 않는다
-- [ ] 배포 후 확인: 캐시 모드에 17개가 보이고 `real_TSLA`가 열린다 / 실행 모드에서 A사 '주총 분석 시작'이 된다
+- [ ] 배포 후 확인: 목록에 AMZN·MRVL·MU가 보이고, 하나를 열어 안건을 저장하면 결정 이력에 뜬다
 - [ ] 앱 공개 범위(공개 또는 심사위원 초대)를 정하고 URL을 #34 코멘트에 남긴다
 
-배포본 주의: 실행 모드 메모리(`data/runtime/memory/`)는 앱 프로세스 하나를 모든 방문자가 같이 쓰고 재시작하면 지워진다. 녹화는 로컬에서 한다.
+배포본 주의: 저장한 결정·선례(`data/runtime/app/`)는 앱 프로세스 하나를 모든 방문자가 같이 쓰고 재시작하면 지워진다. 녹화는 로컬에서 한다.
 
-캐시 번들 갱신 (스키마·추출이 바뀐 뒤). 첫 줄은 Mock LLM이라 그대로 묶으면 실제 LLM 결과 3곳(AMZN·MRVL·MU)도 Mock으로 덮어쓴다. 그래서 3곳을 지우고 묶는다. 화면이 먼저 읽는 `data/cache/demo/` 대신 `data/cache/demo_build/`에서 만든다:
+번들에 회사 추가·갱신 (실제 LLM 호출이 생기므로 먼저 상의하고 한 곳씩):
 
 ```bash
-SEC_USER_AGENT="KIC Prototype offline@kic-proto.invalid" uv run python scripts/run_real_15.py --demo-cache data/cache/demo_build
-uv run python app/demo_cache.py --out-dir data/cache/demo_build acorp bcorp  # Mock A·B 샘플
-rm -f data/cache/demo_build/real_{AMZN,MRVL,MU}.json  # 실제 LLM 결과 3곳은 번들에 있는 것을 유지
-uv run python app/demo_cache.py --bundle-from data/cache/demo_build  # data/demo_cache/*.json.gz 갱신 (gzip mtime=0, 같은 입력이면 같은 바이트)
+uv run python scripts/run_real_15.py --llm real --tickers NVDA --demo-cache data/cache/demo_build
+uv run python app/demo_cache.py --bundle-from data/cache/demo_build  # data/demo_cache/*.json.gz (같은 입력이면 같은 바이트)
 ```
 
-스키마가 바뀌어 남겨 둔 3곳을 화면이 읽지 못하면 `--llm real --tickers <티커>`로 한 곳씩 다시 만든다(실제 LLM 호출이 생기므로 먼저 상의한다).
+Mock LLM 결과를 넣어도 화면은 `source`를 보고 걸러내고, 테스트(`test_demo_cache.py`)가 실패한다.
 
 ## 4-1. 운영 실행 (Docker, #189)
 
@@ -100,11 +80,12 @@ uv run python app/demo_cache.py --bundle-from data/cache/demo_build  # data/demo
 | `KIC_DUAL_APPROVAL` | 운영 권장 | `1`이면 Tier 1 안건은 작성자와 다른 승인자가 2차 승인해야 선례로 확정 (#190) |
 | `KIC_NOTIFY_WEBHOOK` / `KIC_NOTIFY_EMAIL_TO`·`KIC_SMTP_*` | 선택 | 대기열 분석 뒤 승인 대기 알림(https 웹훅·메일) (#190) |
 | `SEC_USER_AGENT` | 온라인 수집 시 | SEC가 요구하는 "이름 연락처" 문자열. '캐시만 사용'이면 없어도 된다 |
-| `KIC_APP_LLM` | 아니오 | 기본 `mock`(토큰 0). `real`이면 실제 LLM을 쓰고 LLM 키 변수도 넣어야 한다 |
+| `KIC_APP_LLM` | 새 분석을 할 때 | `real`이면 실제 LLM으로 분석한다(LLM 키 변수도 필요). 비우면 저장된 결과의 승인·수정만 되고 대기열 워커는 실패로 끝난다. `mock`은 개발용 |
 
 2. 실행 (Docker Compose 2.24 이상): `docker compose up --build -d` → http://localhost:8501
 3. 상태 확인: `docker compose ps`에서 `app`이 `healthy`(Streamlit `/_stcore/health`), `db`가 `healthy`
-4. 저장 위치: 선례·교훈·감사 로그·실행 기록·체크포인트는 Postgres 볼륨 `pgdata`, EDGAR 캐시는 볼륨 `edgar`. 앱을 다시 띄워도 작업함·이어서 승인이 그대로 남는다
+4. 저장 위치: 선례·교훈·감사 로그·실행 기록·체크포인트는 Postgres 볼륨 `pgdata`, EDGAR 캐시는 볼륨 `edgar`. 앱을 다시 띄워도 목록·이어서 승인이 그대로 남는다
+   - **처음 배포하기 전에**: 전에 Mock으로 돌려 본 볼륨이 있으면 Mock 선례·교훈이 실제 분석에 섞인다. 백업한 뒤 새 볼륨으로 시작한다(`COMPOSE_PROJECT_NAME=kic-prod`처럼 이름을 바꾸면 기존 볼륨을 지우지 않아도 된다). `KIC_APP_LLM=mock`은 운영 DB에 연결하지 않는다
 5. 백업: `docker compose exec -T db pg_dump -U "${POSTGRES_USER:-kic}" "${POSTGRES_DB:-kic}" > backup_$(date +%F).sql`
 6. 종료: `docker compose down` (볼륨은 남는다. `-v`를 붙이면 DB까지 지워지므로 쓰지 않는다)
 
@@ -121,17 +102,17 @@ SEC_USER_AGENT="이름 이메일" uv run python -m kic_proxy_agent.ingest queue 
 
 로그인(OIDC)을 켜려면 `.streamlit/secrets.toml`에 `[auth]`를 넣고 이미지에 Authlib을 추가한다 (#183, 기본은 꺼짐).
 
-## 5. 장애 시 캐시 모드 전환
+## 5. 장애 대응
 
 | 증상 | 조치 |
 |---|---|
-| 실행 모드에서 예외·멈춤 | 사이드바 '데모 캐시 (읽기 전용·LLM 없음)' → `acorp`·`bcorp`(Mock 결과)·`real_*`로 같은 카드를 보여 준다. 승인 버튼은 잠겨 있다고 말한다 |
-| 캐시 목록이 비어 있음 | `KIC_DEMO_CACHE_DIR`가 빈 폴더를 가리키는지 확인한다. 지우면 `data/cache/demo/` → `data/demo_cache/` 순으로 찾는다. 사이드바 '읽는 폴더'로 확인 |
-| `캐시를 읽지 못했습니다` | 캐시가 현재 스키마와 다르다. 위 '캐시 번들 갱신'으로 다시 만든다 |
-| 배포 URL 장애 | 로컬 `streamlit run`으로 녹화본을 재생하거나 이 문서의 캡처를 쓴다 |
+| 새 분석이 실패함 | 목록 아래 '분석 실패'의 사유를 본다. 저장된 결과의 승인·수정은 LLM 없이 된다 |
+| 목록이 비어 있음 | 모두 처리했으면 결정 이력에 있다. 아니면 `data/demo_cache/`에 파일이 있는지 확인한다 |
+| `저장된 분석을 열지 못했습니다` | 파일이 현재 스키마와 다르다. 4절 '번들에 회사 추가·갱신'으로 다시 만든다 |
+| 배포 URL 장애 | 로컬 `streamlit run`으로 보여 준다 |
 
 ## 6. 녹화 (사람)
 
 - [ ] 1절 준비 후 2절 순서로 5~7분 녹화 (Win+G 또는 OBS, 1440×900 이상)
-- [ ] 마지막에 캐시 모드 TSLA·LLY 30초
+- [ ] 마지막에 실제 결과(AMZN·MRVL·MU) 30초
 - [ ] 결재 요약 MD·CSV 다운로드 파일을 함께 보관하고, 영상·파일 위치를 #34에 남긴다

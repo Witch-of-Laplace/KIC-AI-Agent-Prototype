@@ -116,23 +116,6 @@ def test_rejects_state_that_breaks_schema(tmp_path):
         demo_cache.load_cache(bad)
 
 
-def test_streamlit_cache_mode_renders_readonly(tmp_path, monkeypatch, acorp_state):
-    """화면 스모크: 캐시 모드는 그래프 없이 안건 카드를 그리고 승인·재조사 버튼을 막는다."""
-    testing = pytest.importorskip("streamlit.testing.v1")
-    demo_cache.save_cache(
-        tmp_path / "acorp.json", acorp_state, source="mock-sample", meeting_ref="acorp"
-    )
-    monkeypatch.setenv(demo_cache.CACHE_DIR_ENV, str(tmp_path))
-    monkeypatch.delenv("DATABASE_URL", raising=False)  # 첫 화면(실행 모드)이 DB에 붙지 않게
-    at = testing.AppTest.from_file(str(ROOT / "app" / "streamlit_app.py"), default_timeout=60)
-    at.run()
-    at.sidebar.radio[0].set_value("cache").run()
-    assert not at.exception
-    assert len(at.expander) == len(acorp_state["agenda_results"])
-    locked = [b for b in at.button if b.label in ("이 안건 승인 저장", "해당 안건만 재조사")]
-    assert locked and all(b.disabled for b in locked)
-
-
 # --- 배포 번들 (data/demo_cache/*.json.gz) ------------------------------------------
 
 
@@ -182,16 +165,21 @@ def test_list_caches_falls_back_to_bundle(tmp_path, monkeypatch):
     assert demo_cache.list_caches() == []
 
 
-def test_committed_bundle_has_15_real_and_mock_samples():
+def test_committed_bundle_has_only_real_llm_results():
+    """배포 번들에는 실제 LLM 결과만 둔다. Mock 결과는 tests/fixtures/demo_cache에만 있다 (#260)."""
     paths = demo_cache.list_caches(demo_cache.BUNDLED_CACHE_DIR)
-    labels = [demo_cache.cache_label(p) for p in paths]
-    assert {"acorp", "bcorp"} <= set(labels)
-    assert len([x for x in labels if x.startswith("real_")]) == 15
+    labels = {demo_cache.cache_label(p) for p in paths}
+    assert {"real_AMZN", "real_MRVL", "real_MU"} <= labels
     assert sum(p.stat().st_size for p in paths) < 5_000_000  # 저장소에 큰 파일을 올리지 않는다
     for path in paths:
         state, meta = demo_cache.load_cache(path)
         assert state["agenda_results"] and "deliverable" not in state, path.name
-        assert meta["source"], path.name
+        assert meta["source"] == "real-offline-real-llm", path.name
+
+
+def _cards(at):
+    """안건 카드 (안건 연계 점검 등 다른 접는 칸 제외)."""
+    return [e for e in at.expander if "Tier " in e.label]
 
 
 def _app(monkeypatch, cache_dir):
@@ -201,32 +189,6 @@ def _app(monkeypatch, cache_dir):
     at = testing.AppTest.from_file(str(ROOT / "app" / "streamlit_app.py"), default_timeout=120)
     at.run()
     return at
-
-
-def test_streamlit_renders_real_bundle_without_fake_weight(monkeypatch):
-    at = _app(monkeypatch, demo_cache.BUNDLED_CACHE_DIR)
-    at.sidebar.radio[0].set_value("cache").run()
-    at.sidebar.selectbox[0].select(demo_cache.BUNDLED_CACHE_DIR / "real_TSLA.json.gz").run()
-    assert not at.exception
-    assert "Tesla" in at.subheader[0].value and "미확인" in at.subheader[0].value
-    assert at.expander and all(b.disabled for b in at.button if b.label == "이 안건 승인 저장")
-    # SCT 표의 $가 LaTeX 수식으로 렌더링되지 않게 이스케이프한다
-    snippets = [c.value for c in at.caption if "Salary" in c.value]
-    assert snippets and all("\\$" in s for s in snippets if "$" in s)
-
-
-def test_streamlit_widget_defaults_do_not_leak_between_meetings(monkeypatch):
-    """회사마다 겹치는 안건 ID(AG-04 등)의 최종 Tier 기본값이 앞서 본 주총 값으로 덮이지 않는다."""
-    at = _app(monkeypatch, demo_cache.BUNDLED_CACHE_DIR)
-    at.sidebar.radio[0].set_value("cache").run()
-    for name in ("acorp.json.gz", "real_TSLA.json.gz"):
-        at.sidebar.selectbox[0].select(demo_cache.BUNDLED_CACHE_DIR / name).run()
-        state, _ = demo_cache.load_cache(demo_cache.BUNDLED_CACHE_DIR / name)
-        tiers = [s for s in at.selectbox if s.label.startswith("최종 Tier")]
-        assert len(tiers) == len(state["agenda_results"])
-        for widget in tiers:
-            aid = widget.key[len("tier_") :].split("@")[0]
-            assert widget.value == int(state["agenda_results"][aid].final_tier), (name, aid)
 
 
 def test_streamlit_live_marks_saved_approval(tmp_path, monkeypatch):
@@ -240,7 +202,7 @@ def test_streamlit_live_marks_saved_approval(tmp_path, monkeypatch):
     next(b for b in at.button if b.key == f"approve_{wid}").click().run()
     assert not at.exception
     assert len([e for e in at.expander if "저장 완료" in e.label]) == 1
-    assert [m.value for m in at.metric][-1] == f"1/{len(at.expander)} 저장"
+    assert [m.value for m in at.metric][-1] == f"1/{len(_cards(at))} 저장"
 
 
 def test_streamlit_live_reinvestigates_only_that_agenda(tmp_path, monkeypatch):
@@ -256,4 +218,4 @@ def test_streamlit_live_reinvestigates_only_that_agenda(tmp_path, monkeypatch):
     assert state["human_instructions"] == {"AG-03": "작년 반대 사유가 해소되었는지 확인"}
     after = state["agenda_results"]
     assert after["AG-01"] == before["AG-01"] and after["AG-03"] != before["AG-03"]
-    assert len(at.expander) == len(before)
+    assert len(_cards(at)) == len(before)
