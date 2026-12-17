@@ -15,7 +15,7 @@
 | 추천 | 찬성 / 반대 / 기권 |
 | 관여 표시 | "찬성하되 다음에 회사와 대화할 대상" 표시 (찬성일 때만) |
 | 확신도 | 0~1 |
-| 요약 | 2문장 이내 |
+| 요약 | 공백 포함 300자 이내(권장 2문장, `#244`) |
 | 주장 목록 | 주장마다 **근거 doc_id와 규칙 ID를 하나 이상** 인용 |
 | 반대 논거 | 추천과 반대 방향의 논리를 반드시 함께 |
 | 인용한 선례 | 사람이 확정한 과거 결정 중 참고한 것 |
@@ -65,7 +65,8 @@
 |---|---|
 | 노드 | `node_drafter` (`graph/agenda_graph.py`) |
 | LLM 호출 | `AgentLLMClient.draft_votes(...) -> list[VoteDraft]` |
-| 모델 (기본값) | Claude Sonnet. 초안이 1개면 temperature 0.0, 여러 개면 0.2 (구독 CLI 모드 `claude_cli`는 temperature를 지정할 수 없어 무시됨) |
+| 모델 (기본값) | API 기본 Claude `claude-sonnet-5-5`(`#270`, `temperature` 미전달·`thinking="between_tools"`·`effort="low"`, 캐시 키에는 유지), 구독 CLI는 `sonnet` |
+| 한국어 보장 | `#264`: 영어로 작성된 요약·근거·반론은 `_draft_in_korean()`이 한 번 한국어로 재작성하고 `numbers_kept()`로 숫자가 바뀐 번역은 버림 |
 | 출력 모델 | `VoteDraft` (`schemas.py`). 관여 표시는 찬성일 때만 허용(모델 검증기) |
 | 선택 | `_select_majority_draft`: 최다 득표 → 확신도 높은 순 → 샘플 번호 낮은 순. 합의도가 1보다 낮으면 확신도를 합의도로 깎음 |
 
