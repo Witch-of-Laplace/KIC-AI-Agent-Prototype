@@ -4,8 +4,8 @@
 
 | 실행 방법 | 보이는 것 | 용도 |
 |---|---|---|
-| `streamlit run app/streamlit_app.py` (기본) | 실제 LLM 결과만: `data/demo_cache/*.json.gz` **9곳**(`AMZN·LLY·MRVL·MU·NVDA·ORCL·PANW·TSLA·WFC`, `#259·#271`). 열면 LLM 호출 없이 바로 승인·수정할 수 있고 새 분석은 잠긴다 | 배포·시연 |
-| `KIC_APP_LLM=real` | 위 + 새 주총 분석·다시 조사 (실제 LLM 호출, 사전 점검 `python app/llm_mode.py`) | 운영 |
+| `streamlit run app/streamlit_app.py` (기본) | 실제 LLM 결과만: `data/demo_cache/*.json.gz` **9곳**(`AMZN·LLY·MRVL·MU·NVDA·ORCL·PANW·TSLA·WFC`, `#259·#271`). 열면 LLM 호출 없이 바로 승인·수정할 수 있고 새 분석 버튼은 안내 문구와 함께 잠긴 채 보인다 | 배포·시연 |
+| `KIC_APP_LLM=real` | 위 + 새 주총 분석·다시 조사. **새 공시 가져오기**를 누르면 KIC 보유 종목의 새 위임장을 찾아 바로 분석한다 (실제 LLM 호출, 사전 점검 `python app/llm_mode.py`) | 운영 |
 | `KIC_APP_LLM=mock` | 가상 A사·B사 + Mock LLM (LLM·SEC·DB 없이 돈다). 실제 결과는 섞지 않는다 | 개발·테스트, 녹화 시나리오 1~5 |
 
 화면 순서: **미열람 주총 목록** → 회사 줄 클릭 → 안건 번호순 4단 카드(한국어 초록·핵심 판단·근거 원문) 확인 후 사유를 쓰고 저장 → 모두 저장하면 결재 요약·투표 지시 CSV·N-PX XML 초안 → **결정 이력**에서 끝난 안건을 눌러 수정(앞 결정은 해시 체인 **감사 로그**에 보존).
@@ -100,7 +100,7 @@ Mock LLM 결과를 넣어도 화면은 `source`를 보고 걸러내고, 테스�
 ```bash
 # 처음 한 번 + 분기마다 (13F 공시 뒤): KIC 13F·N-PX를 받아 CUSIP→CIK 연결 (볼륨 /data/runtime/kic에 남는다)
 docker compose exec -T app python -m kic_proxy_agent.ingest kic
-# 하루 한 번 (예: 매일 07:00, 서버 crontab). 보유 640여 곳 조회에 1~2분 (SEC 초당 10건 제한)
+# 하루 한 번 (예: 매일 07:00, 서버 crontab). 보유·투표 980여 곳을 차례로 조회해 몇 분 걸린다 (SEC 초당 10건 제한)
 0 7 * * * cd /srv/kic && docker compose exec -T app python -m kic_proxy_agent.ingest queue --since "$(date -d '-60 days' +\%F)"
 # 수집 + 분석까지 자동으로 (KIC_APP_LLM=real과 LLM 키 필요, 비용이 든다). 위 수집 명령 대신 이것 하나만 건다.
 # 새 공시를 찾고 바로 실제 LLM으로 분석해 '미열람 주총 목록'에 올린다. 하루 최대 5건, 남은 건은 다음 날
@@ -148,6 +148,7 @@ server_metadata_url = "https://accounts.google.com/.well-known/openid-configurat
    `KIC_APP_LLM`, 방식(`api`·`claude_cli`·`gemini`), 키 유무(값은 출력 금지), `anthropic`·`openai`·`httpx` 설치(또는 `claude` 실행 파일), `SEC_USER_AGENT`를 확인하고 빠진 항목이 있으면 종료 코드 `1`로 끝난다.
 2. **켜는 순서**:
    - Anthropic·OpenAI 콘솔에서 **월/일 API 사용 한도(spending limit)**를 먼저 건다.
+   - 시험은 `KIC_AUTO_ANALYZE_LIMIT=1`로 시작한다. **새 공시 가져오기**의 하루 한도이며 기본은 5건이다. 대기열 버튼과 워커가 오늘 분석한 건도 함께 센다. 워커는 이 값을 정했을 때만 `--limit`과 함께 지킨다. 대기열 버튼과 티커 직접 분석은 사람이 누른 만큼 돈다.
    - 공개 배포 URL에서 켤 때는 외부 방문자가 새 분석을 누르지 못하게 **로그인 필수(`KIC_REQUIRE_LOGIN=1`)** 또는 비공개 초대와 함께 켠다.
    - `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `SEC_USER_AGENT`(온라인 수집 시), `KIC_APP_LLM=real`을 설정한다. 기본 모델은 Claude `claude-sonnet-5-5`, GPT `gpt-4o`, mini `gpt-4o-mini`이며 `KIC_CLAUDE_MODEL`·`KIC_GPT_MODEL`·`KIC_MINI_MODEL`로 바꿀 수 있다.
    - 팀과 상의한 뒤 회사 **한 곳씩** 시험한다.

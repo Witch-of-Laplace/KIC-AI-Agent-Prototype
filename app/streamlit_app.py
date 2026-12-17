@@ -26,6 +26,13 @@ sys.path.insert(0, str(ROOT / "app"))
 
 import streamlit as st
 from abstract import agenda_abstract
+from auto_analyze import (
+    SCAN_LABEL,
+    daily_limit,
+    fetch_and_analyze,
+    find_new_filings,
+    kic_data_dir,
+)
 from demo_cache import BUNDLED_CACHE_DIR, DemoCacheError, cache_dir, list_caches, load_cache
 from korean import english_original, korean
 from langgraph.types import Command
@@ -135,6 +142,7 @@ def _job_deps(llm) -> dict:
         "runs": runs,
         "llm": llm,
         "cache_dir": Path(os.environ.get(EDGAR_CACHE_ENV) or DEFAULT_CACHE_DIR),
+        "kic_dir": kic_data_dir(),
         "rules_version": RuleEngine().rules_version,
     }
 
@@ -183,10 +191,13 @@ def _render_queue() -> None:
             st.caption("다른 곳(하루 한 번 도는 워커 등)에서 대기열을 분석 중입니다.")
         offline = st.checkbox("캐시만 사용 (네트워크 없음)", value=True, key="queue_offline")
         n = min(len(pending), QUEUE_BATCH)
-        if st.button(
-            f"대기 {n}건 분석 시작",
-            disabled=n == 0 or busy or llm_mode() == "off",
-            key="queue_start",
+        if (
+            st.button(
+                f"대기 {n}건 분석 시작",
+                disabled=n == 0 or busy or llm_mode() == "off" or _cannot_save(),
+                key="queue_start",
+            )
+            and not _cannot_save()
         ):
             try:
                 llm, llm_name = make_llm()
@@ -203,10 +214,49 @@ def _render_queue() -> None:
 
 
 def _new_meeting() -> None:
-    """새 주총 분석 (#185): 티커·CIK → EDGAR(또는 캐시) → 백그라운드 분석 → 목록."""
-    query = st.text_input("티커 또는 CIK", key="real_query", placeholder="예: AAPL")
-    offline = st.checkbox("받아 둔 공시만 사용 (네트워크 없음)", value=True, key="real_offline")
-    if st.button("분석 시작", type="primary", disabled=not query.strip(), key="real_start"):
+    """새 주총 분석 (#185·#207): 공시를 가져오면 바로 백그라운드에서 분석하고 목록에 올린다."""
+    off, locked = llm_mode() == "off", _cannot_save()
+    if off:
+        st.info(
+            "공개 시연판에서는 새 분석을 꺼 두었습니다. 실제 운영에서는 새 주총 공시를 가져오면 "
+            "AI가 바로 분석해 목록에 올립니다. 아래 목록은 실제 AI로 미리 분석한 결과입니다."
+        )
+    elif locked:
+        st.warning("담당자(열람자 제외)를 정해야 새 분석을 시작할 수 있습니다.")
+    blocked = off or locked
+    offline = off or st.checkbox(
+        "받아 둔 공시만 사용 (네트워크 없음)",
+        value=not os.environ.get("SEC_USER_AGENT"),
+        key="real_offline",
+        disabled=blocked,
+    )
+    if (
+        st.button(
+            "새 공시 가져오기",
+            type="primary",
+            icon=":material/travel_explore:",
+            disabled=blocked,
+            key="scan_start",
+            width="stretch",
+        )
+        and not blocked
+    ):
+        _start_scan(offline)
+    st.caption(
+        "KIC 보유 종목에 새로 올라온 주총 공시를 찾아 바로 분석합니다. "
+        f"비중이 큰 회사부터 하루 최대 {daily_limit()}건입니다."
+    )
+    st.divider()
+    query = st.text_input(
+        "급한 회사는 티커나 CIK로 바로 분석",
+        key="real_query",
+        placeholder="예: AAPL",
+        disabled=blocked,
+    )
+    if (
+        st.button("분석 시작", disabled=blocked or not query.strip(), key="real_start")
+        and not blocked
+    ):
         try:
             llm, llm_name = make_llm()
         except Exception as exc:  # noqa: BLE001  인증·설정 오류를 화면에 알린다
@@ -220,6 +270,35 @@ def _new_meeting() -> None:
         st.success(f"{query.strip()} 분석을 시작했습니다. 끝나면 목록에 뜹니다.")
 
 
+def _start_scan(offline: bool) -> None:
+    """공시 찾기 → 자동 분석을 백그라운드에서 시작한다 (#207)."""
+    try:
+        llm, llm_name = make_llm()
+        deps = _job_deps(llm)
+    except Exception as exc:  # noqa: BLE001  인증·설정 오류를 화면에 알린다
+        st.error(f"실제 LLM을 준비하지 못했습니다: {type(exc).__name__}: {exc}")
+        return
+    queue = ProxyQueue(_runtime_dir() / QUEUE_FILE)
+    lock = QueueLock(_runtime_dir() / LOCK_FILE)
+    if not lock.acquire():
+        st.warning("이미 다른 곳에서 공시를 찾거나 분석하고 있습니다.")
+        return
+    board, limit = _job_board(), daily_limit()
+    board.submit(
+        Job(query=SCAN_LABEL, offline=offline, llm=llm_name),
+        lambda job: fetch_and_analyze(
+            job,
+            find=lambda: find_new_filings(job, queue, cache_dir=deps["cache_dir"], lock=lock),
+            queue=queue,
+            lock=lock,
+            board=board,
+            limit=limit,
+            **deps,
+        ),
+    )
+    st.success("새 공시를 찾기 시작했습니다. 찾는 대로 바로 분석합니다.")
+
+
 @st.fragment(run_every=2)
 def _running_jobs() -> None:
     """분석 중인 실제 주총 (2초마다 갱신). 끝난 작업이 생기면 목록 전체를 다시 그린다."""
@@ -229,9 +308,23 @@ def _running_jobs() -> None:
     if finished - seen:
         st.session_state.jobs_seen_done = finished
         st.rerun(scope="app")
-    for job in board.running():
-        label = f"{job.query} ({job.accession})" if job.accession else job.query
-        st.info(f"분석 중: {label} · {job.status} · {job.last_step}")
+    scan = next((j for j in board.jobs() if j.query == SCAN_LABEL), None)  # 가장 최근 공시 찾기
+    if scan and scan.done and scan.started_at.astimezone().date() != datetime.now().date():
+        scan = None  # 지난 결과를 오늘 것처럼 보이지 않게
+    if scan and scan.error:
+        st.error(f"새 공시 찾기 실패 ({_when(scan.started_at.isoformat())}): {scan.error}")
+    elif scan:
+        icon = ":material/task_alt:" if scan.done else ":material/travel_explore:"
+        head = f"새 공시 찾기 완료 ({_when(scan.started_at.isoformat())})"
+        st.info(f"{head if scan.done else '새 공시 찾는 중'} · {scan.note}", icon=icon)
+    for job in reversed(board.running()):
+        if job is scan:
+            continue
+        label = job.label or job.query
+        if job.status == "대기":
+            st.info(f"분석 대기: {label}", icon=":material/schedule:")
+        else:
+            st.info(f"AI 분석 중: {label} · {job.last_step}", icon=":material/neurology:")
 
 
 AUTH_KEYS = ("redirect_uri", "cookie_secret", "client_id", "client_secret", "server_metadata_url")
@@ -882,9 +975,8 @@ def _render_inbox(graph) -> None:
             "미열람 주총 목록",
             "아직 처리하지 않은 주총입니다. 직접 검토할 안건이 많은 회사부터 보여 줍니다.",
         )
-    if llm_mode() != "off":
-        with action.popover("새 주총 분석", icon=":material/add:", width="stretch"):
-            _new_meeting()
+    with action.popover("새 주총 분석", icon=":material/add:", width="stretch"):
+        _new_meeting()
     _running_jobs()
     _render_queue()
 
