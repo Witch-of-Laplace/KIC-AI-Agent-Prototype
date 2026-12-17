@@ -33,8 +33,8 @@ from kic_proxy_agent.ingest.real_meeting import (  # 앱(#185)과 같이 쓴다
     make_client,
     resolve_cik,
 )
-from kic_proxy_agent.llm.claude_cli import ClaudeCLIQuotaError
 from kic_proxy_agent.llm.client import MockAgentLLMClient
+from kic_proxy_agent.llm.runtime import LLMQuotaError
 from kic_proxy_agent.schemas import FinalDeliverable, HumanAction, HumanDecision, MeetingBundle
 from kic_proxy_agent.tools.memory import LocalJsonMemoryStore
 from kic_proxy_agent.tools.sec_ingest import EdgarSecProvider
@@ -115,7 +115,7 @@ def run_meeting(
         # 그래프 내부 예외(#53 날짜 파싱 등)도 회사 단위 실패로 바꿔 일괄 실행을 멈추지 않게 한다
         try:
             return graph.invoke(arg, config=cfg)
-        except ClaudeCLIQuotaError:
+        except LLMQuotaError:
             raise
         except Exception as e:
             raise MeetingRunError(

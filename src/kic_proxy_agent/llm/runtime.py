@@ -199,6 +199,16 @@ def is_retryable_llm_error(exc: Exception) -> bool:
     return not (isinstance(status, int) and 400 <= status < 500 and status not in (408, 409, 429))
 
 
+class LLMQuotaError(RuntimeError):
+    """사용 한도 도달: 재시도하지 않고 일괄 실행 전체를 멈춘다 (백엔드 공통, #277)."""
+
+    retryable = False
+
+
+class LLMStoppedError(ValueError):
+    """잘림·거절로 답을 끝까지 받지 못했다."""
+
+
 class ResponseCache:
     """요청 해시 기반 디스크 JSON 응답 캐시 (`data/cache/llm/`, 스레드 안전·원자적 쓰기)."""
 
@@ -436,7 +446,7 @@ def anthropic_caller(
         )
         stop_reason = getattr(r, "stop_reason", None)
         if stop_reason in ("max_tokens", "refusal"):
-            raise ValueError(
+            raise LLMStoppedError(
                 f"Anthropic 응답이 중단되었습니다 (stop_reason={stop_reason}, "
                 f"model={model}, max_tokens={effective_max})"
             )

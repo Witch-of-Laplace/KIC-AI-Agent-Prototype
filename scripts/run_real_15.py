@@ -34,8 +34,8 @@ from demo_cache import save_cache
 
 from kic_proxy_agent.ingest.edgar_client import DEFAULT_CACHE_DIR, EdgarError
 from kic_proxy_agent.ingest.kic_context import KicContext, load_kic_context
-from kic_proxy_agent.llm.claude_cli import ClaudeCLIQuotaError
 from kic_proxy_agent.llm.client import MockAgentLLMClient
+from kic_proxy_agent.llm.runtime import LLMQuotaError
 from kic_proxy_agent.schemas import AgendaAnalysisResult, AgendaItem, AgendaType, MeetingBundle
 from kic_proxy_agent.tools.sec_ingest import EdgarSecProvider
 
@@ -177,7 +177,7 @@ def run_company(
                 bundle=bundle,
                 llm=llm,
             )
-    except ClaudeCLIQuotaError:
+    except LLMQuotaError:
         raise
     except Exception as e:  # noqa: BLE001 — 회사 하나의 실패는 Tier 1로 남기고 일괄 실행을 계속
         run.notes.append(f"Tier 1 전체(사람 직접 검토): {type(e).__name__}: {e}")
@@ -407,7 +407,7 @@ def main(argv: list[str] | None = None) -> int:
     kic = load_kic_context(None if args.no_kic else args.kic_dir)
     print(kic.describe(), flush=True)
     runs, costs = [], []
-    quota_err: ClaudeCLIQuotaError | None = None
+    quota_err: LLMQuotaError | None = None
     for row in rows:
         llm: Any | None = None
         if args.llm == "real":
@@ -421,10 +421,10 @@ def main(argv: list[str] | None = None) -> int:
             )
         try:
             runs.append(run_company(row, **dirs, demo_dir=args.demo_cache, llm=llm, kic=kic))
-        except ClaudeCLIQuotaError as exc:
+        except LLMQuotaError as exc:
             quota_err = exc
             print(
-                f"\n[한도 중단] {row.get('ticker') or row.get('cik')} 실행 중 Claude 구독 한도 도달: {exc}\n"
+                f"\n[한도 중단] {row.get('ticker') or row.get('cik')} 실행 중 LLM 사용 한도 도달: {exc}\n"
                 f"완료 {len(runs)}/{len(rows)}곳 — 이미 완료된 호출은 data/cache/llm/에 캐시되었습니다. "
                 "한도 초기화 후 동일 명령을 재실행하면 캐시 히트로 이어서 진행됩니다.",
                 file=sys.stderr,

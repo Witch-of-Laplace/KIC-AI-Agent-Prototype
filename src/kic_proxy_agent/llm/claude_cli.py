@@ -19,7 +19,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from kic_proxy_agent.llm.runtime import ModelRole, ProviderCaller, RawLLMResponse
+from kic_proxy_agent.llm.runtime import LLMQuotaError, ModelRole, ProviderCaller, RawLLMResponse
 
 BACKEND_ENV_VAR = "LLM_BACKEND"
 BACKEND_NAME = "claude_cli"
@@ -70,10 +70,8 @@ class ClaudeCLIError(RuntimeError):
         self.status_code = status_code
 
 
-class ClaudeCLIQuotaError(ClaudeCLIError):
+class ClaudeCLIQuotaError(ClaudeCLIError, LLMQuotaError):
     """구독 사용량 한도 도달(예: 5-hour limit) — 재시도하지 않고 즉시 중단한다."""
-
-    retryable = False
 
 
 def is_quota_limit_message(text: str) -> bool:

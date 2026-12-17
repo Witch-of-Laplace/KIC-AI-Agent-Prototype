@@ -24,7 +24,6 @@ if str(ROOT / "src") not in sys.path:
 
 from kic_proxy_agent.llm import gemini
 from kic_proxy_agent.llm.client import MockAgentLLMClient
-from kic_proxy_agent.llm.runtime import read_llm_dotenv
 
 APP_LLM_ENV = "KIC_APP_LLM"
 RUNTIME_DIR_ENV = "KIC_RUNTIME_DIR"
@@ -94,14 +93,13 @@ def make_llm():
 
 
 def check_llm_readiness(*, online: bool = True) -> tuple[bool, list[str]]:
-    """LLM 호출 없이 실제 분석 준비 상태를 점검한다. 비밀값은 절대 출력하지 않는다 (#270)."""
-    dotenv_vals = read_llm_dotenv()
+    """LLM 호출 없이 실제 분석 준비 상태를 점검한다. 비밀값은 절대 출력하지 않는다 (#270).
 
-    def _has(key: str) -> bool:
-        return bool((os.environ.get(key) or dotenv_vals.get(key) or "").strip())
+    make_llm()처럼 환경 변수만 본다: `.env`에만 있는 값으로 통과시키면 앱은 켜지지 않는다 (#277).
+    """
 
     def _get(key: str) -> str:
-        return (os.environ.get(key) or dotenv_vals.get(key) or "").strip()
+        return (os.environ.get(key) or "").strip()
 
     lines: list[str] = []
     ok = True
@@ -126,7 +124,7 @@ def check_llm_readiness(*, online: bool = True) -> tuple[bool, list[str]]:
         lines.append(f"[OK] LLM_BACKEND={backend} (API 방식)")
         keys, packages = _api_requirements(backend)
         for key in keys:
-            if _has(key):
+            if _get(key):
                 lines.append(f"[OK] {key}: 설정됨")
             else:
                 ok = False
@@ -139,7 +137,7 @@ def check_llm_readiness(*, online: bool = True) -> tuple[bool, list[str]]:
                 lines.append(f"[MISSING] 패키지 {pkg}: 미설치")
 
     if online:
-        if _has("SEC_USER_AGENT"):
+        if _get("SEC_USER_AGENT"):
             lines.append("[OK] SEC_USER_AGENT: 설정됨 (온라인 EDGAR 수집 가능)")
         else:
             ok = False
