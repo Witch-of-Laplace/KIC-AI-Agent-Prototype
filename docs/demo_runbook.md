@@ -139,13 +139,33 @@ server_metadata_url = "https://accounts.google.com/.well-known/openid-configurat
    uv run python app/llm_mode.py            # 온라인 EDGAR 수집 포함 점검
    uv run python app/llm_mode.py --offline  # 캐시만 쓸 때
    ```
-   `KIC_APP_LLM`, 방식(`api`·`claude_cli`), 키 유무(값은 출력 금지), `anthropic`·`openai`·`httpx` 설치(또는 `claude` 실행 파일), `SEC_USER_AGENT`를 확인하고 빠진 항목이 있으면 종료 코드 `1`로 끝난다.
+   `KIC_APP_LLM`, 방식(`api`·`claude_cli`·`gemini`), 키 유무(값은 출력 금지), `anthropic`·`openai`·`httpx` 설치(또는 `claude` 실행 파일), `SEC_USER_AGENT`를 확인하고 빠진 항목이 있으면 종료 코드 `1`로 끝난다.
 2. **켜는 순서**:
    - Anthropic·OpenAI 콘솔에서 **월/일 API 사용 한도(spending limit)**를 먼저 건다.
    - 공개 배포 URL에서 켤 때는 외부 방문자가 새 분석을 누르지 못하게 **로그인 필수(`KIC_REQUIRE_LOGIN=1`)** 또는 비공개 초대와 함께 켠다.
    - `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `SEC_USER_AGENT`(온라인 수집 시), `KIC_APP_LLM=real`을 설정한다. 기본 모델은 Claude `claude-sonnet-5-5`, GPT `gpt-4o`, mini `gpt-4o-mini`이며 `KIC_CLAUDE_MODEL`·`KIC_GPT_MODEL`·`KIC_MINI_MODEL`로 바꿀 수 있다.
    - 팀과 상의한 뒤 회사 **한 곳씩** 시험한다.
 3. **끄는 법**: `KIC_APP_LLM`을 비우거나 삭제하고 앱을 재시작하면 즉시 저장된 결과 열람·승인 전용으로 돌아간다(비용 0원). API 키도 함께 제거해 두면 더 안전하다.
+
+### Gemini로 켜기 (선택, 기본은 꺼짐)
+
+Anthropic·OpenAI 키 대신 Gemini 키 하나로 세 역할을 모두 돌린다. 위 켜는 순서에서 키 부분만 아래로 바꾼다.
+
+1. 사람이 [Google AI Studio](https://aistudio.google.com/apikey)에서 키를 만들고 **결제를 연결**한 뒤 [월 지출 한도](https://aistudio.google.com/spend)를 건다(집계가 10분쯤 늦어 조금 넘을 수 있다). 기본 초안·감사 모델은 무료 등급에서 쓸 수 없다.
+2. 환경 변수(배포는 Secrets)에 `KIC_APP_LLM=real`, `LLM_BACKEND=gemini`, `GEMINI_API_KEY`를 넣는다. 키는 저장소·채팅·화면에 남기지 않는다.
+3. `uv run python app/llm_mode.py`로 점검한다(LLM 호출 0회. 키가 있는지만 보고 맞는 키인지는 모른다). 끌 때는 `LLM_BACKEND`와 `GEMINI_API_KEY`를 지운다.
+
+| 역할 | 기본 모델 | 100만 토큰 단가(입력/출력) | 바꾸는 변수 |
+|---|---|---|---|
+| 계획·초안·종합 | `gemini-4-neon` | $3.00 / $15.00 | `KIC_CLAUDE_MODEL` |
+| 감사 | `gemini-4-carbon` | $4.00 / $20.00 | `KIC_GPT_MODEL` |
+| 추출 | `gemini-3.5-flash-lite` | $0.30 / $2.50 | `KIC_MINI_MODEL` |
+
+2026-12-17에 [단가](https://aistudio.google.com/docs/pricing)와 [종료 일정](https://aistudio.google.com/docs/deprecations)을 확인했다(셋 다 종료일 공지 없음). 출력 단가에는 생각 토큰이 들어간다. 변수에 `gemini-`로 시작하지 않는 값이 있으면 무시하고 기본 모델을 쓴다.
+
+- **교차 검토가 약해진다**: 초안과 감사가 모델은 달라도 같은 회사라 같은 실수를 함께 놓칠 수 있다.
+- **실험은 섞지 않는다**: 106곳 본실험은 처음부터 끝까지 한 백엔드로만 돌린다. 섞으면 결과 차이가 모델 때문인지 알 수 없다.
+- **무료 등급은 쓰지 않는다**: [약관](https://aistudio.google.com/docs/terms)(2026-03-23 시행)에 따르면 무료 등급의 입력과 답은 Google 제품 개선에 쓰이고 사람이 읽을 수도 있다. 민감·기밀 정보는 넣지 말라고 한다. 유료 등급은 제품 개선에 쓰지 않지만 남용 감시용으로 일정 기간 기록한다.
 
 ## 5. 장애 대응
 

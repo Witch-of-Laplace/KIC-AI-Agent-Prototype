@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT / "src") not in sys.path:
     sys.path.insert(0, str(ROOT / "src"))
 
+from kic_proxy_agent.llm import gemini
 from kic_proxy_agent.llm.client import MockAgentLLMClient
 from kic_proxy_agent.llm.runtime import read_llm_dotenv
 
@@ -50,8 +51,16 @@ def llm_mode() -> str:
     return raw if raw in ("real", "mock") else "off"
 
 
-def _missing_api_packages() -> list[str]:
-    return [pkg for pkg in REQUIRED_API_PACKAGES if importlib.util.find_spec(pkg) is None]
+def _api_requirements(backend: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """API 방식에 필요한 (키 변수, 패키지). Gemini는 httpx로 직접 불러 SDK가 필요 없다."""
+    if backend == gemini.BACKEND_NAME:
+        return (gemini.API_KEY_ENV_VAR,), ("httpx",)
+    return ("ANTHROPIC_API_KEY", "OPENAI_API_KEY"), REQUIRED_API_PACKAGES
+
+
+def _missing_api_packages(backend: str) -> list[str]:
+    packages = _api_requirements(backend)[1]
+    return [pkg for pkg in packages if importlib.util.find_spec(pkg) is None]
 
 
 def _claude_cli_path() -> str | None:
@@ -77,7 +86,7 @@ def make_llm():
                 "LLM_BACKEND=claude_cli이지만 'claude' 실행 파일을 찾을 수 없습니다."
             )
     else:
-        if missing := _missing_api_packages():
+        if missing := _missing_api_packages(client.backend):
             raise LLMUnavailable(f"실제 LLM 라이브러리가 설치되지 않았습니다: {', '.join(missing)}")
     if not all(client.has_live_backend(r) for r in ModelRole):
         raise LLMUnavailable("실제 LLM 키나 구독 설정(LLM_BACKEND)이 없습니다.")
@@ -115,13 +124,14 @@ def check_llm_readiness(*, online: bool = True) -> tuple[bool, list[str]]:
             lines.append("[MISSING] claude 실행 파일을 PATH에서 찾을 수 없음")
     else:
         lines.append(f"[OK] LLM_BACKEND={backend} (API 방식)")
-        for key in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY"):
+        keys, packages = _api_requirements(backend)
+        for key in keys:
             if _has(key):
                 lines.append(f"[OK] {key}: 설정됨")
             else:
                 ok = False
                 lines.append(f"[MISSING] {key}: 없음")
-        for pkg in REQUIRED_API_PACKAGES:
+        for pkg in packages:
             if importlib.util.find_spec(pkg) is not None:
                 lines.append(f"[OK] 패키지 {pkg}: 설치됨")
             else:

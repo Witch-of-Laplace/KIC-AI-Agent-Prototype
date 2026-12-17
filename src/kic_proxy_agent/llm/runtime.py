@@ -92,6 +92,12 @@ DEFAULT_PRICING_USD_PER_1M: dict[str, tuple[float, float]] = {
     "gpt-4.1": (2.00, 8.00),
     "gpt-4.1-mini": (0.40, 1.60),
     "o3-mini": (1.10, 4.40),
+    # Gemini 표준 유료 단가, 출력은 생각 토큰 포함 (aistudio.google.com/docs/pricing, 2026-12-17)
+    "gemini-4-carbon": (4.00, 20.00),
+    "gemini-4-neon": (3.00, 15.00),
+    "gemini-4-hydrogen": (1.50, 7.50),
+    "gemini-3.8-flash": (1.50, 7.50),  # 2027-01-01부터의 단가. 2026-12-31까지는 절반
+    "gemini-3.5-flash-lite": (0.30, 2.50),
     "mock": (0.0, 0.0),
 }
 
