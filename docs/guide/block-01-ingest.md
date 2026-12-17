@@ -10,8 +10,8 @@
 
 분석할 주총을 찾고, 그 주총의 위임장 설명서(DEF 14A) 원문을 SEC에서 내려받습니다.
 
-1. **감지:** KIC가 가진 회사(13F 보유 종목) 중 새 DEF 14A를 낸 회사를 찾아 **분석 대기열**에 넣습니다.
-2. **수집:** 대기열의 공시 한 건을 내려받고, 원문의 지문(sha256 해시)을 남깁니다.
+1. **감지:** KIC 대상 종목(최근 4분기 13F 보유 종목 + KIC N-PX 투표 종목 + 외부 CSV `--extra-targets`, `#237`) 중 새 DEF 14A를 낸 회사를 찾아 **분석 대기열**에 넣습니다.
+2. **수집:** 대기열의 공시 한 건을 내려받고, 원문의 지문(sha256 해시)을 남겨 변조·중복을 검증합니다(`#239`).
 3. **추가 공시 확인:** DEF 14A 뒤에 나온 보충 자료(DEFA14A)나 8-K가 있으면, 어느 안건에 영향을 주는지 표시해 둡니다.
 
 ```mermaid
@@ -71,7 +71,7 @@ KIC 13F 상위 20개 회사를 2026년 1월 이후로 조회했을 때 새 DEF 1
 | `EdgarClient` | SEC 요청, 속도 제한, 재시도, 디스크 캐시 | `ingest/edgar_client.py` |
 | `list_filings` / `download_filing` | 공시 목록(submissions JSON) 조회, 원문 다운로드 + sha256 | `ingest/edgar_filings.py` |
 | `EdgarSecProvider.fetch_meeting` | 어떤 DEF 14A를 쓸지 고르고 `MeetingBundle`을 만든다 | `tools/sec_ingest.py` |
-| `holding_targets` / `scan_new_proxies` / `ProxyQueue` | 13F 보유 회사 → 새 DEF 14A → 대기열(JSON 파일) | `ingest/proxy_queue.py` |
+| `holding_targets` / `npx_targets` / `load_target_list` / `ProxyQueue` | 4분기 13F + N-PX + 외부 CSV → 새 DEF 14A → 대기열(JSON, `filing_hash` 변조·`duplicate_of` 중복 차단) | `ingest/proxy_queue.py` |
 | 추가 공시 연결 | DEFA14A·8-K를 안건에 연결 (재계획 신호) | `ingest/additional_filings.py` |
 | 대기열 워커 | 하루 한 번 수집+분석, 한 번에 하나만 (잠금 파일) | `app/queue_worker.py` |
 
@@ -83,7 +83,7 @@ SEC는 자동 접속에 규칙(Fair Access)을 둡니다. 어기면 IP가 막힙
 |---|---|
 | User-Agent에 이름과 이메일 | 환경 변수 `SEC_USER_AGENT`, 형식이 틀리면 시작부터 거부 |
 | 초당 10회 이하 | `MAX_REQUESTS_PER_SECOND = 10`, 요청 사이 최소 간격을 지키는 rate limiter |
-| 불필요한 재요청 금지 | URL의 sha256을 파일 이름으로 한 디스크 캐시. 원문은 한 번만 받음 |
+| 불필요한 재요청 금지 및 무결성 | URL sha256 디스크 캐시 + `<캐시>-sha256/` 원문 지문 대조(불일치 시 온라인 재수집, 오프라인 `CacheIntegrityError`, `#239`) |
 | 일시 오류 | 429·5xx와 네트워크 끊김은 최대 3회 재시도, 1·2·4초 지수 백오프 |
 | 다른 사이트 요청 금지 | `sec.gov` 주소만 허용 (`ALLOWED_HOSTS`) |
 
@@ -112,7 +112,7 @@ SEC는 자동 접속에 규칙(Fair Access)을 둡니다. 어기면 IP가 막힙
 | 결정 | 버린 대안 | 이유 |
 |---|---|---|
 | 대기열 열쇠 = 접수번호 | 원문 sha256 | 접수번호는 원문을 받기 전에도 알 수 있어 조회만으로 중복을 거름. sha256은 분석 때 번들에 따로 남김 |
-| 13F 보유 회사만 조회 | 미국 전체 상장사 | 투표권이 있는 회사만 의미가 있고, SEC 요청 수를 줄임 |
+| 최근 4분기 13F + N-PX + 외부 CSV 조회 (#237) | 미국 전체 상장사 | 2026 N-PX 미국 620곳 기준 감지율이 74.7%→87.3%로 높아졌고, 수탁은행·대행사 CSV도 같은 경로로 받음 |
 | 대기열은 JSON 파일 + 잠금 파일 | 메시지 큐(Kafka 등) | 하루 수십 건 규모라 운영 부담이 더 큼. 대행사·Broadridge 주총 피드를 받게 되면 조회 부분(`scan_new_proxies`)만 바꾸면 됨 |
 | 추가 공시 연결은 규칙(Proposal 번호, 유형 키워드, 후보 이름) | LLM에게 영향 안건 묻기 | 결정적이고 비용이 없음. 위임장 관련인데 안건을 특정하지 못하면 **전체 재계획**으로 안전하게 처리 |
 

@@ -63,8 +63,8 @@
 
 ### 감사 순서: 코드 먼저, LLM은 나중
 
-1. **인용 검사(코드):** 초안의 doc_id가 근거 묶음 중 본문이 있는 조각인지, 규칙 ID가 규칙집에 있는지. 틀리면 LLM을 부르지 않고 곧바로 `invalid_citation → redraft`.
-2. **숫자 검사(코드, `check_numeric_consistency`):** 보수 안건은 전년·올해 CEO 보수로 증가율을 다시 계산해 추출값과 1%p 넘게(초안 주장 속 증가율은 1.5%p 넘게), 감사인 안건은 비감사 보수 비율을 다시 계산해 2%p 넘게 다르면 `numeric_error → recalculate`.
+1. **인용 검사(코드):** 초안의 `doc_id`가 실제 조회된 비공백 근거 집합(`docs & non_empty_ev_ids`)에 있는지, 규칙 ID가 규칙집에 있는지 확인합니다. 조회 근거가 비었거나 공백뿐이면 전체 문서 목록으로 fallback하지 않고 차단합니다(`#247`). 틀리면 LLM을 부르지 않고 곧바로 `invalid_citation → redraft`.
+2. **숫자 검사(코드, `check_numeric_consistency`):** 보수 안건은 전년·올해 CEO 보수로 증가율을 다시 계산해 추출값과 1%p 넘게(초안 주장 속 증가율은 천 단위 쉼표·한국어 증가/감소 문장까지 파싱해 1.5%p 넘게, `#247·#264`), 감사인 안건은 비감사 보수 비율을 다시 계산해 2%p 넘게 다르면 `numeric_error → recalculate`.
 3. **LLM 감사:** 위를 통과한 초안만 근거 본문과 대조해 근거 부족·모순·규칙 충돌·확신도를 판정.
 4. **정규화(코드, `_normalize_audit_result`):** LLM이 "실패인데 accept" 같은 앞뒤 안 맞는 답을 내면 실패 종류에 맞는 기본 수리 경로로 바꾸고, 재계획 횟수가 상한이면 `replan_search`를 `escalate_tier1`로 바꿈.
 

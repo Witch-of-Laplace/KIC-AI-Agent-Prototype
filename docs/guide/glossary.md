@@ -47,6 +47,10 @@
 | 판단 보류 | AI가 결론을 못 내 사람에게 넘긴다는 명시적 표시. 항상 Tier 1 | [블록 10](block-10-finalize-tier.md) |
 | 품질 게이트 | 추출한 보수 숫자를 XBRL과 대조하는 관문. 실패하면 그 안건은 Tier 1 | [블록 4](block-04-quality-gate.md) |
 | 표본 검사 | 최종 Tier 3 중 약 10%를 결정적 해시로 뽑아 깊게 보는 것 | [블록 10](block-10-finalize-tier.md) |
+| 2인 결재 (`KIC_DUAL_APPROVAL`) | Tier 1 승인·수정 시 작성자와 다른 승인자(`approver`)가 2차 승인해야 선례가 확정되는 운영 통제(`#190`) | [블록 12](block-12-approval.md) |
+| `KIC_APP_LLM` | 앱 LLM 모드 환경 변수: 비움(저장된 실제 결과만 승인·수정), `real`(실제 분석), `mock`(개발용) | [블록 12](block-12-approval.md) |
+| 한국어 초록 (`app/abstract.py`) | 영문 주총 안건 제목·핵심 쟁점을 담당자 화면 카드 맨 위에 한국어로 요약해 보여 주는 블록(`#260`) | [블록 12](block-12-approval.md) |
+| 해시 체인 (`audit_chain.py`) | 감사 로그 각 행에 직전 해시(`prev_hash`)와 내용 SHA-256(`entry_hash`)을 연결해 변조를 탐지(`#190`) | [메모리](memory.md) |
 | 행사 기록 | 승인한 결정을 N-PX 필드에 맞춰 추가 전용으로 남긴 기록 | [블록 13](block-13-deliverable.md) |
 
 ## AI·엔지니어링
@@ -67,4 +71,5 @@
 | 소거 실험 (ablation) | 장치를 하나씩 끄고 성능 변화를 보는 실험 | [평가](evaluation.md) |
 | 이종 교차 검토 | 초안과 다른 모델이 감사하는 것 | [블록 9](block-09-auditor.md) |
 | 프롬프트 주입 | 입력 문서 안의 지시문으로 LLM을 조종하려는 공격. 원문을 `<untrusted_filing_data>`로 감싸 막음 | [블록 8](block-08-drafter.md) |
+| OIDC 로그인 | OAuth 2.0 기반 표준 인증(선택 기능, `#267`). 비밀번호를 앱에 두지 않고 구글·사내 계정으로 승인 담당자를 기록 | [기술 기본서](tech-basics.md) |
 | 하이브리드 검색 | 어휘 검색(BM25)과 유사도(3-gram, 선택적 임베딩)를 섞는 검색 | [블록 7](block-07-investigator.md) |
