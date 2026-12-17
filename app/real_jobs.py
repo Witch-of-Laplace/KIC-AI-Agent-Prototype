@@ -30,14 +30,15 @@ from kic_proxy_agent.ingest.real_meeting import FetchedProvider, fetch_real_meet
 from kic_proxy_agent.ingest.security_map import normalize_ticker
 from kic_proxy_agent.llm.metering import LLMMeter
 
+# steps에는 끝난 단계가 쌓인다(start_run의 on_step). 화면에는 그다음에 하고 있는 일을 보인다.
 STEP_LABEL = {
-    "수집": "1~4 공시 수집·안건·품질 게이트",
-    "ingest_and_gate": "1~4 공시 수집·안건·품질 게이트",
-    "run_agendas": "5~10 안건별 Tier·조사·초안·검증",
-    "ask_human_question": "담당자 질문 대기",
-    "synthesis": "11 주총 종합",
-    "human_approval": "12 승인 대기",
-    "generate_deliverable": "13 결재 산출물",
+    "수집": "공시 원문을 읽고 안건을 나누고 있습니다",
+    "ingest_and_gate": "안건마다 조사하고 의견 초안을 쓰고 검증하고 있습니다",
+    "run_agendas": "안건끼리 어긋나는 판단이 없는지 보고 있습니다",
+    "ask_human_question": "담당자의 답변을 기다립니다",
+    "synthesis": "결과를 정리하고 있습니다",
+    "human_approval": "담당자의 승인을 기다립니다",
+    "generate_deliverable": "결재 파일을 만들었습니다",
 }
 
 
@@ -56,6 +57,8 @@ class Job:
     accession: str | None = None  # 대기열 공시 접수번호 (#207): 그 공시만 분석한다
     filing_hash: str | None = None  # 읽은 원문 sha256
     duplicate_of: str | None = None  # 같은 원문을 이미 분석한 대기열 접수번호 (분석 생략)
+    label: str | None = None  # 화면에 보일 이름 (없으면 query)
+    note: str = ""  # 새 공시 찾기(#207)의 진행·결과 한 줄
 
     @property
     def done(self) -> bool:
@@ -74,6 +77,7 @@ def run_job(
     runs: RunStore,
     llm,
     cache_dir: Path,
+    kic_dir: Path | None = None,
     rules_version: str | None = None,
     precheck: Callable[[Job], QueueItem | None] | None = None,
 ) -> None:
@@ -98,6 +102,7 @@ def run_job(
             runs=runs,
             llm=llm,
             cache_dir=cache_dir,
+            kic_dir=kic_dir,
             precheck=precheck,
         )
     except Exception as exc:  # noqa: BLE001  백그라운드 스레드가 '수집 중'으로 멈춘 채 죽지 않게
@@ -111,7 +116,16 @@ def _failure_ref(query: str) -> str:
 
 
 def _run(
-    job: Job, meta: dict, *, memory, checkpointer, runs: RunStore, llm, cache_dir, precheck=None
+    job: Job,
+    meta: dict,
+    *,
+    memory,
+    checkpointer,
+    runs: RunStore,
+    llm,
+    cache_dir,
+    kic_dir,
+    precheck=None,
 ) -> None:
     try:
         fetched = fetch_real_meeting(
@@ -120,6 +134,7 @@ def _run(
             offline=job.offline,
             year=job.year,
             accession=job.accession,
+            kic_dir=kic_dir,
         )
         if job.accession and job.accession not in fetched.bundle.meeting_id:
             raise RuntimeError(
@@ -177,14 +192,18 @@ class JobBoard:
         threading.Thread(target=work, args=(job,), daemon=True, name=f"job-{job.job_id}").start()
         return job
 
-    def submit_sequence(self, jobs: list[Job], work: Callable[[list[Job]], None]) -> list[Job]:
-        """여러 작업을 목록에 올리고 스레드 하나에서 차례로 돌린다 (대기열 일괄 분석, #207)."""
-        if not jobs:
-            return []
+    def add(self, jobs: list[Job]) -> None:
+        """차례를 기다리는 작업을 목록에 올린다 (돌리는 것은 부르는 쪽)."""
         with self._lock:
             for job in jobs:
                 job.status = "대기"
                 self._jobs[job.job_id] = job
+
+    def submit_sequence(self, jobs: list[Job], work: Callable[[list[Job]], None]) -> list[Job]:
+        """여러 작업을 목록에 올리고 스레드 하나에서 차례로 돌린다 (대기열 일괄 분석, #207)."""
+        if not jobs:
+            return []
+        self.add(jobs)
         threading.Thread(target=work, args=(jobs,), daemon=True, name="job-queue").start()
         return jobs
 
@@ -240,6 +259,8 @@ def run_queue(jobs: list[Job], queue: ProxyQueue, *, lock: QueueLock | None = No
     """
     try:
         for job in jobs:
+            if lock is not None:
+                lock.refresh()
             try:
                 run_queue_item(job, queue, **deps)
             except Exception as exc:  # noqa: BLE001

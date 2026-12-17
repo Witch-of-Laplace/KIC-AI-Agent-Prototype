@@ -15,6 +15,7 @@ import hashlib
 import http.client
 import os
 import re
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -82,15 +83,17 @@ class RateLimiter:
         self._clock = clock
         self._sleep = sleep
         self._last: float | None = None
+        self._lock = threading.Lock()  # 여러 스레드가 함께 써도 초당 한도를 지킨다
 
     def wait(self) -> None:
-        now = self._clock()
-        if self._last is not None:
-            gap = now - self._last
-            if gap < self.min_interval:
-                self._sleep(self.min_interval - gap)
-                now = self._clock()
-        self._last = now
+        with self._lock:
+            now = self._clock()
+            if self._last is not None:
+                gap = now - self._last
+                if gap < self.min_interval:
+                    self._sleep(self.min_interval - gap)
+                    now = self._clock()
+            self._last = now
 
 
 class EdgarClient:

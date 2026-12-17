@@ -98,6 +98,7 @@ def test_screen_starts_real_meeting_and_shows_it_in_inbox(
     testing = pytest.importorskip("streamlit.testing.v1")
     monkeypatch.delenv("DATABASE_URL", raising=False)
     monkeypatch.setenv("KIC_EDGAR_CACHE_DIR", str(seeded_cache))
+    monkeypatch.delenv("SEC_USER_AGENT", raising=False)  # 연락처가 없으면 받아 둔 공시만 쓴다
     at = testing.AppTest.from_file(APP, default_timeout=60)
     at.run()
     at.text_input(key="real_query").input("TES").run()

@@ -112,6 +112,8 @@ def list_filings(
             name = page.get("name")
             if not name:
                 continue
+            if since and (page.get("filingTo") or since) < since:
+                continue  # 이 페이지의 공시는 모두 since보다 오래됐다
             older = json.loads(client.get(f"{SUBMISSIONS_BASE}{name}"))
             company.filings += _to_filings(company.cik, _columns(older), forms, since)
             if latest(company.filings, FormType.DEF_14A) is not None:

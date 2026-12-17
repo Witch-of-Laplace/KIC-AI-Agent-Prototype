@@ -17,6 +17,7 @@ from kic_proxy_agent.ingest.edgar_client import (
     recording_transport,
     urllib_transport,
 )
+from kic_proxy_agent.ingest.kic_context import load_kic_context
 from kic_proxy_agent.ingest.security_map import load_ticker_ciks, normalize_ticker
 from kic_proxy_agent.schemas import MeetingBundle
 from kic_proxy_agent.tools.sec_ingest import EdgarSecProvider
@@ -80,14 +81,18 @@ def fetch_real_meeting(
     offline: bool,
     year: int | None = None,
     accession: str | None = None,
+    kic_dir: Path | None = None,
 ) -> FetchedMeeting:
-    """`query`는 티커(AAPL) 또는 숫자 CIK. 안건·주총일이 없으면 MeetingRunError."""
+    """`query`는 티커(AAPL) 또는 숫자 CIK. 안건·주총일이 없으면 MeetingRunError.
+
+    `kic_dir`를 주면 KIC 보유 비중·작년 투표·작년 지지율을 사전 Tier와 조사에 쓴다 (#16).
+    """
     q = query.strip()
     if not q:
         raise MeetingRunError("티커나 CIK를 입력해 주세요")
     client = make_client(cache_dir, offline=offline)
     cik = resolve_cik(client, cik=q if q.isdigit() else None, ticker=None if q.isdigit() else q)
-    provider = EdgarSecProvider(client)
+    provider = EdgarSecProvider(client, **load_kic_context(kic_dir).provider_kwargs())
     bundle = provider.fetch_meeting(cik, year=year, accession=accession)
     warnings = list(provider.agenda_warnings.get(bundle.meeting_id, []))
     report = provider.pretier_reports.get(bundle.meeting_id)

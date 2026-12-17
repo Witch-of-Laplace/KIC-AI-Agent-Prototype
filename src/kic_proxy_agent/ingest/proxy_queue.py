@@ -14,7 +14,9 @@ import csv
 import json
 import os
 import threading
-from collections.abc import Iterable
+import uuid
+from collections.abc import Callable, Iterable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field, fields
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -28,6 +30,7 @@ QUEUE_FILE = "proxy_queue.json"
 # reset_stale()로 오래된 것만 다시 '대기'로 돌린다 (다른 프로세스가 지금 분석 중인 건은 건드리지 않게).
 STALE_AFTER = timedelta(hours=6)
 LOCK_FILE = "proxy_queue.lock"
+LOCK_STALE_AFTER = timedelta(hours=1)  # 건마다 refresh()하므로 이보다 오래되면 죽은 프로세스다
 PENDING, RUNNING, DONE, FAILED = "대기", "분석 중", "분석 완료", "실패"
 
 
@@ -307,9 +310,10 @@ class QueueLock:
     프로세스가 죽어 남은 잠금은 `stale_after`가 지나면 가져간다.
     """
 
-    def __init__(self, path: Path, *, stale_after: timedelta = STALE_AFTER) -> None:
+    def __init__(self, path: Path, *, stale_after: timedelta = LOCK_STALE_AFTER) -> None:
         self.path = path
         self.stale_after = stale_after
+        self._token = uuid.uuid4().hex  # 내가 잡은 잠금만 풀고 갱신한다
 
     def held(self) -> bool:
         if not self.path.exists():
@@ -326,11 +330,32 @@ class QueueLock:
         except FileExistsError:
             return False
         with os.fdopen(fd, "w") as f:
-            f.write(f"{os.getpid()} {datetime.now(UTC).isoformat(timespec='seconds')}")
+            f.write(
+                f"{os.getpid()} {datetime.now(UTC).isoformat(timespec='seconds')} {self._token}"
+            )
         return True
 
+    def _mine(self) -> bool:
+        try:
+            return self.path.read_text(encoding="utf-8").endswith(self._token)
+        except OSError:
+            return False
+
+    def refresh(self) -> None:
+        """아직 돌고 있음을 알린다 (오래 걸려도 다른 곳이 가져가지 않게)."""
+        if self._mine():
+            os.utime(self.path)
+
     def release(self) -> None:
-        self.path.unlink(missing_ok=True)
+        if self._mine():
+            self.path.unlink(missing_ok=True)
+
+
+def _counted(rows: Iterable, on_checked: Callable[[int], None] | None) -> Iterator:
+    for n, row in enumerate(rows, 1):
+        if on_checked is not None:
+            on_checked(n)
+        yield row
 
 
 def scan_new_proxies(
@@ -340,21 +365,31 @@ def scan_new_proxies(
     *,
     since: str,
     now: datetime | None = None,
+    workers: int = 1,
+    on_checked: Callable[[int], None] | None = None,
 ) -> ScanResult:
     """대상 회사마다 `since` 이후 DEF 14A를 찾아 처음 보는 것만 대기열에 더한다.
 
-    한 회사의 조회 실패는 errors에 남기고 다음 회사로 넘어간다.
+    한 회사의 조회 실패는 errors에 남기고 다음 회사로 넘어간다. `workers`곳씩 동시에 조회한다
+    (초당 요청 한도는 client가 지킨다). `on_checked`에는 지금까지 조회한 회사 수를 준다.
     """
     stamp = (now or datetime.now(UTC)).isoformat(timespec="seconds")
     seen = queue.seen()
     result = ScanResult()
     found: list[QueueItem] = []
-    for t in targets:
-        result.checked += 1
+
+    def look_up(t: HoldingTarget):
         try:
-            company = list_filings(client, t.cik, forms=(FormType.DEF_14A,), since=since)
+            return t, list_filings(client, t.cik, forms=(FormType.DEF_14A,), since=since), None
         except (EdgarError, OSError, ValueError, KeyError) as e:
-            result.errors.append(f"{t.cik}: {e}")
+            return t, None, e
+
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        looked_up = list(_counted(pool.map(look_up, targets), on_checked))
+    for t, company, error in looked_up:
+        result.checked += 1
+        if company is None:
+            result.errors.append(f"{t.cik}: {error}")
             continue
         for f in sorted(company.filings, key=lambda f: f.filing_date):
             if f.accession_number in seen:

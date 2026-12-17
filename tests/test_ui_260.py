@@ -51,7 +51,8 @@ def test_list_shows_only_real_results_and_no_mock(app) -> None:
         "open_saved:real_MU.json.gz",
     }
     assert app.session_state["can_analyze"] is False
-    assert not [b for b in app.button if b.label in ("주총 분석 시작", "분석 시작")]
+    assert not [b for b in app.button if b.label == "주총 분석 시작"]
+    assert all(b.disabled for b in app.button if b.label in ("분석 시작", "새 공시 가져오기"))
     shown = " ".join(e.value for kind in (app.caption, app.markdown, app.title) for e in kind)
     assert "Mock" not in shown and "샘플" not in shown
 

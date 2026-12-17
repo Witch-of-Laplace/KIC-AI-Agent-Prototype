@@ -29,6 +29,7 @@ for p in (ROOT / "src", ROOT / "app"):
     if str(p) not in sys.path:
         sys.path.insert(0, str(p))
 
+from auto_analyze import LIMIT_ENV, analyses_left, daily_limit, kic_data_dir
 from llm_mode import LLMUnavailable, make_llm, runtime_dir
 from real_jobs import queue_job, run_queue
 
@@ -101,7 +102,10 @@ def _run(args, base: Path, queue: ProxyQueue) -> int:
     queue.reset_stale(retry_failed=args.retry_failed)
     for acc in args.accept_new_source:
         queue.accept_new_source(acc)
-    items = queue.pending(args.limit)
+    limit = args.limit
+    if (os.environ.get(LIMIT_ENV) or "").strip():  # 하루 한도를 정했으면 화면과 합쳐 지킨다
+        limit = min(limit, analyses_left(queue.items(), daily_limit()))
+    items = queue.pending(limit)
     if not items:
         print(f"분석할 대기 건이 없습니다 → {queue.path}")
         return 1 if scan_failed else 0
@@ -121,6 +125,7 @@ def _run(args, base: Path, queue: ProxyQueue) -> int:
         runs=runs,
         llm=llm,
         cache_dir=Path(os.environ.get("KIC_EDGAR_CACHE_DIR") or DEFAULT_CACHE_DIR),
+        kic_dir=kic_data_dir(),
         rules_version=RuleEngine().rules_version,
     )
     for item, job in zip(items, jobs, strict=True):
