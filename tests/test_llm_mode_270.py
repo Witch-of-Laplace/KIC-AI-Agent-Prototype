@@ -25,7 +25,6 @@ def _clear_env(monkeypatch: pytest.MonkeyPatch) -> None:
         "CLAUDE_CLI_BIN",
     ):
         monkeypatch.delenv(var, raising=False)
-    monkeypatch.setattr(llm_mode, "read_llm_dotenv", dict)
 
 
 def test_check_cli_reports_missing_items_without_leaking_secrets(
@@ -63,6 +62,24 @@ def test_check_cli_offline_and_claude_cli_mode(
     monkeypatch.setattr(shutil, "which", lambda _cmd: "/usr/bin/claude")
     assert llm_mode.main(["--offline"]) == 0
     assert "[OK] claude 실행 파일" in capsys.readouterr().out
+
+
+def test_value_only_in_dotenv_is_missing_for_both_check_and_app(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """점검은 통과하는데 앱은 안 켜지는 일이 없게 둘 다 환경 변수만 본다 (#277)."""
+    _clear_env(monkeypatch)
+    (tmp_path / ".env").write_text("LLM_BACKEND=gemini\nGEMINI_API_KEY=fake\n", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("KIC_APP_LLM", "real")
+    monkeypatch.setattr(importlib.util, "find_spec", lambda name: object())
+    assert llm_mode.main(["--offline"]) == 1
+    assert "LLM_BACKEND=api" in capsys.readouterr().out
+    monkeypatch.setenv("LLM_BACKEND", "gemini")
+    assert llm_mode.main(["--offline"]) == 1
+    assert "[MISSING] GEMINI_API_KEY" in capsys.readouterr().out
+    with pytest.raises(llm_mode.LLMUnavailable):
+        llm_mode.make_llm()
 
 
 def test_make_llm_fails_upfront_when_library_or_cli_missing(

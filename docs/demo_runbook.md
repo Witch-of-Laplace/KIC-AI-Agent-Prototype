@@ -153,7 +153,7 @@ Anthropic·OpenAI 키 대신 Gemini 키 하나로 세 역할을 모두 돌린다
 
 1. 사람이 [Google AI Studio](https://aistudio.google.com/apikey)에서 키를 만들고 **결제를 연결**한 뒤 [월 지출 한도](https://aistudio.google.com/spend)를 건다(집계가 10분쯤 늦어 조금 넘을 수 있다). 기본 초안·감사 모델은 무료 등급에서 쓸 수 없다.
 2. 환경 변수(배포는 Secrets)에 `KIC_APP_LLM=real`, `LLM_BACKEND=gemini`, `GEMINI_API_KEY`를 넣는다. 키는 저장소·채팅·화면에 남기지 않는다.
-3. `uv run python app/llm_mode.py`로 점검한다(LLM 호출 0회. 키가 있는지만 보고 맞는 키인지는 모른다). 끌 때는 `LLM_BACKEND`와 `GEMINI_API_KEY`를 지운다.
+3. `uv run python app/llm_mode.py`로 점검한다(LLM 호출 0회. 환경 변수만 보므로 `.env`에만 적은 값은 없는 것으로 나온다. 키가 맞는지는 모른다). 끌 때는 `LLM_BACKEND`와 `GEMINI_API_KEY`를 지운다.
 
 | 역할 | 기본 모델 | 100만 토큰 단가(입력/출력) | 바꾸는 변수 |
 |---|---|---|---|

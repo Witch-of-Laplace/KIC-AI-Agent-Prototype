@@ -521,6 +521,8 @@ class RealAgentLLMClient:
             ]
             picked = [m for m in candidates if m and usable(m)]
             self.models[r] = picked[0] if picked else defaults[r]
+            if self._use_gemini:
+                self.models[r] = self.models[r].strip()
         self.cache = cache or (rt.ResponseCache(cache_dir) if use_cache else None)
         self.cost_tracker = cost_tracker or rt.CostTracker(usd_to_krw=usd_to_krw)
         self.tracer = tracer or rt.LangfuseTracer()
@@ -1020,7 +1022,12 @@ class RealAgentLLMClient:
             except ValidationError:
                 continue
             except Exception as exc:
-                if not rt.is_retryable_llm_error(exc):
+                # 잘림·차단·시간 초과(HTTP 상태 없음)는 원문을 두고 계속한다 (#277)
+                no_answer = (
+                    isinstance(exc, (rt.LLMStoppedError, gm.GeminiError))
+                    and getattr(exc, "status_code", None) is None
+                )
+                if not (no_answer or rt.is_retryable_llm_error(exc)):
                     raise
                 logging.getLogger(__name__).warning("한국어 다시 쓰기 실패: %s", exc)
                 break

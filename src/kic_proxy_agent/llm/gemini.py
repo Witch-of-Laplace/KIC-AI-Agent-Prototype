@@ -10,10 +10,11 @@ SDK 없이 httpx로 공식 REST `models.generateContent`를 부른다 (전용 �
 
 from __future__ import annotations
 
+import time
 from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
 
-from kic_proxy_agent.llm.runtime import ModelRole, ProviderCaller, RawLLMResponse
+from kic_proxy_agent.llm.runtime import LLMQuotaError, ModelRole, ProviderCaller, RawLLMResponse
 
 if TYPE_CHECKING:
     import httpx
@@ -22,11 +23,13 @@ BACKEND_NAME = "gemini"
 PROVIDER = "gemini"
 API_KEY_ENV_VAR = "GEMINI_API_KEY"
 API_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
-DEFAULT_GEMINI_TIMEOUT_SEC = 300.0
-# SDK와 달리 caller 안에 재시도가 없어, 429·503 때 공통 재시도 간격(0.05초)으로는 너무 짧다.
+DEFAULT_GEMINI_TIMEOUT_SEC = 900.0
+# SDK와 달리 caller 안에 재시도가 없어, 5xx·연결 오류 때 공통 재시도 간격(0.05초)으로는 너무 짧다.
 MIN_RETRY_DELAY_SEC = 2.0
-# Carbon의 비스트리밍 응답 상한(32,768)보다 낮게 둔다.
-MIN_OUTPUT_TOKENS = 16_384
+# 429는 분당 한도가 풀릴 만큼 더 기다린다. 끝내 안 풀리면 일일·지출 한도로 보고 멈춘다.
+RATE_LIMIT_WAITS_SEC = (10.0, 20.0, 40.0)
+# Google 권장 최소값이자 Carbon의 비스트리밍 응답 상한 (docs/whats-new-gemini-4-carbon)
+MIN_OUTPUT_TOKENS = 32_768
 # 셋 다 정식(stable) 모델이고 종료일 공지 없음 (aistudio.google.com/docs/deprecations, 2026-12-17)
 GEMINI_DEFAULT_MODELS: dict[ModelRole, str] = {
     ModelRole.CLAUDE: "gemini-4-neon",
@@ -46,6 +49,13 @@ class GeminiError(RuntimeError):
         super().__init__(message)
         self.status_code = status_code
         self.retryable = retryable
+
+
+class GeminiQuotaError(GeminiError, LLMQuotaError):
+    """기다려도 429가 풀리지 않음."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message, status_code=429, retryable=False)
 
 
 def is_gemini_model(model: str) -> bool:
@@ -98,7 +108,7 @@ def gemini_caller(
 
         # 헤더에 못 넣는 키는 httpx 오류 문구에 값이 드러날 수 있어 먼저 막는다
         if not (key.isascii() and key.isprintable()) or " " in key:
-            raise GeminiError(f"{API_KEY_ENV_VAR} 형식이 잘못되었습니다", retryable=False)
+            raise GeminiError(f"{API_KEY_ENV_VAR} 형식이 잘못되었습니다", status_code=401)
         config: dict[str, Any] = {"maxOutputTokens": max(max_tok, MIN_OUTPUT_TOKENS)}
         if thinking_level:
             config["thinkingConfig"] = {"thinkingLevel": thinking_level}
@@ -111,12 +121,23 @@ def gemini_caller(
             "store": False,
         }
         url = f"{API_BASE}/{quote(model, safe='')}:generateContent"
+        failure: type[httpx.HTTPError] | None = None
         try:
             with httpx.Client(timeout=timeout, transport=transport) as client:
-                resp = client.post(url, json=body, headers={"x-goog-api-key": key})
+                for wait in (*RATE_LIMIT_WAITS_SEC, None):
+                    resp = client.post(url, json=body, headers={"x-goog-api-key": key})
+                    if resp.status_code != 429 or wait is None:
+                        break
+                    time.sleep(wait)
         except httpx.HTTPError as exc:
-            # 원래 예외에는 요청 헤더(키)가 달려 있으므로 종류만 남긴다
-            raise GeminiError(f"Gemini 연결 실패: {type(exc).__name__} (model={model})") from None
+            failure = type(exc)
+        if failure is not None:
+            # 원래 예외에는 요청 헤더(키)가 달려 있어, __context__에도 안 남게 except 밖에서 던진다.
+            # 읽기 시간 초과는 이미 과금됐을 수 있어 다시 부르지 않는다.
+            raise GeminiError(
+                f"Gemini 연결 실패: {failure.__name__} (model={model})",
+                retryable=False if issubclass(failure, httpx.ReadTimeout) else None,
+            )
         try:
             data = resp.json()
         except ValueError:
@@ -125,10 +146,10 @@ def gemini_caller(
             err = data.get("error") if isinstance(data, dict) else None
             err = err if isinstance(err, dict) else {}
             detail = f"{err.get('status')}: {err.get('message')}".replace(key, "***")
-            raise GeminiError(
-                f"Gemini 오류 {resp.status_code} (model={model}) {detail[:300]}",
-                status_code=resp.status_code,
-            )
+            msg = f"Gemini 오류 {resp.status_code} (model={model}) {detail[:300]}"
+            if resp.status_code == 429:
+                raise GeminiQuotaError(msg)
+            raise GeminiError(msg, status_code=resp.status_code)
         return parse_response(data, model)
 
     return _call

@@ -28,7 +28,6 @@ def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
     names += [*rt.MODEL_ENV_VARS.values(), *rt.LEGACY_MODEL_ENV_VARS.values()]
     for name in [*names, "KIC_APP_LLM", "SEC_USER_AGENT"]:
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.setattr(llm_mode, "read_llm_dotenv", dict)
 
 
 def _ok(text: str = '{"ok": true}', finish: str = "STOP") -> dict[str, Any]:
@@ -87,9 +86,7 @@ def test_truncated_or_blocked_answer_fails_with_reason(body: dict[str, Any], rea
     assert not rt.is_retryable_llm_error(exc.value)
 
 
-@pytest.mark.parametrize(
-    ("status", "retry"), [(400, False), (403, False), (429, True), (503, True)]
-)
+@pytest.mark.parametrize(("status", "retry"), [(400, False), (403, False), (503, True)])
 def test_http_error_retry_decision_and_key_redaction(status: int, retry: bool) -> None:
     err = {"error": {"status": "SOME_STATUS", "message": f"bad key {KEY}"}}
     with pytest.raises(gm.GeminiError, match="SOME_STATUS") as exc:
@@ -106,11 +103,33 @@ def test_network_bad_body_and_bad_key_errors_hide_the_key() -> None:
     with pytest.raises(gm.GeminiError, match="ConnectError") as exc:
         _call(broken)
     assert KEY not in str(exc.value) and rt.is_retryable_llm_error(exc.value)
+    assert exc.value.__context__ is None and exc.value.__cause__ is None
     with pytest.raises(gm.GeminiError, match="502"):
         _call(lambda _req: httpx.Response(502, text="<html>bad gateway</html>"))
     with pytest.raises(gm.GeminiError, match="형식") as exc:
         _call(lambda _req: httpx.Response(200, json=_ok()), key=f"{KEY}\nX: 1")
     assert KEY not in str(exc.value)
+
+
+def test_read_timeout_is_not_retried() -> None:
+    def slow(req: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("slow", request=req)
+
+    with pytest.raises(gm.GeminiError, match="ReadTimeout") as exc:
+        _call(slow)
+    assert not rt.is_retryable_llm_error(exc.value)
+
+
+def test_rate_limit_waits_longer_then_stops_the_batch(monkeypatch: pytest.MonkeyPatch) -> None:
+    waits: list[float] = []
+    monkeypatch.setattr(gm.time, "sleep", waits.append)
+    statuses = [429, 200]
+    assert _call(lambda _req: httpx.Response(statuses.pop(0), json=_ok())).text
+    assert waits == [10]
+    waits.clear()
+    with pytest.raises(rt.LLMQuotaError, match="429") as exc:  # 일괄 실행이 멈추는 오류
+        _call(lambda _req: httpx.Response(429, json={}))
+    assert waits == [10, 20, 40] and not rt.is_retryable_llm_error(exc.value)
 
 
 def test_client_uses_gemini_for_all_roles_and_retries(
@@ -119,7 +138,7 @@ def test_client_uses_gemini_for_all_roles_and_retries(
     monkeypatch.setenv("LLM_BACKEND", "gemini")
     monkeypatch.setenv("GEMINI_API_KEY", KEY)
     monkeypatch.setenv("KIC_CLAUDE_MODEL", "claude-sonnet-5-5")  # 다른 회사 모델은 건너뛴다
-    monkeypatch.setenv("KIC_MINI_MODEL", "gemini-4-hydrogen")
+    monkeypatch.setenv("KIC_MINI_MODEL", " gemini-4-hydrogen ")
     statuses, real = [503, 200], gm.gemini_caller
     fake = httpx.MockTransport(lambda _req: httpx.Response(statuses.pop(0), json=_ok()))
     monkeypatch.setattr(gm, "gemini_caller", lambda k, **kw: real(k, transport=fake, **kw))

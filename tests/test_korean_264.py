@@ -17,7 +17,9 @@ from kic_proxy_agent import schemas as s
 from kic_proxy_agent.llm import ModelRole, RawLLMResponse, RealAgentLLMClient
 from kic_proxy_agent.llm.claude_cli import ClaudeCLIError, ClaudeCLIQuotaError
 from kic_proxy_agent.llm.client import check_numeric_consistency
+from kic_proxy_agent.llm.gemini import GeminiError, GeminiQuotaError
 from kic_proxy_agent.llm.korean_text import is_korean, numbers_kept
+from kic_proxy_agent.llm.runtime import LLMStoppedError
 
 
 def _shown_texts(path: Path) -> list[str]:
@@ -161,6 +163,16 @@ def test_timeout_keeps_the_draft_but_quota_stops_the_run() -> None:
     assert _failing(ClaudeCLIError("시간 초과"))._draft_in_korean(draft, {}) == draft
     with pytest.raises(ClaudeCLIQuotaError):
         _failing(ClaudeCLIQuotaError("한도"))._draft_in_korean(draft, {})
+
+
+def test_stopped_answer_keeps_the_draft_but_auth_error_stops_the_run() -> None:
+    """잘림·차단은 원문을 두고 계속하고, 인증·한도 오류만 올린다 (#277)."""
+    draft = _english_draft()
+    for exc in (GeminiError("finishReason=MAX_TOKENS", retryable=False), LLMStoppedError("잘림")):
+        assert _failing(exc)._draft_in_korean(draft, {}) == draft
+    for exc in (GeminiError("인증", status_code=403), GeminiQuotaError("한도")):
+        with pytest.raises(GeminiError):
+            _failing(exc)._draft_in_korean(draft, {})
 
 
 def test_rejected_translation_is_asked_again_even_with_cache(tmp_path: Path) -> None:

@@ -582,7 +582,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "render":
         payload = json.loads(args.in_json.read_text(encoding="utf-8"))
     else:
-        from kic_proxy_agent.llm.claude_cli import ClaudeCLIQuotaError
+        from kic_proxy_agent.llm.runtime import LLMQuotaError
 
         mtgs, labels = bm.load_real_eval_dataset(args.batch_dir, args.targets, limit=args.limit)
         llm = RealAgentLLMClient(
@@ -604,7 +604,7 @@ def main(argv: list[str] | None = None) -> int:
                 delta_yoy_pct=args.delta_yoy,
                 b3_details_out=partial_b3,
             )
-        except ClaudeCLIQuotaError as exc:
+        except LLMQuotaError as exc:
             sm = llm.cost_tracker.summary()
             saved_note = ""
             if args.out is not None and partial_b3:
