@@ -629,7 +629,7 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 saved_note = f"완료된 B3 {len(partial_b3)}건 스냅샷 저장: {partial_path}\n"
             print(
-                f"[한도 중단] Claude 구독 사용량 한도 도달: {exc}\n"
+                f"[한도 중단] LLM 사용 한도 도달: {exc}\n"
                 f"누적 호출 {sm['total_calls']}회 (live {sm['live_calls']}, cache {sm['cache_hits']}) · "
                 f"신규 정가 환산 ${sm['total_cost_usd']:.4f} ({sm['total_cost_krw']:,.0f}원)\n"
                 f"{saved_note}"

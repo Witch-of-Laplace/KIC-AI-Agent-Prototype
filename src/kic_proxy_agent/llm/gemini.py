@@ -14,7 +14,13 @@ import time
 from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
 
-from kic_proxy_agent.llm.runtime import LLMQuotaError, ModelRole, ProviderCaller, RawLLMResponse
+from kic_proxy_agent.llm.runtime import (
+    LLMQuotaError,
+    LLMStoppedError,
+    ModelRole,
+    ProviderCaller,
+    RawLLMResponse,
+)
 
 if TYPE_CHECKING:
     import httpx
@@ -51,6 +57,13 @@ class GeminiError(RuntimeError):
         self.retryable = retryable
 
 
+class GeminiStoppedError(GeminiError, LLMStoppedError):
+    """차단·잘림으로 답을 끝까지 받지 못함 (다른 백엔드의 잘림과 같게 처리된다)."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message, retryable=False)
+
+
 class GeminiQuotaError(GeminiError, LLMQuotaError):
     """기다려도 429가 풀리지 않음."""
 
@@ -69,8 +82,8 @@ def parse_response(data: Any, model: str) -> RawLLMResponse:
     candidates = data.get("candidates") or []
     if not candidates:
         reason = (data.get("promptFeedback") or {}).get("blockReason")
-        raise GeminiError(
-            f"Gemini가 답을 주지 않았습니다 (blockReason={reason}, model={model})", retryable=False
+        raise GeminiStoppedError(
+            f"Gemini가 답을 주지 않았습니다 (blockReason={reason}, model={model})"
         )
     cand = candidates[0]
     usage = data.get("usageMetadata") or {}
@@ -79,10 +92,9 @@ def parse_response(data: Any, model: str) -> RawLLMResponse:
     output = int(usage.get("candidatesTokenCount") or 0) + thoughts
     finish = cand.get("finishReason")
     if finish != "STOP":
-        raise GeminiError(
+        raise GeminiStoppedError(
             f"Gemini 응답이 중단되었습니다 (finishReason={finish}, model={model}, "
             f"출력 토큰={output}, 그중 생각={thoughts})",
-            retryable=False,
         )
     parts = (cand.get("content") or {}).get("parts") or []
     text = "".join(str(p.get("text") or "") for p in parts if not p.get("thought"))

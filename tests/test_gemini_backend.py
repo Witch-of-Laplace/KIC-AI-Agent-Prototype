@@ -83,6 +83,7 @@ def test_request_shape_and_usage() -> None:
 def test_truncated_or_blocked_answer_fails_with_reason(body: dict[str, Any], reason: str) -> None:
     with pytest.raises(gm.GeminiError, match=reason) as exc:
         _call(lambda _req: httpx.Response(200, json=body))
+    assert isinstance(exc.value, rt.LLMStoppedError)  # B2 기준선이 미응답으로 처리한다
     assert not rt.is_retryable_llm_error(exc.value)
 
 
