@@ -196,3 +196,57 @@ def test_cross_agenda_issues_are_rewritten() -> None:
     meeting = load_cache(BUNDLED_CACHE_DIR / "real_MU.json.gz")[0]["meeting"]
     report = _client(answers, []).check_meeting_synthesis(meeting, {})
     assert report.issues[0].description == "두 표결이 서로 어긋납니다."
+
+
+def test_rule_codes_become_plain_words():
+    """초안 문장의 규칙 ID는 화면에서만 쉬운 말이 되고, 수치와 영어 원문은 그대로다."""
+    from ui_text import hide_rule_codes
+
+    cases = {
+        "겸직 1건(L3-DIR-02 기준 이내)": "겸직 1건(겸직 기준 이내)",
+        "단순과반 원칙(L1-GOV-01·L1-GOV-02)에 정합": "단순과반 원칙에 정합",
+        "'—'(미지급/GATE-001 사유)이고 +1,348%": "'—'(미지급/자료 품질 확인 실패 사유)이고 +1,348%",
+        "약 79%(RISK-003 주의 구간)": "약 79%(전년 보수안 찬성률 70~80% 주의 구간)",
+        "원칙 L1-GOV-01(시차임기제 폐지 찬성)에": "원칙(시차임기제 폐지 찬성)에",
+        "원칙(L1-GOV-01: 시차임기제 폐지 찬성)에": "원칙(시차임기제 폐지 찬성)에",
+        "현행 KIC 규칙(L1-GOV-01)이": "현행 KIC 규칙(시차임기제 폐지 찬성 기준)이",
+        "400% 상한(RF-COMP-06)": "400% 상한(Non-GAAP 지표 위험 신호)",
+        "above the 20% L2-COMP-01 threshold": "above the 20% L2-COMP-01 threshold",
+    }
+    for text, expected in cases.items():
+        assert hide_rule_codes(text) == expected
+
+
+def test_every_rule_id_has_words_and_none_left_on_screen():
+    """rules.yaml의 모든 ID에 쉬운 말이 있고, 저장된 9곳의 한국어 문장에 규칙 ID가 남지 않는다."""
+    import gzip
+    import json
+    import re
+
+    import yaml
+    from ui_text import RULE_WORDS, hide_rule_codes
+
+    root = Path(__file__).resolve().parents[1]
+    rules = yaml.safe_load((root / "config/rules.yaml").read_text(encoding="utf-8"))
+    ids = {r["rule_id"] for r in rules["rules"]}
+    ids |= {f["flag_id"] for f in rules["compensation_red_flags"]}
+    assert ids <= set(RULE_WORDS)
+
+    def texts(obj, key=""):
+        if isinstance(obj, dict):
+            for k, v in obj.items():
+                yield from texts(v, k)
+        elif isinstance(obj, list):
+            for v in obj:
+                yield from texts(v, key)
+        elif isinstance(obj, str) and key in {"summary", "statement", "counter_argument"}:
+            yield obj
+
+    code = re.compile(r"(?:GATE|RISK|RF|L[123])-[A-Z0-9-]*\d")
+    files = sorted((root / "data/demo_cache").glob("real_*.json.gz"))
+    assert files
+    for path in files:
+        for text in texts(json.loads(gzip.decompress(path.read_bytes()))):
+            shown = hide_rule_codes(korean(text))
+            if re.search("[가-힣]", shown):
+                assert not code.search(shown), (path.name, shown[:80])

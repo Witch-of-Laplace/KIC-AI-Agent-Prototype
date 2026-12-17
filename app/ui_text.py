@@ -171,6 +171,57 @@ _INTERNAL = (
 )
 
 
+# rules.yaml의 규칙 이름을 문장에 넣을 수 있게 줄인 말 (화면 표시용)
+RULE_WORDS = {
+    "GATE-001": "자료 품질 확인 실패",
+    "RISK-001": "위임장 경쟁",
+    "RISK-002": "전년 보수안 찬성률 70% 미만",
+    "RISK-003": "전년 보수안 찬성률 70~80%",
+    "RISK-004": "보유 비중 기준",
+    "RF-COMP-01": "황금낙하산 위험 신호",
+    "RF-COMP-02": "세금 대납 위험 신호",
+    "RF-COMP-03": "재량 성과급 위험 신호",
+    "RF-COMP-04": "옵션 리프라이싱 위험 신호",
+    "RF-COMP-05": "비교군 왜곡 위험 신호",
+    "RF-COMP-06": "Non-GAAP 지표 위험 신호",
+    "L1-DIR-01": "보수위원 책임 기준",
+    "L1-DIR-02": "과도한 겸직 기준",
+    "L1-DIR-03": "낮은 참석률 기준",
+    "L1-DIR-04": "주주권리 보호 기준",
+    "L1-DIR-05": "비효율 자본 배분 기준",
+    "L1-GOV-01": "시차임기제 폐지 찬성 기준",
+    "L1-GOV-02": "단순과반 찬성 기준",
+    "L1-COMP-01": "성과·보수 연계 기준",
+    "L1-CONTEST-01": "위임장 경쟁 검토 기준",
+    "L2-COMP-01": "보수 급증·TSR 부진 기준",
+    "L3-DIR-01": "출석률 기준",
+    "L3-DIR-02": "겸직 기준",
+    "L3-AUD-01": "감사인 기준",
+}
+_CODE = rf"(?<![\w-])(?:{'|'.join(RULE_WORDS)})(?![A-Za-z0-9-])"
+_RULE_CODES = (
+    # 앞말이 이미 그 규칙을 설명하면 '(ID)'를 괄호째 뺀다. 다른 앞말은 뜻이 사라지므로 쉬운 말로 남긴다.
+    (
+        re.compile(rf"(원칙|제고|책임|겸직 수|보너스|구간)\({_CODE}(?:\s*[·,/]\s*{_CODE})*\)"),
+        r"\1",
+    ),
+    (re.compile(rf"(?<=\(){_CODE}:\s*"), ""),
+    (re.compile(rf"(?<=원칙)\s+{_CODE}(?=\()"), ""),
+    (re.compile(r"(?<![\w-])L1-GOV-0[12](?=\s?원칙)"), "지배구조"),
+    (re.compile(r"(?<![\w-])(L\d-[A-Z]+-\d+)\s기준"), r"\1"),
+)
+
+
+def hide_rule_codes(text: str) -> str:
+    """한국어 초안 문장의 규칙 ID(L3-DIR-02)를 쉬운 말로 바꾼다. 저장된 원본과 수치는 그대로다."""
+    out = str(text)
+    if not re.search("[가-힣]", out):
+        return out
+    for pattern, repl in _RULE_CODES:
+        out = pattern.sub(repl, out)
+    return re.sub(_CODE, lambda m: RULE_WORDS[m.group()], out)
+
+
 def short_title(title: str) -> str:
     """끝의 괄호 설명을 뺀 짧은 제목: '임원 보수 승인 (Say-on-Pay)' → '임원 보수 승인'."""
     short = re.sub(r"\s*\([^()]*\)\s*$", "", title).strip()

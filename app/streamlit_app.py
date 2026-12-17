@@ -39,6 +39,7 @@ from ui_text import (
     VIEW_LABEL,
     anchor_id,
     display_title,
+    hide_rule_codes,
     key_metrics,
     link_sentence,
     order_results,
@@ -401,6 +402,14 @@ def _md(text: str) -> str:
     return str(text).replace("$", "\\$")
 
 
+def _draft_md(meeting, text: str) -> str:
+    """초안 문장을 화면용으로: 안건·규칙 ID를 쉬운 말로 바꾸고 $를 이스케이프한다."""
+    if not re.search("[가-힣]", text):  # 번역이 없는 영어 원문은 그대로 둔다
+        return _md(text)
+    agendas = {a.agenda_id: a for a in meeting.agendas}
+    return _md(hide_rule_codes(plain_text(text, agendas)))
+
+
 AGENDA_TYPE_KO = {
     "say_on_pay": "경영진 보수",
     "director_election": "이사 선임",
@@ -500,7 +509,7 @@ def _render_abstract(res, wid: str) -> None:
 def _render_key_numbers(meeting, res) -> None:
     """② 핵심 판단과 수치: 요약 한 줄 + 결과에 있는 수치와 rules.yaml 기준선만."""
     st.markdown("**핵심 판단**")
-    st.markdown(_md(korean(res.selected_draft.summary)))
+    st.markdown(_draft_md(meeting, korean(res.selected_draft.summary)))
     for m in key_metrics(res.agenda, _thresholds()):
         mark = {True: " :red[기준 밖]", False: " :green[기준 안]"}.get(m["outside"], "")
         base = f" · {m['baseline']}" if m["baseline"] else ""
@@ -525,13 +534,15 @@ def _render_arguments(meeting, res) -> None:
     cited = [c for c in d.claims if c.evidence_ids]
     for claim in cited:
         refs = [_loc_link(locs[e]) if e in locs else f"`{e}`" for e in claim.evidence_ids]
-        st.markdown(f"- {_md(korean(claim.statement))}  \n  원문: {' · '.join(refs)}")
+        st.markdown(
+            f"- {_draft_md(meeting, korean(claim.statement))}  \n  원문: {' · '.join(refs)}"
+        )
     if len(cited) < len(d.claims):
         st.warning(
             f"원문 인용이 없는 주장 {len(d.claims) - len(cited)}건은 보여 주지 않습니다. "
             "필요하면 '이 안건만 다시 조사'를 지시해 주세요."
         )
-    st.markdown(f"**반론** {_md(korean(d.counter_argument))}")
+    st.markdown(f"**반론** {_draft_md(meeting, korean(d.counter_argument))}")
     if d.cited_precedent_ids:
         st.markdown(f"**참고한 선례** `{', '.join(d.cited_precedent_ids)}`")
     with st.popover(f"원문 발췌 {len(locs)}건 보기", icon=":material/article:", width="stretch"):
