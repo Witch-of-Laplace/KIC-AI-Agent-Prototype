@@ -1,33 +1,44 @@
 # KIC 의결권 직접 행사 지원 Agent (Prototype)
 
-> **위험 상향은 Agent가, 하향과 결정은 사람이** — 위임장 설명서(DEF 14A)를 읽고 사람이 깊게 볼 안건만 골라 주는 AI Agent
+> **등급은 조사 결과로 코드가 정하고, 결정은 사람이** — 위임장 설명서(DEF 14A)를 읽고 사람이 깊게 볼 안건만 골라 주는 AI Agent
 
 DACON 국부펀드 KIC AI 에이전트 공모전 · 팀 독서삼매경 (김영건, 박승호)
 
-예선 기획서의 **13개 블록을 Mock으로 끝까지 관통(Walking Skeleton)** 시킨 뒤, Protocol을 유지한 채 Stub을 Real로 교체해 왔습니다. 지금은 **실제 SEC EDGAR 공시**로 15곳 파일럿·106곳 평가 표본을 수집·추출하고, 실제 LLM 클라이언트(키가 없으면 Mock 폴백)로 그래프를 돌릴 수 있습니다.
-- 구현 계획: [docs/implementation_plan.md](./docs/implementation_plan.md) · 설계 결정: [docs/decisions.md](./docs/decisions.md) · 기획서 대비 검증: [docs/proposal_gap_audit.md](./docs/proposal_gap_audit.md) · 작업 로그: [docs/log/](./docs/log/)
-- 발표 초안: [docs/presentation/outline.md](./docs/presentation/outline.md)
+예선 기획서의 **13개 블록을 Mock으로 끝까지 관통(Walking Skeleton)** 시킨 뒤, Protocol을 유지한 채 Stub을 Real로 교체했습니다. 지금은 **실제 SEC EDGAR 공시**로 15곳 파일럿·106곳 평가 표본을 수집·추출하고, 실제 LLM 전 안건 분석 결과 9곳(`AMZN·LLY·MRVL·MU·NVDA·ORCL·PANW·TSLA·WFC`)을 배포 번들로 바로 승인·수정할 수 있습니다.
+
+### 어떤 문서를 언제 읽는지 (문서 길잡이)
+
+| 목적 | 먼저 읽을 문서 |
+|---|---|
+| 5분 만에 프로젝트 전체 흐름 파악 | [5분 요약](docs/guide/00-summary.md) |
+| 블록 1~13·메모리·평가를 처음부터 공부 | [처음 보는 사람을 위한 안내서 목차](docs/guide/README.md) |
+| 쓰인 AI·검색·DB·운영·평가 기술·수식을 비유 없이 정리 | [기술·이론 기본서](docs/guide/tech-basics.md) |
+| 시스템 구조·ERD·핵심 트러블슈팅 한눈에 보기 | [시스템 아키텍처](docs/architecture.md) |
+| 설계·운영 11대 질문의 짧은 답과 기술 근거 | [아키텍처·운영 Q&A](docs/technical_qa.md) |
+| 로컬·Streamlit Cloud·Docker 실행, OIDC 로그인, 실제 LLM 켜기·끄기 | [데모 런북](docs/demo_runbook.md) |
+| 주요 설계 결정·기획서 대비 변경 이력 | [설계 결정](docs/decisions.md) · [구현 계획](docs/implementation_plan.md) · [기획서 검증](docs/proposal_gap_audit.md) |
+| 일자별 작업 기록 및 발표 초안 | [작업 로그](docs/log/) · [발표 초안](docs/presentation/outline.md) |
 
 ---
 
-## 1. 기획서 13개 블록 ↔ 코드 매핑 (2026-12-02 기준)
+## 1. 기획서 13개 블록 ↔ 코드 매핑 (2026-12-17 기준)
 
 | 블록 | 책임 | 코드 위치 | 현재 상태 |
 |---|---|---|---|
-| 1 감지·수집 | DEF 14A·DEFA14A·8-K, KIC 13F·N-PX, 8-K 5.07, CUSIP→OpenFIGI→CIK | `tools/sec_ingest.py`(`EdgarSecProvider`), `ingest/edgar_*.py`, `ingest/kic_filings.py`, `ingest/security_map.py` | **실데이터** (EDGAR 캐시·`--offline` 재실행) |
-| 2 파싱 | DEF 14A 섹션·표·각주 `doc_id`, Inline XBRL | `ingest/def14a_parser.py` | **실데이터** (#12, 15/15 섹션 분할) |
-| 3 추출 | SCT 보수 표(+mini 폴백), 이사 겸직·출석·독립성·위원회, PvP TSR, 안건 생성 | `ingest/comp_extract.py`, `ingest/director_extract.py`, `ingest/agenda_builder.py` | **실데이터** (#13·#14·#133) |
+| 1 감지·수집 | DEF 14A·DEFA14A·8-K, 4분기 13F+N-PX+외부 CSV 대기열, sha256 무결성 검증 | `tools/sec_ingest.py`, `ingest/edgar_*.py`, `ingest/proxy_queue.py`, `ingest/kic_filings.py`, `ingest/security_map.py` | **실데이터** (#237·#239, `--offline` 재실행) |
+| 2 파싱 | DEF 14A 섹션·표·각주 `doc_id`, Inline XBRL, `ImageRef` 메타 | `ingest/def14a_parser.py` | **실데이터** (#12·#243) |
+| 3 추출 | SCT 보수표(XBRL 값 앵커링+mini 폴백), 이사(이미지/본문+플러그인 훅), PvP TSR, 안건 생성 | `ingest/comp_extract.py`, `ingest/director_extract.py`, `ingest/agenda_builder.py` | **실데이터** (#13·#14·#240~#243·#247) |
 | 4 품질 게이트 | SCT↔XBRL PEO 보수 대조, 실패·보류 시 Tier 1 | `engine/quality_gate.py` | **실데이터** (#15·#85) |
 | 5 사전 Tier | L1~L3 규칙, 레드 플래그 6종, 유형×13F 비중, 전년 지지율, 위임장 경쟁 | `engine/tier_engine.py`, `engine/red_flags.py`, `engine/pretier_inputs.py`, `config/rules.yaml` | **실데이터** 입력 연결 (#11·#16) |
-| 6~9 Planner·Investigator·Drafter·Auditor | 가설·예산, 읽기 전용 검색(BM25+n-gram RRF), 초안, 교차 검토·수리 경로 | `graph/agenda_graph.py`, `tools/retrieval.py`, `llm/` | **실 LLM 클라이언트** + Mock 폴백 (#10·#18·#20~#22) |
-| 10 Tier 확정 | 코드·조사 결과로 재판정(하향 가능, 하한 유지), 대행사 가상 권고 차이, Tier 3 표본 10% | `engine/tier_engine.py` | 구현 완료 |
+| 6~9 Planner·Investigator·Drafter·Auditor | 가설·예산, 읽기 전용 검색(BM25+3-gram RRF), 한국어 초안·300자 요약, 교차 감사·수리 경로 | `graph/agenda_graph.py`, `tools/retrieval.py`, `llm/` (`korean_text.py`, `metering.py`) | **실 LLM 클라이언트** + 0원 점검 CLI (#242·#244·#247·#264·#270) |
+| 10 Tier 확정 | 코드·조사 결과로 재판정(하향 가능, 하한 유지), 대행사 가상 권고 차이, Tier 3 표본 10% | `engine/tier_engine.py` | 구현 완료 (#238) |
 | 11 Synthesis | 보수안↔보수위원 선임 모순 → Block 9 재검증 | `graph/meeting_graph.py` | 실 LLM 연결 (#23) |
-| 12 담당자 승인 | `interrupt` 대기·재개, 사유 필수, 원문 위치·Tier 2 카드·담당자 질문 | `graph/meeting_graph.py`, `app/streamlit_app.py` | Streamlit UI: 주총 목록·승인·결정 이력 수정 (#25·#260) |
-| 13 산출물 | 결재 요약 MD, 투표 지시 CSV(수식 주입 차단), 선례 생애주기 | `graph/meeting_graph.py` | 구현 완료 (#25) |
-| 메모리 | 선례·교훈·감사 로그, 작년 KIC N-PX 선례(candidate) | `tools/memory.py`, `db/postgres_store.py`, `engine/precedent_lookup.py` | `DATABASE_URL` 있으면 Postgres+pgvector/`PostgresSaver`, 없으면 로컬 JSON (#19·#24) |
-| 평가 | B0~B3·B2′, 소거 4종, 누수 방지(마스킹·수치 교란), L2 보정, 라벨 채점, 근거 지지율 | `eval/benchmark.py`, `eval/report.py`, `eval/l2_calibrator.py`, `eval/evaluate_labels.py`, `eval/support_eval.py` | CLI 구현 완료, **실 LLM 본실험 대기** (#31·#32·#33) |
+| 12 담당자 승인 | `interrupt` 대기·재개, 메뉴 4개·한국어 초록·결정 수정, 선택적 OIDC 로그인·역할·2인 결재·알림 | `graph/meeting_graph.py`, `app/streamlit_app.py`, `app/abstract.py`, `engine/approval.py`, `engine/notify.py` | **Streamlit UI 개편·운영 통제 완료** (#188·#190·#206·#260·#267) |
+| 13 산출물 | 결재 요약 MD, 투표 지시 CSV(수식 주입 차단), N-PX XML 초안, 선례 생애주기 | `graph/meeting_graph.py`, `db/vote_records.py` | 구현 완료 (#25·#213) |
+| 메모리 | 선례·교훈·해시 체인 감사 로그(`pg_advisory_xact_lock`), 작년 KIC N-PX 선례(candidate) | `tools/memory.py`, `engine/audit_chain.py`, `db/postgres_store.py`, `engine/precedent_lookup.py` | `DATABASE_URL` 있으면 Postgres+pgvector/`PostgresSaver`, 없으면 로컬 JSON (#19·#24·#190) |
+| 평가 | B0~B3·B2′, 소거 4종, 누수 방지(임원 단독 성 마스킹·수치 교란), L2 보정, 라벨 채점, 근거 지지율 | `eval/benchmark.py`, `eval/report.py`, `eval/l2_calibrator.py`, `eval/evaluate_labels.py`, `eval/support_eval.py` | CLI 구현 완료, **실 LLM 본실험 대기** (#31·#32·#33·#247) |
 
-경로는 `src/kic_proxy_agent/` 기준입니다. 실제 LLM 실험은 API 키 없이 Claude 구독 CLI(`LLM_BACKEND=claude_cli`)로 돌리며 역할별로 Claude Sonnet(Planner·Drafter·Synthesis)·Claude Opus(Auditor 교차 검토)·Claude Haiku(추출 폴백)를 씁니다(API 키 경로의 기본값은 Claude Sonnet·GPT-4o·GPT-4o-mini, `AGENT_MODEL`·`AUDITOR_MODEL`·`EXTRACTOR_MODEL`로 변경). 감사 모델을 GPT에서 Opus로 바꾼 것은 기획서와 다른 점이라 `docs/decisions.md`에 기록했고, 모든 호출은 `CostTracker`에 원화 비용으로 기록되고 응답은 `data/cache/llm/`에 캐시됩니다.
+경로는 `src/kic_proxy_agent/` 기준입니다. 실제 LLM 실험은 구독 CLI(`LLM_BACKEND=claude_cli`, Sonnet·Opus·Haiku) 또는 API 키 경로(기본 Claude `claude-sonnet-5-5`·GPT `gpt-4o`·`gpt-4o-mini`, `KIC_CLAUDE_MODEL`·`KIC_GPT_MODEL`·`KIC_MINI_MODEL`로 변경, `python app/llm_mode.py`로 0원 사전 점검, `#270`)를 씁니다. 앱은 `KIC_APP_LLM`을 비우면 저장된 실제 LLM 결과 9곳만 승인·수정하고, `real`은 실제 분석, `mock`은 개발용입니다. 모든 호출은 `CostTracker`·`LLMMeter`에 기록되고 응답은 `data/cache/llm/`에 캐시됩니다.
 
 ---
 
@@ -79,11 +90,10 @@ uv run python -m eval.report run --batch-dir data/cache/batch_eval --targets dat
 | #7 N-PX 안건 매칭 검수 (표본 100건) | **97/100 = 97.00%** 통과 (목표 ≥95%, 매칭 정밀도 97/97, 평가 106곳 `SAY_ON_PAY` 106/106; 미매칭 3건 전부 `false`) | 12-02 PR #139·#141, `npx_audit_100.csv` |
 | #13 SCT 보수 표 추출 | **15/15 = 100%** (목표 ≥95%) | 11-29 PR #125, 11-30 재채점 #14 코멘트 |
 | #18 각주 검색 Recall@5 | **32/32 = 100%** (목표 ≥90%) | 11-29 PR #125 |
-| #14 이사 추출(겸직·75% 미만 출석) | **123/123 = 100%** (목표 ≥95%, 겸직 항목 생략 10건 라벨 `null` 확정 반영) | 12-02 PR #136·#143, #14 코멘트 |
+| #14·#243 이사 추출(겸직·출석 / 3속성 합산) | 겸직·출석 **123/123(100%)**, 독립성·보수위원장·출석 합산 **347/369(94.0%)** | 12-02 PR #136·#143, 12-15 PR #243 |
 | 106곳 오프라인 일괄 수집(블록 1~4) | **ok 98 / partial 8 / failed 0** (partial은 원문 자체 불일치·XBRL 없음 등 의도된 보류) | 11-28 PR #122, 12-02 PR #136 |
-| 15곳 그래프 완주 (오프라인·Mock LLM) | **15/15 완주**, 품질 게이트 통과 14/15(TSLA는 CEO 보수 "—"·XBRL nil → 보수 안건 Tier 1) | 11-27 PR #103, #30 코멘트 |
-| 데모 캐시 | **15/15** 파일, Streamlit 캐시 모드 렌더 예외 0 | 11-27 PR #103, #34 코멘트 |
-| 누수 방지·수치 교란 검증 | 누수 **0/15**, 품질 게이트 15/15 보존, 교란 13/13 원문·사실 동기화 | 11-29 PR #127 |
+| 파일럿 15곳 실 LLM 완주 및 배포 번들 | **15/15 완주**(12-16 `AMZN·MRVL·MU` 보수안 3/3 일치), 배포 웹 실제 번들 **9곳**(`AMZN·LLY·MRVL·MU·NVDA·ORCL·PANW·TSLA·WFC`, `1.63 MB`, 한국어 100%) | 12-16 PR #258·#259, 12-17 PR #271 |
+| 누수 방지·수치 교란 검증 | 파일럿 누수 **0/15**(임원 단독 성·대칭 감사 포함), 품질 게이트 15/15 보존, 교란 13/13 원문·사실 동기화 | 11-29 PR #127, 12-15 PR #247 |
 | L2-COMP-01 실데이터 발동 | PvP TSR 추출 65/67 보수 안건(구 30% 기준 **11/106곳**·파일럿 2/15; 20% 보정 후 파일럿 **3/15**) | 12-02 PR #135·#143 |
 | #17 L2 임계값 역추정 (2024~25) | 결합 278건(반대 40) · 최고 F1 YoY **≥20.0%** (F1 24.39%, Recall 25.0%, 표시 15.11%) `config/rules.yaml` v0.3.0 반영 | 12-02 PR #143, #17 코멘트 |
 | B0~B3·B2′ 포착률·검토량·근거 지지율 | **미측정 — 실 LLM 본실험(#31·#32·#33) 대기** | — |
@@ -104,7 +114,7 @@ uv run python -m eval.report run --batch-dir data/cache/batch_eval --targets dat
 - 병렬 작업: 서로 독립인 이슈를 별도 git worktree의 하위 에이전트에게 나눠 맡기고, 사람이 결과 PR을 확인
 
 **검증 방식**
-- 완료 기준은 명령으로 확인합니다. CI(`ruff`·`pytest`·gitleaks·담당 파일 검사)가 빨간불이면 머지하지 않습니다.
+- 완료 기준은 명령으로 확인합니다. CI(`ruff`·`pytest` 1,067개·`gitleaks`)가 빨간불이면 머지하지 않습니다. (폴더별 담당 파일 검사는 PR #245로 공동 소유 전환 시 제거)
 - 단위 테스트에서 LLM·SEC 네트워크는 Mock/오프라인 캐시로 대체하고, 실원문 발췌를 회귀 테스트로 고정합니다.
 - 추출 정확도는 사람이 원문을 직접 대조해 만든 정답 라벨(`verified_by_human=true`)로 채점합니다.
 - 판단이 들어간 규칙(분모 정의, 모름 처리 등)은 `docs/decisions.md`에 한 줄씩 남기고, 라벨 기준·규칙 임계값·머지는 사람이 결정합니다.
