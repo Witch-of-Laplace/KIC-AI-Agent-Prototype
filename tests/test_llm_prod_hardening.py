@@ -16,7 +16,14 @@ from kic_proxy_agent.engine.tier_engine import RuleEngine
 from kic_proxy_agent.graph.agenda_graph import _select_majority_draft, build_agenda_graph
 from kic_proxy_agent.llm import ModelRole, RawLLMResponse, RealAgentLLMClient
 from kic_proxy_agent.llm import client as llm_client
-from kic_proxy_agent.llm.runtime import is_retryable_llm_error, openai_caller, strip_json_fence
+from kic_proxy_agent.llm.runtime import (
+    DEFAULT_MODELS,
+    anthropic_caller,
+    estimate_cost,
+    is_retryable_llm_error,
+    openai_caller,
+    strip_json_fence,
+)
 from kic_proxy_agent.tools.memory import LocalJsonMemoryStore
 from kic_proxy_agent.tools.sec_ingest import SampleSecProvider
 
@@ -241,3 +248,48 @@ def test_openai_caller_reuses_client_and_legacy_stub_removed(
     assert sent[0]["max_tokens"] == 512 and sent[0]["response_format"] == {"type": "json_object"}
     assert sent[1]["max_completion_tokens"] == 512 and "temperature" not in sent[1]
     assert not hasattr(llm_client, "RealAgentLLMClient")
+
+
+def test_anthropic_caller_sonnet55_params_stop_reason_and_pricing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#270: Sonnet 5.5 기본 모델·단가, temperature 제거, thinking/effort·stop_reason 검증."""
+    assert DEFAULT_MODELS[ModelRole.CLAUDE] == "claude-sonnet-5-5"
+    usd, krw = estimate_cost("claude-sonnet-5-5", 1_000_000, 1_000_000, usd_to_krw=1400.0)
+    assert usd == 12.0 and krw == 16800.0
+
+    inits: list[dict[str, Any]] = []
+    sent: list[dict[str, Any]] = []
+    stop_queue = ["end_turn", "max_tokens", "refusal"]
+
+    class _FakeAnthropic:
+        def __init__(self, **kw: Any) -> None:
+            inits.append(kw)
+            self.messages = self
+
+        def create(self, **kw: Any) -> Any:
+            sent.append(kw)
+            return types.SimpleNamespace(
+                stop_reason=stop_queue.pop(0),
+                content=[
+                    types.SimpleNamespace(type="thinking", thinking="internal", text="ignore"),
+                    types.SimpleNamespace(type="text", text='{"ok": true}'),
+                ],
+                usage=types.SimpleNamespace(input_tokens=120, output_tokens=45),
+            )
+
+    monkeypatch.setitem(sys.modules, "anthropic", types.SimpleNamespace(Anthropic=_FakeAnthropic))
+    caller = anthropic_caller("sk-ant-test", timeout=45.0)
+    resp = caller("claude-sonnet-5-5", "Return JSON.", "{}", 0.2, 2048)
+
+    assert len(inits) == 1 and inits[0] == {"api_key": "sk-ant-test", "timeout": 45.0}
+    assert "temperature" not in sent[0]
+    assert sent[0]["max_tokens"] == 4096
+    assert sent[0]["thinking"] == {"type": "between_tools"}
+    assert sent[0]["output_config"] == {"effort": "low"}
+    assert resp.text == '{"ok": true}' and resp.input_tokens == 120 and resp.output_tokens == 45
+
+    for expected_reason in ("max_tokens", "refusal"):
+        with pytest.raises(ValueError, match=expected_reason) as exc_info:
+            caller("claude-sonnet-5-5", "Return JSON.", "{}", 0.0, 2048)
+        assert not is_retryable_llm_error(exc_info.value)

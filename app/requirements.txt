@@ -9,3 +9,7 @@ langgraph==1.2.25
 langchain-core==1.8.5
 # 로그인(선택, #267): Secrets에 [auth]를 넣었을 때만 쓰인다
 authlib==1.9.11
+# 실제 LLM 분석(선택, #270): KIC_APP_LLM=real과 키를 켰을 때만 쓰인다
+anthropic==2.21.0
+openai==3.71.0
+httpx==0.29.0

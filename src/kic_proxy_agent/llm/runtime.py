@@ -35,7 +35,7 @@ class ModelRole(StrEnum):
 
 
 DEFAULT_MODELS: dict[ModelRole, str] = {
-    ModelRole.CLAUDE: "claude-sonnet-4-5-20250929",
+    ModelRole.CLAUDE: "claude-sonnet-5-5",
     ModelRole.GPT: "gpt-4o",
     ModelRole.MINI: "gpt-4o-mini",
 }
@@ -78,6 +78,7 @@ DEFAULT_PRICING_USD_PER_1M: dict[str, tuple[float, float]] = {
     "claude-opus-4-5": (5.00, 25.00),
     "claude-opus-4": (15.00, 75.00),
     "claude-opus": (15.00, 75.00),
+    "claude-sonnet-5-5": (2.00, 10.00),
     "claude-sonnet-4-5-20250929": (3.00, 15.00),
     "claude-sonnet": (3.00, 15.00),
     "claude-3-7-sonnet": (3.00, 15.00),
@@ -394,12 +395,22 @@ class LangfuseTracer:
             return
 
 
-def anthropic_caller(api_key: str, *, timeout: float = DEFAULT_TIMEOUT_SEC) -> ProviderCaller:
-    """Anthropic SDK(Claude) 호출 래퍼 (lazy import + 클라이언트 연결 재사용·타임아웃)."""
+DEFAULT_ANTHROPIC_MIN_MAX_TOKENS = 4096
+
+
+def anthropic_caller(
+    api_key: str,
+    *,
+    timeout: float = DEFAULT_TIMEOUT_SEC,
+    min_max_tokens: int = DEFAULT_ANTHROPIC_MIN_MAX_TOKENS,
+    thinking_type: str = "between_tools",
+    effort: str = "low",
+) -> ProviderCaller:
+    """Anthropic SDK(Claude) 호출 래퍼 (lazy import + 연결 재사용·Sonnet 5.5 파라미터·중단 검증)."""
     client: Any = None
     lock = threading.Lock()
 
-    def _call(model: str, system: str, user: str, temp: float, max_tok: int) -> RawLLMResponse:
+    def _call(model: str, system: str, user: str, _temp: float, max_tok: int) -> RawLLMResponse:
         nonlocal client
         if client is None:
             with lock:
@@ -407,15 +418,26 @@ def anthropic_caller(api_key: str, *, timeout: float = DEFAULT_TIMEOUT_SEC) -> P
                     import anthropic  # type: ignore[import-not-found]
 
                     client = anthropic.Anthropic(api_key=api_key, timeout=timeout)
+        effective_max = max(max_tok, min_max_tokens)
+        # Sonnet 5.5는 temperature를 거부(400)하므로 넘기지 않고 thinking/effort로 제어한다 (#270)
         r = client.messages.create(
             model=model,
-            max_tokens=max_tok,
-            temperature=temp,
+            max_tokens=effective_max,
+            thinking={"type": thinking_type},
+            output_config={"effort": effort},
             system=system,
             messages=[{"role": "user", "content": user}],
         )
+        stop_reason = getattr(r, "stop_reason", None)
+        if stop_reason in ("max_tokens", "refusal"):
+            raise ValueError(
+                f"Anthropic 응답이 중단되었습니다 (stop_reason={stop_reason}, "
+                f"model={model}, max_tokens={effective_max})"
+            )
         u = r.usage
-        text = "".join(getattr(b, "text", "") for b in r.content)
+        text = "".join(
+            getattr(b, "text", "") for b in r.content if getattr(b, "type", "text") == "text"
+        )
         return RawLLMResponse(
             text,
             model,
