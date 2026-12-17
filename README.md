@@ -2,6 +2,8 @@
 
 > **등급은 조사 결과로 코드가 정하고, 결정은 사람이** — 위임장 설명서(DEF 14A)를 읽고 사람이 깊게 볼 안건만 골라 주는 AI Agent
 
+**프로토타입 바로 써 보기**: https://kic-ai-agent-voting-prototype.streamlit.app/ (로그인 없이 열립니다. 잠든 상태면 "Yes, get this app back up!"을 누르세요. 저장한 결정은 모든 방문자에게 함께 보이고 앱이 재시작되면 지워집니다.)
+
 DACON 국부펀드 KIC AI 에이전트 공모전 · 팀 독서삼매경 (김영건, 박승호)
 
 예선 기획서의 **13개 블록을 Mock으로 끝까지 관통(Walking Skeleton)** 시킨 뒤, Protocol을 유지한 채 Stub을 Real로 교체했습니다. 지금은 **실제 SEC EDGAR 공시**로 15곳 파일럿·106곳 평가 표본을 수집·추출하고, 실제 LLM 전 안건 분석 결과 9곳(`AMZN·LLY·MRVL·MU·NVDA·ORCL·PANW·TSLA·WFC`)을 배포 번들로 바로 승인·수정할 수 있습니다.

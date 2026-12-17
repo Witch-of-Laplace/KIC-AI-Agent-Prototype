@@ -44,16 +44,22 @@ Mock LLM으로 만든 나머지 실기업과 A·B사 결과는 배포에서 뺐�
 
 ## 4. 배포 (Streamlit Community Cloud)
 
+**배포 주소**: https://kic-ai-agent-voting-prototype.streamlit.app/ (2026-12-17 배포, `main` 기준. 로그인 없이 9곳 목록과 안건 열기 확인)
+
+- 12시간 동안 접속이 없으면 잠든다. 심사 전에 한 번 열어 깨워 둔다
+- 관리(로그·Reboot·Settings): share.streamlit.io에서 workspace를 `witch-of-laplace`로 바꾼다. 저장소 쓰기 권한이 있는 두 사람 모두 가능하고, 새 배포는 저장소 주인만 한다
+- 저장소 이름·소유자를 바꾸면 앱 관리 권한이 끊기므로 바꾸지 않는다
+
 저장소만으로 돈다: `app/requirements.txt`(검증한 버전 고정)와 커밋된 실제 LLM 결과 `data/demo_cache/`를 쓴다.
 환경 변수를 설정하지 않아도 된다. `KIC_DEMO_CACHE_DIR`(기본 `data/cache/demo/`)에 실제 LLM 결과가 더 있으면 함께 보인다.
 
 사람이 할 일 (계정·권한이 필요해 에이전트가 못 함):
-- [ ] 이 PR 머지 후 `main` 기준으로 배포
-- [ ] share.streamlit.io에 GitHub로 로그인하고 `Witch-of-Laplace` 조직 저장소 접근을 허용한다 (조직 소유자 승인이 필요할 수 있음)
-- [ ] Create app → 저장소 `Witch-of-Laplace/KIC-AI-Agent-Prototype`, 브랜치 `main`, Main file `app/streamlit_app.py`, Advanced settings에서 Python 3.12
-- [ ] Secrets는 로그인을 쓰지 않을 때 비워 둔다. `DATABASE_URL`·LLM API 키는 넣지 않는다. 선택적 OIDC 로그인을 켤 때만 아래 4-2절의 `[auth]` 블록을 넣는다(`redirect_uri`는 `https://<앱 주소>/oauth2callback`)
+- [x] 이 PR 머지 후 `main` 기준으로 배포
+- [x] share.streamlit.io에 GitHub로 로그인하고 `Witch-of-Laplace` 조직 저장소 접근을 허용한다 (조직 소유자 승인이 필요할 수 있음)
+- [x] Create app → 저장소 `Witch-of-Laplace/KIC-AI-Agent-Prototype`, 브랜치 `main`, Main file `app/streamlit_app.py`, Advanced settings에서 Python 3.12
+- [x] Secrets는 로그인을 쓰지 않을 때 비워 둔다. `DATABASE_URL`·LLM API 키는 넣지 않는다. 선택적 OIDC 로그인을 켤 때만 아래 4-2절의 `[auth]` 블록을 넣는다(`redirect_uri`는 `https://<앱 주소>/oauth2callback`)
 - [ ] 배포 후 확인: 목록에 번들 회사들이 보이고, 하나를 열어 안건을 저장하면 결정 이력에 뜬다
-- [ ] 앱 공개 범위(공개 또는 심사위원 초대)를 정하고 URL을 #34 코멘트에 남긴다
+- [x] 앱 공개 범위(공개 또는 심사위원 초대)를 정하고 URL을 #34 코멘트에 남긴다
 
 배포본 주의: 저장한 결정·선례(`data/runtime/app/`)는 앱 프로세스 하나를 모든 방문자가 같이 쓰고 재시작하면 지워진다. 녹화는 로컬에서 한다.
 
