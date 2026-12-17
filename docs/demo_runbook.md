@@ -130,6 +130,23 @@ server_metadata_url = "https://accounts.google.com/.well-known/openid-configurat
    ```
 5. **역할 매칭 주의**: `KIC_REVIEWERS`와 로그인을 함께 쓸 때는 표시 이름이 아니라 **확인된 이메일**로 목록을 적는다(예: `kim@example.com:approver`). 목록에 없는 로그인 계정은 열람자(`viewer`)가 된다. `secrets.toml` 문법이 깨지면 안전하게 승인이 잠긴다.
 
+## 4-3. 배포 직전 실제 LLM 켜기·끄기·비용 주의 (#270)
+
+기본 배포 상태에서는 `KIC_APP_LLM`을 비워 두어 LLM 호출을 막는다(저장된 실제 분석 승인·수정만 가능). 실시간 분석이 필요할 때만 아래 순서로 켠다.
+
+1. **사전 점검 (LLM 호출 0회)**:
+   ```bash
+   uv run python app/llm_mode.py            # 온라인 EDGAR 수집 포함 점검
+   uv run python app/llm_mode.py --offline  # 캐시만 쓸 때
+   ```
+   `KIC_APP_LLM`, 방식(`api`·`claude_cli`), 키 유무(값은 출력 금지), `anthropic`·`openai`·`httpx` 설치(또는 `claude` 실행 파일), `SEC_USER_AGENT`를 확인하고 빠진 항목이 있으면 종료 코드 `1`로 끝난다.
+2. **켜는 순서**:
+   - Anthropic·OpenAI 콘솔에서 **월/일 API 사용 한도(spending limit)**를 먼저 건다.
+   - 공개 배포 URL에서 켤 때는 외부 방문자가 새 분석을 누르지 못하게 **로그인 필수(`KIC_REQUIRE_LOGIN=1`)** 또는 비공개 초대와 함께 켠다.
+   - `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `SEC_USER_AGENT`(온라인 수집 시), `KIC_APP_LLM=real`을 설정한다. 기본 모델은 Claude `claude-sonnet-5-5`, GPT `gpt-4o`, mini `gpt-4o-mini`이며 `KIC_CLAUDE_MODEL`·`KIC_GPT_MODEL`·`KIC_MINI_MODEL`로 바꿀 수 있다.
+   - 팀과 상의한 뒤 회사 **한 곳씩** 시험한다.
+3. **끄는 법**: `KIC_APP_LLM`을 비우거나 삭제하고 앱을 재시작하면 즉시 저장된 결과 열람·승인 전용으로 돌아간다(비용 0원). API 키도 함께 제거해 두면 더 안전하다.
+
 ## 5. 장애 대응
 
 | 증상 | 조치 |
