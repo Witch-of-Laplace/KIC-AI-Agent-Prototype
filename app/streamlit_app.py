@@ -251,7 +251,11 @@ def _auth_config() -> str:
         return "off" if str(exc).startswith("No secrets found") else "broken"
     except FileNotFoundError:
         return "off"
-    ready = all(k in auth for k in AUTH_KEYS) and importlib.util.find_spec("authlib")
+    ready = (
+        hasattr(auth, "get")
+        and all(str(auth.get(k) or "").strip() for k in AUTH_KEYS)
+        and importlib.util.find_spec("authlib")
+    )
     return "on" if ready else "incomplete"
 
 

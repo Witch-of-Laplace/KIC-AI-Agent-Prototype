@@ -89,9 +89,10 @@ def test_no_auth_config_hides_button_unless_required(monkeypatch, tmp_path) -> N
 
 
 def test_incomplete_auth_keeps_app_usable(monkeypatch, tmp_path) -> None:
-    at = _open(monkeypatch, tmp_path, auth={"client_id": "x"})
-    assert "로그인" not in _labels(at)
-    assert at.sidebar.warning and at.session_state["reviewer_name"]
+    for bad in ({"client_id": "x"}, {**AUTH, "client_id": "   "}):
+        at = _open(monkeypatch, tmp_path, auth=bad)
+        assert "로그인" not in _labels(at)
+        assert at.sidebar.warning and at.session_state["reviewer_name"]
 
 
 def test_role_uses_verified_email_not_display_name(monkeypatch) -> None:
