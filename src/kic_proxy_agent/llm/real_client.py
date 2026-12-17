@@ -21,6 +21,7 @@ from pydantic import BaseModel, ValidationError
 
 from kic_proxy_agent import schemas as s
 from kic_proxy_agent.llm import claude_cli as cc
+from kic_proxy_agent.llm import gemini as gm
 from kic_proxy_agent.llm import prompts as pr
 from kic_proxy_agent.llm import runtime as rt
 from kic_proxy_agent.llm.client import (
@@ -503,7 +504,12 @@ class RealAgentLLMClient:
         backend = os.environ.get(cc.BACKEND_ENV_VAR) or dotenv_vals.get(cc.BACKEND_ENV_VAR) or ""
         self.backend = backend.strip().lower() or "api"
         use_cli = self.backend == cc.BACKEND_NAME
+        self._use_gemini = self.backend == gm.BACKEND_NAME
         defaults = cc.CLAUDE_CLI_DEFAULT_MODELS if use_cli else rt.DEFAULT_MODELS
+        # 백엔드가 부를 수 없는 모델 설정값(예: claude_cli에 gpt-4o)은 건너뛴다
+        usable: Callable[[str], bool] = cc.is_claude_model if use_cli else bool
+        if self._use_gemini:
+            defaults, usable = gm.GEMINI_DEFAULT_MODELS, gm.is_gemini_model
         self.models = {}
         for r in ModelRole:
             candidates = [
@@ -513,8 +519,7 @@ class RealAgentLLMClient:
                 os.environ.get(rt.LEGACY_MODEL_ENV_VARS[r]),
                 dotenv_vals.get(rt.LEGACY_MODEL_ENV_VARS[r]),
             ]
-            # claude_cli는 Claude 모델만 부를 수 있으므로 gpt-4o 같은 API용 설정값은 건너뛴다
-            picked = [m for m in candidates if m and (not use_cli or cc.is_claude_model(m))]
+            picked = [m for m in candidates if m and usable(m)]
             self.models[r] = picked[0] if picked else defaults[r]
         self.cache = cache or (rt.ResponseCache(cache_dir) if use_cache else None)
         self.cost_tracker = cost_tracker or rt.CostTracker(usd_to_krw=usd_to_krw)
@@ -551,12 +556,28 @@ class RealAgentLLMClient:
                 self._callers.setdefault(
                     r, cc.claude_cli_caller(timeout=cli_timeout, effort=role_effort)
                 )
+        if self._use_gemini:
+            self.retry_delay_sec = max(retry_delay_sec, gm.MIN_RETRY_DELAY_SEC)
+            gemini_key = (
+                os.environ.get(gm.API_KEY_ENV_VAR) or dotenv_vals.get(gm.API_KEY_ENV_VAR) or ""
+            ).strip()
+            for r in ModelRole if gemini_key else ():
+                self._callers.setdefault(
+                    r,
+                    gm.gemini_caller(
+                        gemini_key,
+                        timeout=max(timeout_sec, gm.DEFAULT_GEMINI_TIMEOUT_SEC),
+                        thinking_level=gm.GEMINI_THINKING_LEVELS.get(r),
+                    ),
+                )
 
     def has_live_backend(self, role: ModelRole) -> bool:
         if self.force_mock:
             return False
         if role in self._callers:
             return True
+        if self._use_gemini:  # Gemini 키가 없다고 다른 회사 키로 넘어가지 않는다
+            return False
         return bool(self._anthropic_key if role is ModelRole.CLAUDE else self._openai_key)
 
     def _resolve_caller(self, role: ModelRole) -> tuple[str, ProviderCaller]:
@@ -565,6 +586,8 @@ class RealAgentLLMClient:
             return provider, self._callers[role]
         if role in self._resolved_callers:
             return provider, self._resolved_callers[role]
+        if self._use_gemini:
+            raise RuntimeError(f"{gm.API_KEY_ENV_VAR}가 설정되지 않았습니다")
         if role is ModelRole.CLAUDE and self._anthropic_key:
             caller = rt.anthropic_caller(self._anthropic_key, timeout=self.timeout_sec)
             self._resolved_callers[role] = caller
