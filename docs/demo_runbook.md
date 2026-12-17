@@ -1,14 +1,14 @@
 # 데모 런북 (#34): 녹화·실시간 1건·배포·장애 대응
 
-화면은 2026-12-16에 새로 짰다(#260). 아래 2절 캡처는 12-02 화면이라 배치가 다르다(녹화 전에 다시 찍는다).
+화면은 2026-12-16에 개편했다(#206·#260, 좌측 메뉴 4개: **미열람 주총 목록 · 결정 이력 · 선례 · 감사 로그**). 아래 2절 캡처 이미지는 12-02 구버전 화면이라 배치가 다르므로 최종 녹화 직전에 새 화면으로 다시 찍는다.
 
 | 실행 방법 | 보이는 것 | 용도 |
 |---|---|---|
-| `streamlit run app/streamlit_app.py` (기본) | 실제 LLM 결과만: `data/demo_cache/*.json.gz`(AMZN·MRVL·MU). 열면 바로 승인·수정할 수 있고 새 분석은 잠긴다 | 배포·시연 |
-| `KIC_APP_LLM=real` | 위 + 새 주총 분석·다시 조사 (실제 LLM 호출) | 운영 |
+| `streamlit run app/streamlit_app.py` (기본) | 실제 LLM 결과만: `data/demo_cache/*.json.gz` **9곳**(`AMZN·LLY·MRVL·MU·NVDA·ORCL·PANW·TSLA·WFC`, `#259·#271`). 열면 LLM 호출 없이 바로 승인·수정할 수 있고 새 분석은 잠긴다 | 배포·시연 |
+| `KIC_APP_LLM=real` | 위 + 새 주총 분석·다시 조사 (실제 LLM 호출, 사전 점검 `python app/llm_mode.py`) | 운영 |
 | `KIC_APP_LLM=mock` | 가상 A사·B사 + Mock LLM (LLM·SEC·DB 없이 돈다). 실제 결과는 섞지 않는다 | 개발·테스트, 녹화 시나리오 1~5 |
 
-화면 순서: 미열람 주총 목록 → 회사 줄 클릭 → 안건마다 사유를 쓰고 저장 → 모두 저장하면 결재 요약·투표 지시 파일 → 결정 이력에서 안건을 눌러 수정.
+화면 순서: **미열람 주총 목록** → 회사 줄 클릭 → 안건 번호순 4단 카드(한국어 초록·핵심 판단·근거 원문) 확인 후 사유를 쓰고 저장 → 모두 저장하면 결재 요약·투표 지시 CSV·N-PX XML 초안 → **결정 이력**에서 끝난 안건을 눌러 수정(앞 결정은 해시 체인 **감사 로그**에 보존).
 
 ## 1. 준비 (녹화 PC)
 
@@ -34,9 +34,9 @@ KIC_APP_LLM=mock uv run streamlit run app/streamlit_app.py
 | 5b | 4건 모두 저장 | Block 13 결재 요약(대행사 가상 권고 차이·원문 위치·N-PX 사후 비교)과 투표 지시 CSV. **CSV는 대행사 플랫폼 업로드용 파일일 뿐 투표를 제출하지 않는다** | ![결재 요약](demo/03_acorp_deliverable.png) |
 | 5c | 사이드바 'B사 (BetaSemi Inc — 후속 기업)' → **주총 분석 시작** | A사에서 확정한 선례(PREC-2026-ACRP-…)를 B사 초안이 인용하고, 보수안 반대 ↔ 보수위원장 찬성 모순을 Synthesis가 잡는다 | ![B사](demo/04_bcorp_precedent.png) |
 
-이어서 실기업 결과(`KIC_APP_LLM` 없이 다시 실행): 목록에서 AMZN·MRVL·MU를 연다. 모두 **실제 LLM 결과**(2026-12-16)다.
+이어서 실기업 결과(`KIC_APP_LLM` 없이 다시 실행): **미열람 주총 목록**에서 실제 LLM 결과 **9곳**(`AMZN·LLY·MRVL·MU·NVDA·ORCL·PANW·TSLA·WFC`) 중 1~2곳을 열어 안건 한국어 초록·4단 카드·결정 저장 후 **결정 이력**에서 수정하는 흐름을 시연한다.
 
-Mock LLM으로 만든 나머지 실기업 12곳과 A·B사 결과는 배포에서 뺐고 테스트용으로 `tests/fixtures/demo_cache/`에만 있다. 같은 주총의 실제 LLM 결과를 만들면 번들에 추가한다.
+Mock LLM으로 만든 나머지 실기업과 A·B사 결과는 배포에서 뺐고 테스트용으로 `tests/fixtures/demo_cache/`에만 있다.
 
 ## 3. 실시간 1건
 
@@ -159,5 +159,5 @@ server_metadata_url = "https://accounts.google.com/.well-known/openid-configurat
 ## 6. 녹화 (사람)
 
 - [ ] 1절 준비 후 2절 순서로 5~7분 녹화 (Win+G 또는 OBS, 1440×900 이상)
-- [ ] 마지막에 실제 결과(AMZN·MRVL·MU) 30초
+- [ ] 마지막에 실제 결과(배포 번들 9곳 중 대표 1~2곳 + 결정 이력 수정) 30초
 - [ ] 결재 요약 MD·CSV 다운로드 파일을 함께 보관하고, 영상·파일 위치를 #34에 남긴다

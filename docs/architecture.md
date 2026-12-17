@@ -1,6 +1,6 @@
 # KIC 의결권 직접 행사 지원 Agent — 시스템 아키텍처 및 기술 설계 문서
 
-> 기준: `main` `fd1514e` (2026-12-16). 구조·스키마·숫자는 저장소 코드와 기록(`README.md`, `docs/decisions.md`, PR 본문)에서 확인한 것만 적었습니다. 확인할 수 없는 항목은 `[작성 필요]`로 남겼습니다.
+> 기준: `main` `287f31b` (2026-12-17). 구조·스키마·숫자는 저장소 코드와 기록(`README.md`, `docs/decisions.md`, `docs/log/`, PR 본문)에서 확인한 것만 적었습니다. 확인할 수 없는 항목은 `[작성 필요]`로 남겼습니다.
 
 ---
 
@@ -11,7 +11,7 @@
 
 | 항목 | 내용 |
 |---|---|
-| 개발 기간 | `[작성 필요: 2026.XX ~ 2026.XX]` |
+| 개발 기간 | `2026-11-24 ~ 2026-12-17` (진행 중, `docs/log/` 일일 기록 기준 · 최종 제출 2026-12-22 10:00) |
 | 인원 | 2명 (팀 독서삼매경: 김영건, 박승호). 처음에는 블록별로 나눠 맡았고, PR #245부터 모든 파일을 함께 관리 |
 | 대회 | DACON 국부펀드 KIC AI 에이전트 공모전 |
 
@@ -42,9 +42,9 @@
 | 계층 | 쓰는 것 | 고른 이유 |
 |---|---|---|
 | **Core** | Python 3.12, Pydantic v2, PyYAML, 표준 라이브러리(`html.parser`, `urllib`, `concurrent.futures`) | 모든 블록의 입출력·체크포인트·LLM 응답을 하나의 Pydantic 모델로 검증합니다. 파서와 SEC 클라이언트는 표준 라이브러리로 만들어 설치 문제를 줄였습니다 |
-| **AI** | LangGraph, Anthropic·OpenAI SDK, Claude Code CLI, 자체 하이브리드 검색(BM25 + 문자 3-gram, 선택적 dense) | LangGraph로 "다시 찾기·다시 쓰기" 반복과 사람 승인 대기(`interrupt()`)를 상태 머신으로 표현합니다. LLM은 `AgentLLMClient` 인터페이스 하나로 API·구독 CLI·Mock을 바꿔 끼웁니다 |
-| **저장소** | PostgreSQL 16 + pgvector, `langgraph-checkpoint-postgres`, 로컬 JSON/JSONL | `DATABASE_URL`이 있으면 Postgres, 없으면 로컬 파일을 씁니다. 같은 인터페이스라 테스트·데모는 DB 없이, 운영은 DB로 돕니다 |
-| **UI·인프라** | Streamlit, Docker Compose, uv, pytest, ruff, GitHub Actions(gitleaks·ruff·pytest) | 승인 화면을 Python 하나로 만들고, 공시 감지 워커(`app/queue_worker.py`)는 cron으로 돌립니다. CI가 비밀값·형식·테스트를 매번 검사합니다 |
+| **AI** | LangGraph, Anthropic(`claude-sonnet-5-5`)·OpenAI SDK, Claude Code CLI, 자체 하이브리드 검색(BM25 + 문자 3-gram, 선택적 dense) | LangGraph로 "다시 찾기·다시 쓰기" 반복과 사람 승인 대기(`interrupt()`)를 상태 머신으로 표현합니다. LLM은 `AgentLLMClient` 인터페이스 하나로 API·구독 CLI·Mock을 바꿔 끼우며, 한국어 재작성(`korean_text.py`)·실행 관측(`metering.py`)·0원 점검 CLI(`app/llm_mode.py`)를 둡니다 |
+| **저장소** | PostgreSQL 16 + pgvector, `langgraph-checkpoint-postgres`, 로컬 JSON/JSONL | `DATABASE_URL`이 있으면 Postgres, 없으면 로컬 파일을 씁니다. 감사 로그는 SHA-256 해시 체인(`audit_chain.py`)과 Postgres 트랜잭션 잠금(`pg_advisory_xact_lock`)으로 변조·분기를 막습니다 |
+| **UI·인프라** | Streamlit(메뉴 4개·한국어 초록), Authlib(선택적 OIDC 로그인), Docker Compose, uv, pytest, ruff, GitHub Actions(gitleaks·ruff·pytest) | 승인 화면·역할 분리·Tier 1 2인 결재·알림을 Python 하나로 구성하고, 공시 감지 워커(`app/queue_worker.py`)는 cron으로 돌립니다. CI가 비밀값·형식·1,067개 테스트를 매번 검사합니다 |
 
 ---
 
@@ -133,8 +133,9 @@ flowchart TD
 | SEC 접속 제한 | 초당 10건 제한, 429·5xx는 3회까지 재시도, `sec.gov`만 허용 | `ingest/edgar_client.py` |
 | 캐시가 깨지거나 바뀌었는지 모름 | 받은 원문마다 sha256 지문을 저장하고 읽을 때 대조. 불일치하면 다시 받거나 오프라인에서는 오류 (PR #239) | `ingest/edgar_client.py` |
 | 같은 공시가 다시 올라옴 | 접수번호와 원문 해시를 함께 봐서 같은 내용 재공시는 건너뛰고, 같은 번호인데 내용이 바뀌면 멈춤 (PR #239) | `ingest/proxy_queue.py` |
-| LLM 비용·한도 | 같은 요청은 캐시로 재사용, 한도에 걸리면 안전하게 멈춘 뒤 이어서 실행 | `llm/` |
+| LLM 비용·한도·모델 변경 | 같은 요청은 캐시로 재사용, 한도에 걸리면 안전하게 멈춤. API는 Sonnet 5.5(`thinking="between_tools"`, `effort="low"`, `stop_reason` 차단)와 `app/llm_mode.py` 0원 점검 CLI 지원 (PR #272) | `llm/runtime.py`, `app/llm_mode.py` |
 | 헛도는 재검색 | 감사가 이미 받은 근거를 다시 달라고 하면 LLM 없이 먼저 검색해 보고, 새 문서가 없으면 재검색을 건너뜀 (PR #242) | `graph/agenda_graph.py` |
+| 감사 로그 변조·동시성·권한 통제 | SHA-256 해시 체인 + Postgres `pg_advisory_xact_lock`, 역할 분리(`approver`·`author`·`viewer`), Tier 1 2인 결재, 선택적 OIDC 로그인·이메일 대조, 승인 대기 알림 (PR #251~#256, #269) | `engine/audit_chain.py`, `engine/approval.py`, `engine/notify.py`, `app/streamlit_app.py` |
 
 ---
 
@@ -313,9 +314,9 @@ erDiagram
 |---|---|
 | N-PX 안건 매칭 (사람 검수 100건) | 97/100 |
 | 2026 N-PX 미국 620사 공시 감지율 | 74.7% → **87.3%** (PR #237) |
-| 누수 방지 검증 / 수치 교란 동기화 | 누수 0/15 / 13/13 |
-| 파일럿 15곳 중 실제 LLM 검증 | 15/15 (마지막 3곳 AMZN·MRVL·MU는 2026-12-16) |
-| 13개 블록 실데이터 완주 | 15/15, CI(ruff·gitleaks·pytest) 통과 |
+| 누수 방지 검증 / 수치 교란 동기화 | 누수 0/15 (임원 단독 성 마스킹·대칭 감사 포함, PR #247) / 13/13 |
+| 파일럿 15곳 실제 LLM 검증 및 배포 번들 | 15/15 완주 (마지막 3곳 AMZN·MRVL·MU 2026-12-16, PR #258), 배포 웹 실제 번들 **9곳** (`1.63 MB`, 한국어 100%, PR #259·#271) |
+| 13개 블록 실데이터 완주 · 자동 검증 | 15/15, CI(`ruff`·`gitleaks`·`pytest` **1,067 passed**) 통과 |
 
 **아직 없는 숫자**
 - `[작성 필요: 평가 106곳 본실험 B0~B3·B2′ 반대 포착률(목표 90% 이상), 사람 검토량(목표 60% 이하, Tier 1 20% 이하), B3 vs B2′ McNemar p-value, 소거 실험 4종, 비용 절감률]`
