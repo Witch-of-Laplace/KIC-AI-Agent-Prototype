@@ -11,3 +11,5 @@ build/
 data/runtime/
 outputs/
 data/cache/
+# 로그인 비밀값 (#267)
+.streamlit/secrets.toml

@@ -11,6 +11,8 @@ COPY src ./src
 RUN uv pip install --system --no-cache -e ".[ui,db,sec,llm]"
 
 COPY app ./app
+# 화면 색·글꼴. 로그인 비밀값(secrets.toml)은 이미지에 넣지 않고 실행할 때 연결한다
+COPY .streamlit/config.toml ./.streamlit/config.toml
 COPY config ./config
 COPY data/samples ./data/samples
 COPY data/demo_cache ./data/demo_cache

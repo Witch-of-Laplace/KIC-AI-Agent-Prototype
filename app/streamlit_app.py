@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import html
+import importlib.util
 import os
 import re
 import sys
@@ -232,16 +233,47 @@ def _running_jobs() -> None:
         st.info(f"분석 중: {label} · {job.status} · {job.last_step}")
 
 
+AUTH_KEYS = ("redirect_uri", "cookie_secret", "client_id", "client_secret", "server_metadata_url")
+REQUIRE_LOGIN_ENV = "KIC_REQUIRE_LOGIN"
+
+
 def _auth_config() -> str:
-    """`.streamlit/secrets.toml`의 [auth] 상태: "off"(파일·섹션 없음) / "on" / "broken"."""
+    """로그인 설정(`.streamlit/secrets.toml`의 [auth]) 상태.
+
+    "off" 설정 없음 / "on" 쓸 수 있음 / "incomplete" 빠진 값·라이브러리 있음 / "broken" 파일을 못 읽음.
+    """
     try:
-        has_auth = "auth" in st.secrets
+        if "auth" not in st.secrets:
+            return "off"
+        auth = st.secrets["auth"]
     except StreamlitSecretNotFoundError as exc:  # FileNotFoundError의 하위 클래스라 먼저 잡는다
         # 파일이 없을 때와 TOML 오류를 같은 예외로 낸다: 오류면 로그인 없이 승인되지 않게 잠근다
         return "off" if str(exc).startswith("No secrets found") else "broken"
     except FileNotFoundError:
         return "off"
-    return "on" if has_auth else "off"
+    ready = (
+        hasattr(auth, "get")
+        and all(str(auth.get(k) or "").strip() for k in AUTH_KEYS)
+        and importlib.util.find_spec("authlib")
+    )
+    return "on" if ready else "incomplete"
+
+
+def _login_required() -> bool:
+    """KIC_REQUIRE_LOGIN=1이면 로그인한 사람만 결정을 저장한다. 기본은 로그인 없이도 모두 쓴다 (#267)."""
+    return os.environ.get(REQUIRE_LOGIN_ENV, "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def _login_name(user) -> str | None:
+    """로그인 계정에서 담당자 이름을 정한다.
+
+    표시 이름은 본인이 마음대로 바꿀 수 있어, 역할 목록(KIC_REVIEWERS)이 있으면 확인된 메일로만 대조한다.
+    목록이 없으면 이름을 쓴다(결정 이력에 메일이 드러나지 않게).
+    """
+    email = user.get("email") if user.get("email_verified") is not False else None
+    if (os.environ.get(REVIEWERS_ENV) or "").strip():
+        return email or user.get("sub")
+    return user.get("name") or email or user.get("sub")
 
 
 ROLE_KO = {VIEWER: "열람자", "author": "작성자", APPROVER: "승인자"}
@@ -259,28 +291,34 @@ def _role_of(name: str | None) -> str | None:
 
 
 def _reviewer_sidebar() -> str | None:
-    """승인·감사 로그·CSV에 남을 담당자 (#183). 로그인을 켰는데 안 했으면 None → 승인 잠금."""
-    auth = _auth_config()
+    """승인·감사 로그·CSV에 남을 담당자 (#183). None이면 저장이 잠긴다.
+
+    로그인은 선택이다 (#267): 로그인하면 그 계정이 담당자, 아니면 목록에서 고른다.
+    """
+    auth, required = _auth_config(), _login_required()
     if auth == "broken":
         st.error("secrets.toml을 읽지 못했습니다. 고치기 전에는 승인을 저장할 수 없습니다.")
         return None
-    if auth == "on":
-        try:
-            import authlib  # noqa: F401  st.login이 쓰는 OIDC 라이브러리
-        except ImportError:
-            st.error("로그인을 켰지만 Authlib이 없습니다: `uv pip install Authlib>=1.3.2`")
-            return None
-        if not st.user.is_logged_in:
-            st.button("로그인", on_click=st.login)
-            st.caption("로그인해야 승인을 저장할 수 있습니다.")
-            return None
-        name = st.user.get("name") or st.user.get("email") or st.user.get("sub")
-        if not name:
+    if auth == "on" and st.user.is_logged_in:
+        name = _login_name(st.user)
+        if name:
+            st.text(
+                f"{name} 님으로 로그인했습니다."
+            )  # 이름은 바깥에서 온 값: 서식으로 해석하지 않는다
+            st.caption(f"승인 담당자로 기록됩니다. 역할: {ROLE_KO.get(_role_of(name) or '', '')}")
+        else:
             st.error("로그인 정보에 이름·메일이 없어 담당자를 정할 수 없습니다.")
-            return None
-        st.caption(f"{name} (로그인)")
-        st.button("로그아웃", on_click=st.logout)
+        st.button("로그아웃", on_click=st.logout, icon=":material/logout:", width="stretch")
         return name
+    if auth == "on":
+        st.button("로그인", on_click=st.login, icon=":material/login:", width="stretch")
+    elif required or auth == "incomplete":
+        st.warning("로그인 설정이 없거나 빠진 값이 있어 로그인할 수 없습니다.")
+    if required:
+        st.caption("로그인해야 결정을 저장할 수 있습니다. 보기는 로그인 없이 됩니다.")
+        return None
+    if auth == "on":
+        st.caption("로그인하지 않아도 모든 기능을 쓸 수 있습니다.")
     options = reviewer_options(os.environ.get(REVIEWERS_ENV))
     keep = st.session_state.get("reviewer_pick")  # 캐시 모드에 다녀와도 고른 담당자를 유지
     picked = st.selectbox(

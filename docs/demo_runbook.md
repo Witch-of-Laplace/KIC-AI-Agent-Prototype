@@ -51,8 +51,8 @@ Mock LLM으로 만든 나머지 실기업 12곳과 A·B사 결과는 배포에�
 - [ ] 이 PR 머지 후 `main` 기준으로 배포
 - [ ] share.streamlit.io에 GitHub로 로그인하고 `Witch-of-Laplace` 조직 저장소 접근을 허용한다 (조직 소유자 승인이 필요할 수 있음)
 - [ ] Create app → 저장소 `Witch-of-Laplace/KIC-AI-Agent-Prototype`, 브랜치 `main`, Main file `app/streamlit_app.py`, Advanced settings에서 Python 3.12
-- [ ] Secrets는 비워 둔다. `DATABASE_URL`·API 키를 넣으면 Postgres·실 LLM 경로를 타므로 넣지 않는다
-- [ ] 배포 후 확인: 목록에 AMZN·MRVL·MU가 보이고, 하나를 열어 안건을 저장하면 결정 이력에 뜬다
+- [ ] Secrets는 로그인을 쓰지 않을 때 비워 둔다. `DATABASE_URL`·LLM API 키는 넣지 않는다. 선택적 OIDC 로그인을 켤 때만 아래 4-2절의 `[auth]` 블록을 넣는다(`redirect_uri`는 `https://<앱 주소>/oauth2callback`)
+- [ ] 배포 후 확인: 목록에 번들 회사들이 보이고, 하나를 열어 안건을 저장하면 결정 이력에 뜬다
 - [ ] 앱 공개 범위(공개 또는 심사위원 초대)를 정하고 URL을 #34 코멘트에 남긴다
 
 배포본 주의: 저장한 결정·선례(`data/runtime/app/`)는 앱 프로세스 하나를 모든 방문자가 같이 쓰고 재시작하면 지워진다. 녹화는 로컬에서 한다.
@@ -103,7 +103,32 @@ docker compose exec -T app python -m kic_proxy_agent.ingest kic
 SEC_USER_AGENT="이름 이메일" uv run python -m kic_proxy_agent.ingest queue --since 2026-01-01 --top 20
 ```
 
-로그인(OIDC)을 켜려면 `.streamlit/secrets.toml`에 `[auth]`를 넣고 이미지에 Authlib을 추가한다 (#183, 기본은 꺼짐).
+## 4-2. 선택적 OIDC 로그인 설정 (#267)
+
+로그인은 선택 기능이다(기본 꺼짐). 심사위원 등 계정이 없는 방문자도 로그인 없이 모든 기능을 쓸 수 있고, 로그인하면 그 계정이 승인 담당자로 기록된다. `KIC_REQUIRE_LOGIN=1`을 켜면 로그인한 사람만 결정을 저장할 수 있다(열람은 계속 공개).
+
+1. **Google Cloud Console OAuth 클라이언트 생성**: 웹 애플리케이션용 OAuth 2.0 클라이언트를 만들고 승인된 리디렉션 URI에 로컬 `http://localhost:8501/oauth2callback`, 배포 `https://<앱 주소>/oauth2callback`을 등록한다.
+2. **로컬 비밀값 파일 (`.streamlit/secrets.toml`, 커밋 금지)**:
+
+```toml
+[auth]
+redirect_uri = "http://localhost:8501/oauth2callback"
+cookie_secret = "길고-무작위인-문자열"
+client_id = "구글에서-받은-값"
+client_secret = "구글에서-받은-값"
+server_metadata_url = "https://accounts.google.com/.well-known/openid-configuration"
+```
+
+3. **Streamlit Community Cloud**: 앱 Settings → Secrets에 같은 `[auth]` 블록을 넣되 `redirect_uri`만 배포 주소(`https://<앱 주소>/oauth2callback`)로 바꾼다.
+4. **Docker 운영 실행**: `Authlib`은 이미지에 이미 설치되어 있고, `.streamlit/secrets.toml`은 보안상 이미지에 포함하지 않는다(`.dockerignore`). 실행 시 호스트 파일을 읽기 전용 볼륨으로 마운트한다:
+   ```yaml
+   # docker-compose.override.yml (커밋 금지)
+   services:
+     app:
+       volumes:
+         - ./.streamlit/secrets.toml:/app/.streamlit/secrets.toml:ro
+   ```
+5. **역할 매칭 주의**: `KIC_REVIEWERS`와 로그인을 함께 쓸 때는 표시 이름이 아니라 **확인된 이메일**로 목록을 적는다(예: `kim@example.com:approver`). 목록에 없는 로그인 계정은 열람자(`viewer`)가 된다. `secrets.toml` 문법이 깨지면 안전하게 승인이 잠긴다.
 
 ## 5. 장애 대응
 
