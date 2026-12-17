@@ -57,11 +57,15 @@ def test_list_shows_only_real_results_and_no_mock(app) -> None:
 
 
 def test_mock_bundles_are_filtered_even_if_placed_in_cache_dir(monkeypatch, tmp_path) -> None:
+    shutil.copy(MOCK_BUNDLES / "acorp.json.gz", tmp_path)
     shutil.copy(MOCK_BUNDLES / "real_TSLA.json.gz", tmp_path)
     (tmp_path / "broken.json").write_text("{", encoding="utf-8")
     monkeypatch.setenv("KIC_DEMO_CACHE_DIR", str(tmp_path))
-    tickers = {s.record.ticker for s in saved_results.saved_meetings()}
-    assert "TSLA" not in tickers and {"AMZN", "MRVL", "MU"} <= tickers
+    found = saved_results.saved_meetings()
+    tickers = {s.record.ticker for s in found}
+    assert all(s.path.parent != tmp_path for s in found)
+    assert "ACRP" not in tickers
+    assert {"AMZN", "LLY", "MRVL", "MU", "NVDA", "ORCL", "PANW", "TSLA", "WFC"} <= tickers
 
 
 @pytest.mark.parametrize("ticker", ["AMZN", "MRVL", "MU"])
