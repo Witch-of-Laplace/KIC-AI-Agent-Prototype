@@ -178,7 +178,7 @@ def _render_queue() -> None:
                     "사유": (
                         i.error
                         or (f"같은 원문 이미 분석: {i.duplicate_of}" if i.duplicate_of else "")
-                    )[:60],
+                    )[:160],
                 }
                 for i in show
             ],
@@ -188,7 +188,7 @@ def _render_queue() -> None:
         lock = QueueLock(_runtime_dir() / LOCK_FILE)
         busy = lock.held()
         if busy:
-            st.caption("다른 곳(하루 한 번 도는 워커 등)에서 대기열을 분석 중입니다.")
+            st.caption("지금 공시를 찾거나 분석하는 중입니다. 끝나면 남은 건을 이어서 분석할 수 있습니다.")
         offline = st.checkbox("캐시만 사용 (네트워크 없음)", value=True, key="queue_offline")
         n = min(len(pending), QUEUE_BATCH)
         if (
