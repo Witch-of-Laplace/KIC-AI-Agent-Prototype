@@ -26,6 +26,7 @@ sys.path.insert(0, str(ROOT / "app"))
 
 import streamlit as st
 from abstract import agenda_abstract
+from agent_trace import render_agent_trace, render_meeting_summary
 from auto_analyze import (
     SCAN_LABEL,
     daily_limit,
@@ -1222,6 +1223,7 @@ def _render_state(graph, cfg, state) -> None:
     )
     if is_fictional_sample(meeting):
         st.caption("가상 샘플 회사입니다. SEC에 원문이 없어 원문 위치에는 링크를 걸지 않습니다.")
+    render_meeting_summary(state, st.session_state.get("run"))  # Agent가 한 일 요약 (#35)
 
     # 안건 번호 순서(1A → 1B → 2 → 3). Tier는 나누는 기준이 아니라 카드 머리의 배지다 (#206)
     results = order_results(state["agenda_results"].values())
@@ -1287,6 +1289,7 @@ def _render_state(graph, cfg, state) -> None:
                 _render_abstract(res, wid)
                 _render_key_numbers(meeting, res)
                 _render_arguments(meeting, res)
+                render_agent_trace(res, agendas)  # 계획·조사·감사·재계획 (#35)
             with col2, st.container(key=f"decide_{_css_key(wid)}"):
                 _render_decision(graph, cfg, state, res, wid)
 
