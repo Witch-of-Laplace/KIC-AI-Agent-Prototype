@@ -107,3 +107,15 @@ def test_queue_button_says_how_many_of_all_waiting(monkeypatch, tmp_path: Path) 
 def test_real_mode_queue_goes_online_by_default(monkeypatch, tmp_path: Path) -> None:
     at = _app(monkeypatch, tmp_path, 1, KIC_APP_LLM="real", SEC_USER_AGENT="Dokseo Team a@b.ac.kr")
     assert at.checkbox(key="queue_offline").value is False
+
+
+def test_direct_run_does_not_hide_changed_source(tmp_path: Path) -> None:
+    """원문이 바뀌어 실패한 항목(지문 H1)은 다른 원문(H2)을 읽은 티커 분석으로 덮지 않는다."""
+    q = _queue(tmp_path, _item(ACC))
+    q.update(ACC, status=FAILED, filing_hash="h1", error="원문이 바뀌었습니다")
+    assert (
+        q.record_direct_run(cik="1234567", meeting_id=MEETING, filing_hash="h2", thread_id="t2")
+        == []
+    )
+    item = q.items()[0]
+    assert item.status == FAILED and item.filing_hash == "h1" and item.error

@@ -307,6 +307,8 @@ class ProxyQueue:
                 )
                 if not (same_filing or same_source):
                     continue
+                if item.filing_hash and item.filing_hash != filing_hash:
+                    continue  # 원문이 바뀌었거나 확인 못 함: 사람 확인(check_source)을 건너뛰지 않는다
                 items[n] = QueueItem(
                     **{
                         **asdict(item),
