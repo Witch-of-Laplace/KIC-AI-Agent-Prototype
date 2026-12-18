@@ -113,7 +113,12 @@ button[data-testid="stBaseButton-tertiary"] { color: var(--accent); padding: 0 4
 .jump a { font-size: .86rem; font-weight: 600; color: var(--ink); text-decoration: none; background: #FFF;
   border: 1px solid #C3CAD8; border-radius: 6px; padding: 4px 10px; }
 .jump a:hover { border-color: var(--accent); color: var(--accent); }
-.jump a.done { background: #E3F3E9; border-color: #A9D5BA; color: #146C3A; }
+.jump a.t1 { background: #FFE3CF; border-color: #F0B98F; color: #8A3800; }
+.jump a.t2 { background: #DCE7FF; border-color: #A9C0F2; color: #10349A; }
+.jump a.t3 { background: #E8EBF0; border-color: #C3CAD8; color: #454D5E; }
+.jump a.done { box-shadow: inset 0 -2px 0 #146C3A; }
+/* 카드 머리 배지('미저장' 등)가 글자 중간에서 줄바뀌지 않게 */
+[data-testid="stExpander"] summary p { word-break: keep-all; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 """

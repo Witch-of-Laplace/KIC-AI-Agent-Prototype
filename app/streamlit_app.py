@@ -1,7 +1,7 @@
 """담당자 화면 (Streamlit).
 
-- 좌측 메뉴: 미열람 주총 목록(첫 화면) · 결정 이력 · 선례 · 감사 로그 (#260)
-- 미열람 주총 목록: 아직 처리하지 않은 주총. 저장된 실제 분석을 이어받아 승인한다 (LLM 재호출 없음)
+- 좌측 메뉴: 처리할 주총(첫 화면) · 결정 이력 · 선례 · 감사 로그 (#260)
+- 처리할 주총: 아직 처리하지 않은 주총. 저장된 실제 분석을 이어받아 승인한다 (LLM 재호출 없음)
 - 주총 화면: 안건 번호 순서 카드. 승인이 끝나면 결재 요약·투표 지시 파일
 - 결정 이력: 안건을 눌러 그 안건으로 돌아가 결정을 고친다. 앞 결정은 감사 로그에 남는다
 - 투표는 제출하지 않는다 (파일만 만든다)
@@ -35,7 +35,7 @@ from auto_analyze import (
     kic_data_dir,
 )
 from demo_cache import BUNDLED_CACHE_DIR, cache_dir, list_caches, load_cache
-from display_labels import audit_event, audit_stage, citation_link, kst, kst_date
+from display_labels import KST, audit_event, audit_stage, citation_link, kst, kst_date
 from errors import friendly_error, friendly_stored
 from holding_weight import display_weight
 from korean import english_original, korean
@@ -61,6 +61,15 @@ from ui_text import (
     rule_label,
     visible,
 )
+from user_flow import (
+    NO_REASON_TITLE,
+    SORT_OPTIONS,
+    checked_options_line,
+    hide_view_events,
+    preview_summary_md,
+    reason_placeholder,
+    sort_inbox,
+)
 
 from kic_proxy_agent.db import (
     make_checkpointer,
@@ -81,6 +90,7 @@ from kic_proxy_agent.db.runs import (
 from kic_proxy_agent.db.vote_records import build_vote_records, latest_records, render_npx_xml
 from kic_proxy_agent.engine.approval import (
     APPROVER,
+    MIN_REASON_LEN,
     VIEWER,
     ApprovalError,
     can_decide,
@@ -119,7 +129,7 @@ from kic_proxy_agent.schemas import AuditLogEntry, HumanAction, HumanDecision, T
 from kic_proxy_agent.tools.sec_ingest import SampleSecProvider
 
 PAGES = {
-    "inbox": ":material/inbox: 미열람 주총 목록",
+    "inbox": ":material/inbox: 처리할 주총",
     "history": ":material/history: 결정 이력",
     "precedents": ":material/gavel: 선례",
     "audit": ":material/receipt_long: 감사 로그",
@@ -908,7 +918,8 @@ def _render_history(graph) -> None:
     )
     runs = _decided_runs(graph)
     if not runs:
-        st.info("아직 저장한 결정이 없습니다. 미열람 주총 목록에서 주총을 열어 결정해 주세요.")
+        st.info("아직 저장한 결정이 없습니다. 처리할 주총에서 주총을 열어 결정해 주세요.")
+        st.button("처리할 주총으로", icon=":material/inbox:", on_click=_go_inbox)
         return
     logs = st.session_state.memory.list_audit_logs()
     for n, (record, state) in enumerate(runs):
@@ -974,9 +985,12 @@ def _render_precedents(graph) -> None:
     for prec in precedents:
         kind = AGENDA_TYPE_KO.get(prec.agenda_type.value, prec.agenda_type.value)
         title = f"{prec.company_name} {prec.year}년 {kind}, {_vote_ko(prec.vote)}"
+        if not prec.rationale.strip():  # 사유 없는 기록은 선례로 확정되지 않는다
+            title += f" · {NO_REASON_TITLE}"
+        trace = f"{prec.precedent_id} (규칙 {', '.join(prec.rule_ids) or '없음'})"
         with st.expander(f"{_md(title)} :gray-background[{STATUS_KO[prec.status]}]"):
-            st.text(prec.rationale or "사유가 적히지 않은 결정입니다.")
-            st.caption(f"{prec.precedent_id} (규칙 {', '.join(prec.rule_ids) or '없음'})")
+            st.text(prec.rationale or NO_REASON_TITLE)
+            st.caption("기록 번호 (추적용)", help=trace)
             for i, c in enumerate(cited.get(prec.precedent_id, [])):
                 st.button(
                     f"이 선례를 인용한 안건 열기: {c.company} {c.agenda_id}",
@@ -998,9 +1012,11 @@ def _render_audit() -> None:
         key="audit_meeting",
         width=320,
     )
-    entries = [e for e in logs if meeting is None or e.meeting_id == meeting]
+    views = st.checkbox("열람 기록 포함", value=False, key="audit_views")
+    every = [e for e in logs if meeting is None or e.meeting_id == meeting]
+    entries = hide_view_events(every, views)
     if not entries:
-        st.info("아직 남은 기록이 없습니다.")
+        st.info("열람 기록만 있습니다." if every else "아직 남은 기록이 없습니다.")
         return
     st.dataframe(
         [
@@ -1021,6 +1037,10 @@ def _render_audit() -> None:
     )
 
 
+def _go_inbox() -> None:
+    st.session_state.nav = "inbox"
+
+
 def _close_run() -> None:
     st.session_state.focus_agenda = None
     st.session_state.run = None
@@ -1029,12 +1049,12 @@ def _close_run() -> None:
 
 
 def _render_inbox(graph) -> None:
-    """미열람 주총 목록 (#182, #260): 아직 처리하지 않은 주총. 줄을 누르면 분석 결과와 승인 화면."""
+    """처리할 주총 (#182, #260): 아직 처리하지 않은 주총. 줄을 누르면 분석 결과와 승인 화면."""
     head, action = st.columns([5, 1.2], vertical_alignment="bottom")
     with head:
         _page_head(
-            "미열람 주총 목록",
-            "아직 처리하지 않은 주총입니다. 직접 검토할 안건이 많은 회사부터 보여 줍니다.",
+            "처리할 주총",
+            "아직 처리하지 않은 주총입니다. 주총일이 가까운 회사부터 보여 줍니다.",
         )
     with action.popover("새 주총 분석", icon=":material/add:", width="stretch"):
         _new_meeting()
@@ -1047,6 +1067,15 @@ def _render_inbox(graph) -> None:
     latest = inbox([*runs, *(s.record for s in saved.values())])
     failed = [r for r in latest if r.error]
     todo = [r for r in latest if not r.error and not r.finished]
+    if todo:
+        order = st.selectbox(
+            "정렬",
+            options=list(SORT_OPTIONS),
+            format_func=SORT_OPTIONS.get,
+            key="inbox_sort",
+            width=240,
+        )
+        todo = sort_inbox(todo, order, datetime.now(KST).date())
     if not todo:
         st.info(
             "모든 주총을 처리했습니다. 저장한 결정은 결정 이력에서 볼 수 있습니다."
@@ -1155,9 +1184,13 @@ def _render_summary(results, decided: dict, ns: str) -> str:
         aid = r.agenda.agenda_id
         if not visible(r, view, aid in decided):
             continue
-        done = ' class="done" title="저장 완료"' if aid in decided else ""
-        number = html.escape(r.agenda.proposal_number)
-        jumps.append(f'<a href="#{anchor_id(aid)}" target="_self"{done}>{number}</a>')
+        tier, done = int(r.final_tier), aid in decided
+        tip = f"{TIER_NAME[tier]}{' · 저장 완료' if done else ''}"
+        number = ("✓ " if done else "") + html.escape(r.agenda.proposal_number)
+        cls = f"t{tier}{' done' if done else ''}"
+        jumps.append(
+            f'<a href="#{anchor_id(aid)}" target="_self" class="{cls}" title="{tip}">{number}</a>'
+        )
     if jumps:
         st.markdown(f'<div class="jump">{"".join(jumps)}</div>', unsafe_allow_html=True)
     else:
@@ -1252,6 +1285,8 @@ def _render_state(graph, cfg, state) -> None:
         focus = None
         if finished:
             _render_deliverable(state)
+        else:
+            _render_preview(state, agendas)
         with st.container(key="panel_summary"):
             view = _render_summary(results, decided, ns)
         _render_links(state, agendas)
@@ -1264,8 +1299,6 @@ def _render_state(graph, cfg, state) -> None:
         st.warning(f"{reviewer}님은 열람자라 결정·재조사를 저장할 수 없습니다.")
     if problem := st.session_state.pop("save_error", None):
         st.error(problem)
-    if decided and not finished and not focus:
-        st.caption("모든 안건을 저장하면 결재 요약과 투표 지시 파일이 만들어집니다.")
 
     for res in results:
         aid = res.agenda.agenda_id
@@ -1344,8 +1377,10 @@ def _render_decision(graph, cfg, state, res, wid: str) -> None:
         key=_seed(f"tier_{wid}", int((old and old.final_tier) or res.final_tier)),
     )
     rationale = st.text_area(
-        "승인 사유 (필수, 사유가 있는 승인만 선례로 남습니다)",
+        f"결정 사유 (필수, {MIN_REASON_LEN}자 이상)",
         key=_seed(f"rat_{wid}", old.rationale if old else ""),
+        placeholder=reason_placeholder(korean(draft.summary)),
+        help="사유가 있는 결정만 선례로 남습니다.",
     )
     # 2인 결재 (#190): Agent·담당자 Tier 중 위험한 쪽이 Tier 1이면 2차 승인자 필요
     second = None
@@ -1473,12 +1508,17 @@ def _render_decision(graph, cfg, state, res, wid: str) -> None:
             same = filled.model_dump(exclude=skip) == decision.model_dump(exclude=skip) and (
                 checked in (None, old.second_reviewer)  # 빠진 2차 승인자는 따로 더할 수 있다
             )
+        ai_engage = draft.engagement_flag and (old is None or old.engagement_flag is None)
+        options = {"관여 대상으로 등록": engagement, "교훈 반영": confirm_lessons}
+        options |= {"선례로 쓰지 않음": exclude_prec, "표본 오류 발견": sample_err}
+        if line := checked_options_line(options, ["관여 대상으로 등록"] if ai_engage else []):
+            st.caption(line)
         if same:
             st.caption("저장한 결정입니다. 값을 바꾸면 고쳐서 저장할 수 있습니다.")
         elif reason_error:
             (st.error if rationale.strip() else st.caption)(reason_error)
         if st.button(
-            "결정 수정 저장" if old else "이 안건 승인 저장",
+            "결정 수정 저장" if old else "이 결정 저장",
             key=f"approve_{wid}",
             type="primary",
             icon=":material/check:",
@@ -1490,6 +1530,22 @@ def _render_decision(graph, cfg, state, res, wid: str) -> None:
             else:
                 st.toast("결정을 저장했습니다.", icon=":material/check:")
             st.rerun()
+
+
+def _render_preview(state, agendas: dict) -> None:
+    """승인이 끝나기 전에도 결과물을 미리 본다 (#35). 최종 결재 요약은 _render_deliverable."""
+    st.caption("모든 안건을 저장하면 결재 요약과 투표 지시 파일이 만들어집니다.")
+    with st.expander("결재 요약 미리보기", icon=":material/preview:"):
+        text = preview_summary_md(state, rules_version=RuleEngine().rules_version)
+        st.markdown(_md(plain_text(text, agendas)))  # 화면만 안건 ID를 '안건 n'으로
+        st.download_button(
+            "미리보기 내려받기 (Markdown)",
+            icon=":material/download:",
+            data=text.encode("utf-8"),
+            file_name=f"{state['meeting'].meeting_id}_summary_preview.md",
+            mime="text/markdown",
+            key="preview_download",
+        )
 
 
 def _render_deliverable(state) -> None:

@@ -141,7 +141,7 @@ def _run(args, base: Path, queue: ProxyQueue, lock: QueueLock | None = None) -> 
         )
     failed = sum(1 for j in jobs if j.status != "완료")
     print(
-        f"분석 {len(jobs)}건 · 완료 {len(jobs) - failed} · 실패 {failed} (LLM {llm_name}) → 미열람 주총 목록"
+        f"분석 {len(jobs)}건 · 완료 {len(jobs) - failed} · 실패 {failed} (LLM {llm_name}) → 처리할 주총"
     )
     _notify(jobs, runs, failed)
     return 1 if failed or scan_failed else 0
