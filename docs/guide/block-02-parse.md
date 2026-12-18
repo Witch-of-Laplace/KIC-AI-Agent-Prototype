@@ -138,4 +138,4 @@ HTML 순회, 제목 판별, 표·각주 구조화는 그대로 쓸 수 있습니
 - 파서: `src/kic_proxy_agent/ingest/def14a_parser.py`
 - 안건 목록: `src/kic_proxy_agent/ingest/agenda_builder.py`
 - TMO 전후 수치: [#150 댓글](https://github.com/Witch-of-Laplace/KIC-AI-Agent-Prototype/issues/150), PR #208
-- 106곳 일괄 처리: [프로젝트 README](../../README.md) 4절
+- 106곳 일괄 처리: [프로젝트 README](../../README.md) 7장

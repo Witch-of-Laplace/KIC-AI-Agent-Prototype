@@ -1,8 +1,8 @@
 # KIC 의결권 직접 행사 지원 Agent — Top-Down MVP 구현 계획
 
-※ 기획 당시 계획입니다. 지금 공개 배포판은 Gemini로 돌립니다(README의 '사용 기술').
+※ 기획 당시 계획입니다. 지금 공개 배포판은 Gemini로 돌립니다(README의 '사용 기술'). 아래 파일 이름(예: `red_flag_detector.py`)은 계획 당시 이름이라 지금 코드와 다를 수 있습니다.
 
-## Goal Description
+## 목표
 
 현재 저장소에는 예선 AI Agent 기획서(**KIC 의결권 직접 행사 지원 Agent**)의 13개 블록 전 구간을 Mock LLM·샘플 주총·로컬 JSON 메모리로 관통하는 기본 골자(Walking Skeleton)가 구축되어 있습니다.
 
@@ -10,7 +10,7 @@
 
 ---
 
-## System Architecture & Top-Down Roadmap
+## 시스템 구조와 단계별 로드맵
 
 ```mermaid
 flowchart LR
@@ -57,7 +57,7 @@ flowchart LR
 
 ---
 
-## Key Technical Notes
+## 핵심 기술 메모
 
 > [!IMPORTANT]
 > **1. Python 런타임 버전(3.12 권장) 및 패키지 설치**
@@ -73,9 +73,9 @@ flowchart LR
 
 ---
 
-## Proposed Changes (Phase 0 & Phase 1)
+## 바꿀 내용 (0·1단계)
 
-### Component 1: Phase 0 — 실행 환경 정비 및 5대 불변식·E2E 테스트 스위트
+### 구성 1: 0단계 — 실행 환경 정비 및 5대 불변식·E2E 테스트 스위트
 
 골자의 모든 핵심 계약이 향후 Phase 1~3 교체 과정에서 깨지지 않도록 회귀 테스트 안전망을 먼저 구축합니다.
 
@@ -101,7 +101,7 @@ flowchart LR
 
 ---
 
-### Component 2: Phase 1 — 도메인 스키마 확장 & 보수 레드 플래그 6종 탐지기
+### 구성 2: 1단계 — 도메인 스키마 확장 & 보수 레드 플래그 6종 탐지기
 
 실제 SEC 공시 메타데이터(13F, N-PX, 8-K, DEFA14A)를 표현할 수 있도록 스키마를 확장하고, 원문 텍스트에서 보수 레드 플래그 6종을 결정론적으로 탐지하는 모듈을 추가합니다.
 
@@ -157,7 +157,7 @@ class FilingMetadata(BaseModel):
 
 ---
 
-### Component 3: Phase 1 — SEC EDGAR 수집·파싱·추출 파이프라인 (`src/kic_proxy_agent/ingest/`)
+### 구성 3: 1단계 — SEC EDGAR 수집·파싱·추출 파이프라인 (`src/kic_proxy_agent/ingest/`)
 
 기존 [sec_ingest.py](../src/kic_proxy_agent/tools/sec_ingest.py)의 `SecIngestionProvider` 프로토콜을 준수하는 실제 구현 패키지 `src/kic_proxy_agent/ingest/`를 신설합니다.
 
@@ -182,7 +182,7 @@ flowchart TD
 
 ---
 
-### Component 4: Phase 2 ~ 4 설계 개요 (후속 단계 청사진)
+### 구성 4: 2~4단계 설계 개요 (후속 단계 청사진)
 
 - **Phase 2 (LLM 연동)**: [client.py](../src/kic_proxy_agent/llm/client.py)의 `RealAgentLLMClient` 구현 — Anthropic SDK(`Claude Sonnet`: Planner/Drafter/Synthesis) + OpenAI SDK(`GPT`: Auditor 교차 검토 + `mini`: Block 3 폴백 추출), Pydantic Structured Output, `Langfuse` 트레이싱 및 토큰/비용 실측.
 - **Phase 3 (DB & UI)**: `docker-compose.yml`(PostgreSQL 16 + `pgvector`), `PostgresMemoryStore` + `PostgresSaver` 체크포인터 전환, `ReadOnlyToolkit` 하이브리드 검색(BM25 + pgvector), [streamlit_app.py](../app/streamlit_app.py) 원문 하이라이트·데모 캐시 모드 고도화.
@@ -190,9 +190,9 @@ flowchart TD
 
 ---
 
-## Verification Plan
+## 검증 계획
 
-### Automated Tests
+### 자동 테스트
 ```powershell
 uv venv --python 3.12
 uv pip install -e ".[sec,ui,dev]"
@@ -200,7 +200,7 @@ uv run pytest -v tests/
 uv run python scripts/run_demo.py
 ```
 
-### Manual & Live Data Verification
+### 사람·실데이터 검증
 1. **KIC N-PX 연결 정확도 검증 (≥ 95%)**: `uv run python scripts/sync_kic_npx.py --years 2024 2025 2026`
 2. **실제 기업 1건 수집 → 승인 전 구간 관통**: `uv run python scripts/run_real_meeting.py --ticker AAPL`
 3. **Streamlit 승인 UI 수동 확인**: `uv run streamlit run app/streamlit_app.py`

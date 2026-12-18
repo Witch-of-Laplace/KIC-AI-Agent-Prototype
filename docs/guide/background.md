@@ -101,7 +101,7 @@ ISS, Glass Lewis 같은 **의결권 자문사**가 안건마다 찬반 권고를
 
 ## 근거
 
-- KIC 반대 비율: `data/targets/us_npx_summary.json`, [프로젝트 README](../../README.md) 4절
+- KIC 반대 비율: `data/targets/us_npx_summary.json`, [프로젝트 README](../../README.md) 7장
 - N-PX 파서: `src/kic_proxy_agent/ingest/kic_filings.py`
 - 시차 처리: `src/kic_proxy_agent/ingest/kic_context.py`, `src/kic_proxy_agent/engine/pretier_inputs.py`
-- 임계값 역추정: [프로젝트 README](../../README.md) 4절 #17
+- 임계값 역추정: [프로젝트 README](../../README.md) 7장 #17

@@ -1,6 +1,6 @@
 # 5분 요약
 
-[목차](README.md) · 다음 견본: [블록 4 품질 게이트](block-04-quality-gate.md)
+[목차](README.md) · 다음: [배경](background.md)
 
 ## 한 문장으로
 
@@ -155,7 +155,7 @@ A사 주총에는 안건이 4개 있습니다. 그중 임원 보수 안건을 �
 | `AgentLLMClient` (LLM) | `MockAgentLLMClient` — 정해진 답 | `RealAgentLLMClient` — 실제 LLM |
 | `MemoryStore` (선례·교훈·감사 로그) | `LocalJsonMemoryStore` | `PostgresMemoryStore` |
 
-- 테스트는 전부 Mock으로 돌아 네트워크·LLM 비용 없이 1,000개 넘는 테스트(1,067개)가 끝납니다.
+- 테스트는 전부 Mock으로 돌아 네트워크·LLM 비용 없이 1,100개가 넘는 테스트가 끝납니다.
 - 실제 구현(`RealAgentLLMClient`)은 API 기본값으로 Claude `claude-sonnet-5-5`(계획·초안·종합), GPT `gpt-4o`(감사)·`gpt-4o-mini`(추출)를 쓰며(`#270`, 사전 점검은 `python app/llm_mode.py`), 구독 CLI(`LLM_BACKEND=claude_cli`) 모드도 지원합니다. 앱은 `KIC_APP_LLM`을 비우면 저장된 실제 결과만 승인·수정하고, `real`은 실제 분석, `mock`은 개발용입니다(`#260`). 초안·종합 문장이 영어로 나오면 한국어로 한 번 다시 쓰고 숫자가 달라진 번역은 버립니다(`#264`). 공개 배포판은 2026-12-18부터 `LLM_BACKEND=gemini`로 세 역할을 모두 Gemini에서 돌립니다.
 
 ### 핵심 불변식은 코드로 막는다
@@ -185,7 +185,7 @@ A사 주총에는 안건이 4개 있습니다. 그중 임원 보수 안건을 �
 
 ## 근거
 
-- 원칙과 측정값: [프로젝트 README](../../README.md) 2절, 4절
+- 원칙과 측정값: [프로젝트 README](../../README.md) 7장(측정 결과), 9장(불변식)
 - 흐름: `src/kic_proxy_agent/graph/meeting_graph.py`, `src/kic_proxy_agent/graph/agenda_graph.py`
 - 인터페이스: `tools/sec_ingest.py`, `llm/client.py`, `tools/memory.py`의 Protocol
 - 불변식: `engine/tier_engine.py`의 `escalate_tier`, `llm/client.py`의 `validate_citations_deterministic`, `engine/approval.py`의 `validate_approval`

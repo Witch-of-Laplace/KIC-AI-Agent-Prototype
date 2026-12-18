@@ -129,4 +129,4 @@ Tier 3 표본을 진짜 난수로 뽑으면 같은 주총을 다시 돌릴 때 �
 
 - 규칙 엔진: `src/kic_proxy_agent/engine/tier_engine.py`의 `evaluate_pre_tier`, `escalate_tier`, `should_sample_tier3`
 - 규칙집: `config/rules.yaml`
-- 임계값 역추정: [프로젝트 README](../../README.md) 4절 #17, `config/rules.yaml`의 L2-COMP-01 note
+- 임계값 역추정: [프로젝트 README](../../README.md) 7장 #17, `config/rules.yaml`의 L2-COMP-01 note

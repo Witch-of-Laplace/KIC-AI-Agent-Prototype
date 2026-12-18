@@ -109,4 +109,4 @@
 
 - 조사 노드: `src/kic_proxy_agent/graph/agenda_graph.py`의 `node_investigator`, `_MAX_RETRIEVED_BY_TIER`
 - 검색: `src/kic_proxy_agent/tools/retrieval.py`
-- Recall@5: [프로젝트 README](../../README.md) 4절 #18
+- Recall@5: [프로젝트 README](../../README.md) 7장 #18

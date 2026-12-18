@@ -1,6 +1,6 @@
 # 평가 (비교 실험, 결과, 한계)
 
-[목차](README.md) · 이전: [메모리](memory.md) · 다음: [용어집](glossary.md)
+[목차](README.md) · 이전: [메모리](memory.md) · 다음: [기술·이론 기본서](tech-basics.md)
 
 ## 무엇을 재나
 
@@ -113,4 +113,4 @@ LLM이 회사 이름을 보고 "이 회사는 KIC가 반대했었지"를 기억�
 - 평가 하네스: `eval/benchmark.py` (기준선, 소거 실험, 마스킹, 수치 교란, B3·B2′ 짝 비교)
 - 리포트: `eval/report.py` / 라벨 채점: `eval/evaluate_labels.py`, `eval/label_schema.py`
 - N-PX 매칭: `eval/npx_matcher.py` / L2 역추정: `eval/l2_calibrator.py` / 근거 지지율: `eval/support_eval.py`
-- 측정값: [프로젝트 README](../../README.md) 4절, `docs/decisions.md`
+- 측정값: [프로젝트 README](../../README.md) 7장, `docs/decisions.md`

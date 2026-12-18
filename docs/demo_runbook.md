@@ -27,9 +27,9 @@ KIC_APP_LLM=mock uv run streamlit run app/streamlit_app.py
 | # | 클릭 순서 | 말할 포인트 | 예상 화면 |
 |---|---|---|---|
 | 1 | 사이드바 'A사 (AlphaTech Corp)' → **주총 분석 시작** | 사전 Tier(Block 5)로 Tier 1 → 2 → 3 순서로 정렬. Planner 가설·탐색 예산이 안건마다 다르고 Tier 3(외부감사인)은 탐색을 생략한다 | ![A사 검토](demo/01_acorp_review.png) |
-| 2 | Tier 1 안건 2(Say-on-Pay) 펼친 상태로 'Planner 가설' 줄의 **재탐색 1회**와 요약 | Auditor가 근거 부족(각주 누락)을 잡아 Block 6·7을 다시 돌렸고, 각주 FN-COMP-4(일회성 보상)를 찾아 판정을 '찬성+관여'로 고쳤다. 원문 위치 링크와 쪽수를 사람이 직접 확인한다 | 같은 화면 왼쪽 열 |
+| 2 | Tier 1 안건 2(Say-on-Pay)를 펼쳐 핵심 판단과 근거 원문을 본다 | Auditor가 근거 부족(각주 누락)을 잡아 Block 6·7을 다시 돌렸고, 각주 FN-COMP-4(일회성 보상)를 찾아 판정을 '찬성+관여'로 고쳤다. 원문 위치 링크와 쪽수를 사람이 직접 확인한다 | 같은 화면 왼쪽 열 |
 | 3 | 상단 노란 상자 **[Block 11 Synthesis SYN-COMP-CHAIR-02]** | 보수안의 관여 플래그와 보수위원장 선임 안건을 같이 본다(주총 단위 모순 점검 → Block 9 재검증) | 같은 화면 상단 |
-| 4 | 안건 2 오른쪽 '추가 조사 지시'에 `작년 반대 사유가 해소되었는지 확인` 입력 → **해당 안건만 재조사** | 사람이 지시한 안건만 Block 6부터 다시 돈다. 다른 안건 카드는 그대로다 | 같은 목록, 안건 2만 바뀜 |
+| 4 | 안건 2의 '이 안건만 다시 조사'를 펼쳐 `작년 반대 사유가 해소되었는지 확인` 입력 → **해당 안건만 재조사** | 사람이 지시한 안건만 Block 6부터 다시 돈다. 다른 안건 카드는 그대로다 | 같은 목록, 안건 2만 바뀜 |
 | 5a | 안건마다 '승인 사유'(5자 이상) 입력 → **이 안건 승인 저장**. Tier 2·3은 접힌 카드를 펼쳐서 같은 작업 | 사유 없이는 버튼이 잠긴다(사유 없는 선례 미확정). 저장한 안건은 `승인 저장됨(FOR)` 배지와 `승인 저장 n/4건`으로 보인다 | ![승인 배지](demo/02_acorp_saved_badge.png) |
 | 5b | 4건 모두 저장 | Block 13 결재 요약(대행사 가상 권고 차이·원문 위치·N-PX 사후 비교)과 투표 지시 CSV. **CSV는 대행사 플랫폼 업로드용 파일일 뿐 투표를 제출하지 않는다** | ![결재 요약](demo/03_acorp_deliverable.png) |
 | 5c | 사이드바 'B사 (BetaSemi Inc — 후속 기업)' → **주총 분석 시작** | A사에서 확정한 선례(PREC-2026-ACRP-…)를 B사 초안이 인용하고, 보수안 반대 ↔ 보수위원장 찬성 모순을 Synthesis가 잡는다 | ![B사](demo/04_bcorp_precedent.png) |
@@ -55,17 +55,17 @@ Mock LLM으로 만든 나머지 실기업과 A·B사 결과는 배포에서 뺐�
 - 실제 분석을 켜려면 Secrets에 `KIC_APP_LLM`·키·`SEC_USER_AGENT`를 넣는다(4-3절). API 경로(`api`)를 쓸 때는 Anthropic·OpenAI 모두 구독과 별개로 **API 크레딧을 미리 충전**해야 한다(없으면 `credit balance is too low` 400 오류). 지금 배포판은 Gemini를 쓴다
 
 저장소만으로 돈다: `app/requirements.txt`(검증한 버전 고정)와 커밋된 실제 LLM 결과 `data/demo_cache/`를 쓴다.
-환경 변수를 설정하지 않아도 된다. `KIC_DEMO_CACHE_DIR`(기본 `data/cache/demo/`)에 실제 LLM 결과가 더 있으면 함께 보인다.
+저장된 결과만 보여 줄 때는 환경 변수가 필요 없다. 실제 분석에는 Secrets의 LLM 변수가, 기록을 재시작 뒤에도 남기려면 `DATABASE_URL`이 필요하다. `KIC_DEMO_CACHE_DIR`(기본 `data/cache/demo/`)에 실제 LLM 결과가 더 있으면 함께 보인다.
 
 사람이 할 일 (계정·권한이 필요해 에이전트가 못 함):
 - [x] 이 PR 머지 후 `main` 기준으로 배포
 - [x] share.streamlit.io에 GitHub로 로그인하고 `Witch-of-Laplace` 조직 저장소 접근을 허용한다 (조직 소유자 승인이 필요할 수 있음)
 - [x] Create app → 저장소 `Witch-of-Laplace/KIC-AI-Agent-Prototype`, 브랜치 `main`, Main file `app/streamlit_app.py`, Advanced settings에서 Python 3.12
-- [x] Secrets는 로그인을 쓰지 않을 때 비워 둔다. `DATABASE_URL`은 넣지 않는다. LLM 변수는 실제 분석을 켤 때만 넣는다(지금 배포판: Gemini, 4절). 선택적 OIDC 로그인을 켤 때만 아래 4-2절의 `[auth]` 블록을 넣는다(`redirect_uri`는 `https://<앱 주소>/oauth2callback`)
-- [ ] 배포 후 확인: 목록에 번들 회사들이 보이고, 하나를 열어 안건을 저장하면 결정 이력에 뜬다
+- [x] Secrets는 로그인을 쓰지 않을 때 비워 둔다. `DATABASE_URL`에는 Neon Postgres 주소를 넣는다(2026-12-18~). LLM 변수는 실제 분석을 켤 때만 넣는다(지금 배포판: Gemini, 4절). 선택적 OIDC 로그인을 켤 때만 아래 4-2절의 `[auth]` 블록을 넣는다(`redirect_uri`는 `https://<앱 주소>/oauth2callback`)
+- [x] 배포 후 확인: 9곳 목록과 안건 열기(12-17), V·MU 실시간 분석(12-18)
 - [x] 앱 공개 범위(공개 또는 심사위원 초대)를 정하고 URL을 #34 코멘트에 남긴다
 
-배포본 주의: 저장한 결정·선례(`data/runtime/app/`)는 앱 프로세스 하나를 모든 방문자가 같이 쓰고 재시작하면 지워진다. 녹화는 로컬에서 한다.
+배포본 주의: 모든 방문자가 같은 저장소(Neon Postgres)를 같이 쓴다. 실행 기록·체크포인트·결정·선례·감사 로그는 재시작 뒤에도 남는다. 새 공시 대기열 파일(runtime 폴더)은 재시작하면 지워지므로 '새 공시 가져오기'로 다시 만든다. 녹화는 로컬에서 한다.
 
 번들에 회사 추가·갱신 (실제 LLM 호출이 생기므로 먼저 상의하고 한 곳씩):
 
@@ -78,7 +78,7 @@ Mock LLM 결과를 넣어도 화면은 `source`를 보고 걸러내고, 테스�
 
 ## 4-1. 운영 실행 (Docker, #189)
 
-시연판(Streamlit Cloud)은 위 4절 그대로 DB 없이 돈다. 실제 시즌에 담당자 여러 명이 같이 쓰는 운영판은 Docker로 앱과 Postgres(pgvector)를 함께 띄운다.
+시연판(Streamlit Cloud)은 위 4절처럼 Neon Postgres(`DATABASE_URL`)에 기록을 남긴다. 실제 시즌에 담당자 여러 명이 같이 쓰는 운영판은 Docker로 앱과 Postgres(pgvector)를 함께 띄운다.
 
 1. `.env`(커밋 금지)에 아래 변수를 넣는다. 값은 팀 비밀 보관처에서 받는다.
 
@@ -154,7 +154,7 @@ server_metadata_url = "https://accounts.google.com/.well-known/openid-configurat
    - Anthropic·OpenAI 콘솔에서 **월/일 API 사용 한도(spending limit)**를 먼저 건다.
    - 시험은 `KIC_AUTO_ANALYZE_LIMIT=1`로 시작한다. **새 공시 가져오기**의 하루 한도이며 기본은 5건이다. 대기열 버튼과 워커가 오늘 분석한 건도 함께 센다. 워커는 이 값을 정했을 때만 `--limit`과 함께 지킨다. 대기열 버튼과 티커 직접 분석은 사람이 누른 만큼 돈다.
    - 대기열은 `KIC_ANALYZE_WORKERS`건씩(기본 3) 동시에 분석한다. API 사용량 한도에 걸리면 1로 낮춘다.
-   - 공개 배포 URL에서 켤 때는 외부 방문자가 새 분석을 누르지 못하게 **로그인 필수(`KIC_REQUIRE_LOGIN=1`)** 또는 비공개 초대와 함께 켠다.
+   - 공개 배포판은 로그인 없이 열려 있어 누구나 새 분석을 누를 수 있다. 비용은 하루 자동 분석 한도(`KIC_AUTO_ANALYZE_LIMIT`, 배포판은 1건)로 막고, Google 결제 예산 알림을 요청해 두었다(#292). 티커 직접 분석에는 하루 한도가 없다. 이것까지 막아야 하면 **로그인 필수(`KIC_REQUIRE_LOGIN=1`)**로 바꾼다.
    - `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `SEC_USER_AGENT`(온라인 수집 시), `KIC_APP_LLM=real`을 설정한다. 기본 모델은 Claude `claude-sonnet-5-5`, GPT `gpt-4o`, mini `gpt-4o-mini`이며 `KIC_CLAUDE_MODEL`·`KIC_GPT_MODEL`·`KIC_MINI_MODEL`로 바꿀 수 있다.
    - 팀과 상의한 뒤 회사 **한 곳씩** 시험한다.
 3. **끄는 법**: `KIC_APP_LLM`을 비우거나 삭제하고 앱을 재시작하면 즉시 저장된 결과 열람·승인 전용으로 돌아간다(비용 0원). API 키도 함께 제거해 두면 더 안전하다.
@@ -190,6 +190,5 @@ Anthropic·OpenAI 키 대신 Gemini 키 하나로 세 역할을 모두 돌린다
 
 ## 6. 녹화 (사람)
 
-- [ ] 1절 준비 후 2절 순서로 5~7분 녹화 (Win+G 또는 OBS, 1440×900 이상)
-- [ ] 마지막에 실제 결과(배포 번들 9곳 중 대표 1~2곳 + 결정 이력 수정) 30초
-- [ ] 결재 요약 MD·CSV 다운로드 파일을 함께 보관하고, 영상·파일 위치를 #34에 남긴다
+- [x] 시연 영상 각본과 가편집본(3분 27초, 실제 결과와 자동 분석 장면 포함)을 만들었다. 영상 파일은 저장소에 올리지 않는다
+- [ ] 최종본을 유튜브에 올리고 링크를 README 3장 '발표' 줄과 #34에 남긴다
