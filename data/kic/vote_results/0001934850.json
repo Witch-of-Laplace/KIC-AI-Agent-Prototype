@@ -1,0 +1,81 @@
+{
+ "results": [
+  {
+   "cik": "0001934850",
+   "meeting_date": "2026-06-24",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "2. To approve a non-binding advisory resolution on the compensation paid to our named executive officers",
+   "votes_for": 119448973,
+   "votes_against": 3813140,
+   "abstentions": 61199,
+   "broker_non_votes": 4824539,
+   "source_accession_number": "0001934850-26-000065",
+   "source_section": "Item 5.07 table[6]"
+  },
+  {
+   "cik": "0001934850",
+   "meeting_date": "2026-06-24",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "3. Ratification and appointment of Ernst & Young LLP as the Company’s independent registered public accounting firm for the 2026 fiscal year",
+   "votes_for": 128066731,
+   "votes_against": 51901,
+   "abstentions": 29219,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001934850-26-000065",
+   "source_section": "Item 5.07 table[7]"
+  },
+  {
+   "cik": "0001934850",
+   "meeting_date": "2025-06-25",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "2. To approve a non-binding advisory resolution on the compensation paid to our named executive officers",
+   "votes_for": 126605569,
+   "votes_against": 1754269,
+   "abstentions": 34858,
+   "broker_non_votes": 2593318,
+   "source_accession_number": "0001934850-25-000033",
+   "source_section": "Item 5.07 table[6]"
+  },
+  {
+   "cik": "0001934850",
+   "meeting_date": "2025-06-25",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "3. Ratification and appointment of Ernst & Young LLP as the Company’s independent registered public accounting firm for the 2025 fiscal year",
+   "votes_for": 130946044,
+   "votes_against": 23180,
+   "abstentions": 18790,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001934850-25-000033",
+   "source_section": "Item 5.07 table[7]"
+  },
+  {
+   "cik": "0001934850",
+   "meeting_date": "2024-07-17",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "2. To approve a non-binding advisory resolution on the compensation paid to our named executive officers",
+   "votes_for": 120255807,
+   "votes_against": 585142,
+   "abstentions": 19824,
+   "broker_non_votes": 2505102,
+   "source_accession_number": "0001934850-24-000035",
+   "source_section": "Item 5.07 table[6]"
+  },
+  {
+   "cik": "0001934850",
+   "meeting_date": "2024-07-17",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "3. Ratification and appointment of Ernst & Young LLP as the Company’s independent registered public accounting firm for the 2024 fiscal year",
+   "votes_for": 123330089,
+   "votes_against": 26865,
+   "abstentions": 8921,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001934850-24-000035",
+   "source_section": "Item 5.07 table[7]"
+  }
+ ],
+ "skipped": [
+  "0001934850-26-000065 Item 5.07 table[5]: 이름 행 3개 (이사 후보별 등)",
+  "0001934850-25-000033 Item 5.07 table[5]: 이름 행 2개 (이사 후보별 등)",
+  "0001934850-24-000035 Item 5.07 table[5]: 이름 행 3개 (이사 후보별 등)"
+ ]
+}

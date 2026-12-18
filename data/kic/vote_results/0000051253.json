@@ -1,0 +1,105 @@
+{
+ "results": [
+  {
+   "cik": "0000051253",
+   "meeting_date": "2026-04-29",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "The proposal to ratify the Audit Committee’s selection of PricewaterhouseCoopers LLP as the Company’s independent registered public accounting firm for 2026 received the following votes:",
+   "votes_for": 223799689,
+   "votes_against": 15434021,
+   "abstentions": 53269,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001140361-26-018910",
+   "source_section": "Item 5.07 table[9]"
+  },
+  {
+   "cik": "0000051253",
+   "meeting_date": "2026-04-29",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "The advisory proposal to approve the compensation paid to the Company’s named executive officers in 2025, as disclosed in the Proxy Statement, received the following votes:",
+   "votes_for": 199852600,
+   "votes_against": 29195584,
+   "abstentions": 135226,
+   "broker_non_votes": 10103569,
+   "source_accession_number": "0001140361-26-018910",
+   "source_section": "Item 5.07 table[10]"
+  },
+  {
+   "cik": "0000051253",
+   "meeting_date": "2025-05-01",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "The proposal to ratify the Audit Committee’s selection of PricewaterhouseCoopers LLP as the Company’s independent registered public accounting firm for 2025 received the following votes:",
+   "votes_for": 212026858,
+   "votes_against": 19312560,
+   "abstentions": 74738,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001140361-25-017716",
+   "source_section": "Item 5.07 table[9]"
+  },
+  {
+   "cik": "0000051253",
+   "meeting_date": "2025-05-01",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "The advisory proposal to approve the compensation paid to the Company’s named executive officers in 2024, as disclosed in the Proxy Statement, received the following votes:",
+   "votes_for": 187853527,
+   "votes_against": 33680007,
+   "abstentions": 206512,
+   "broker_non_votes": 9674110,
+   "source_accession_number": "0001140361-25-017716",
+   "source_section": "Item 5.07 table[10]"
+  },
+  {
+   "cik": "0000051253",
+   "meeting_date": "2024-05-01",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "The proposal to ratify the Audit Committee’s selection of PricewaterhouseCoopers LLP as the Company’s independent registered public accounting firm for 2024 received the following votes:",
+   "votes_for": 224390748,
+   "votes_against": 9009554,
+   "abstentions": 229591,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001193125-24-133123",
+   "source_section": "Item 5.07 table[9]"
+  },
+  {
+   "cik": "0000051253",
+   "meeting_date": "2024-05-01",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "The advisory proposal to approve the compensation paid to the Company’s named executive officers in 2023, as disclosed in the Proxy Statement, received the following votes:",
+   "votes_for": 207742404,
+   "votes_against": 13502197,
+   "abstentions": 186919,
+   "broker_non_votes": 12198373,
+   "source_accession_number": "0001193125-24-133123",
+   "source_section": "Item 5.07 table[10]"
+  },
+  {
+   "cik": "0000051253",
+   "meeting_date": "2024-05-01",
+   "agenda_type": "other",
+   "proposal_desc": "The proposal to approve the Company’s Amended and Restated 2021 Stock Award and Incentive Plan, as disclosed in the Proxy Statement, received the following votes:",
+   "votes_for": 214081831,
+   "votes_against": 7166112,
+   "abstentions": 183577,
+   "broker_non_votes": 12198373,
+   "source_accession_number": "0001193125-24-133123",
+   "source_section": "Item 5.07 table[11]"
+  },
+  {
+   "cik": "0000051253",
+   "meeting_date": "2024-05-01",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "The shareholder proposal to commission a third-party assessment on the Company’s commitment to freedom of association and collective bargaining rights, as disclosed in the Proxy Statement, received the following votes:",
+   "votes_for": 37247845,
+   "votes_against": 182582606,
+   "abstentions": 1601069,
+   "broker_non_votes": 12198373,
+   "source_accession_number": "0001193125-24-133123",
+   "source_section": "Item 5.07 table[12]"
+  }
+ ],
+ "skipped": [
+  "0001140361-26-018910 Item 5.07 table[8]: 이름 행 10개 (이사 후보별 등)",
+  "0001140361-25-017716 Item 5.07 table[8]: 이름 행 10개 (이사 후보별 등)",
+  "0001193125-24-133123 Item 5.07 table[8]: 이름 행 10개 (이사 후보별 등)"
+ ]
+}

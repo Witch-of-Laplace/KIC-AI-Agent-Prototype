@@ -1,0 +1,212 @@
+{
+ "results": [
+  {
+   "cik": "0000789019",
+   "meeting_date": "2025-12-05",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Advisory Vote to Approve Named Executive Officer Compensation",
+   "votes_for": 4744731533,
+   "votes_against": 415831135,
+   "abstentions": 22891989,
+   "broker_non_votes": 1137975835,
+   "source_accession_number": "0001193125-25-311196",
+   "source_section": "Item 5.07 table[17]"
+  },
+  {
+   "cik": "0000789019",
+   "meeting_date": "2025-12-05",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Ratification of Appointment of Independent Auditor for Fisal Year 2026",
+   "votes_for": 5897883259,
+   "votes_against": 408304657,
+   "abstentions": 15242576,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001193125-25-311196",
+   "source_section": "Item 5.07 table[18]"
+  },
+  {
+   "cik": "0000789019",
+   "meeting_date": "2025-12-05",
+   "agenda_type": "other",
+   "proposal_desc": "Approval of the Microsoft Corporation 2026 Stock Plan",
+   "votes_for": 5016063751,
+   "votes_against": 151618873,
+   "abstentions": 15772033,
+   "broker_non_votes": 1137975835,
+   "source_accession_number": "0001193125-25-311196",
+   "source_section": "Item 5.07 table[19]"
+  },
+  {
+   "cik": "0000789019",
+   "meeting_date": "2025-12-05",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "Shareholder Proposal: European Security Program Censorship Risk Audit",
+   "votes_for": 40404047,
+   "votes_against": 5102931493,
+   "abstentions": 40119117,
+   "broker_non_votes": 1137975835,
+   "source_accession_number": "0001193125-25-311196",
+   "source_section": "Item 5.07 table[20]"
+  },
+  {
+   "cik": "0000789019",
+   "meeting_date": "2025-12-05",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "Shareholder Proposal: Report on Risks of Censorship in Generative Artificial Intelligence",
+   "votes_for": 35508084,
+   "votes_against": 5104188603,
+   "abstentions": 43757970,
+   "broker_non_votes": 1137975835,
+   "source_accession_number": "0001193125-25-311196",
+   "source_section": "Item 5.07 table[21]"
+  },
+  {
+   "cik": "0000789019",
+   "meeting_date": "2025-12-05",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "Shareholder Proposal: Report on AI Data Usage Oversight",
+   "votes_for": 683895858,
+   "votes_against": 4435809588,
+   "abstentions": 63749211,
+   "broker_non_votes": 1137975835,
+   "source_accession_number": "0001193125-25-311196",
+   "source_section": "Item 5.07 table[22]"
+  },
+  {
+   "cik": "0000789019",
+   "meeting_date": "2025-12-05",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "Shareholder Proposal: Report on Data Operations in Human Rights Hotspots",
+   "votes_for": 1406735187,
+   "votes_against": 3712753371,
+   "abstentions": 63966099,
+   "broker_non_votes": 1137975835,
+   "source_accession_number": "0001193125-25-311196",
+   "source_section": "Item 5.07 table[23]"
+  },
+  {
+   "cik": "0000789019",
+   "meeting_date": "2025-12-05",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "Shareholder Proposal: Report on Human Rights Due Diligence",
+   "votes_for": 1336945255,
+   "votes_against": 3738252211,
+   "abstentions": 108257191,
+   "broker_non_votes": 1137975835,
+   "source_accession_number": "0001193125-25-311196",
+   "source_section": "Item 5.07 table[24]"
+  },
+  {
+   "cik": "0000789019",
+   "meeting_date": "2025-12-05",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "Shareholder Proposal: Report on AI and Machine Learning Tools for Oil and Gas Development and Production",
+   "votes_for": 448005682,
+   "votes_against": 4671182894,
+   "abstentions": 64266081,
+   "broker_non_votes": 1137975835,
+   "source_accession_number": "0001193125-25-311196",
+   "source_section": "Item 5.07 table[25]"
+  },
+  {
+   "cik": "0000789019",
+   "meeting_date": "2024-12-10",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Advisory Vote to Approve Named Executive Officer Compensation",
+   "votes_for": 4727655048,
+   "votes_against": 448256975,
+   "abstentions": 23180291,
+   "broker_non_votes": 1218114166,
+   "source_accession_number": "0001193125-24-275524",
+   "source_section": "Item 5.07 table[7]"
+  },
+  {
+   "cik": "0000789019",
+   "meeting_date": "2024-12-10",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Ratification of Appointment of Independent Auditor for Fisal Year 2025",
+   "votes_for": 6042000471,
+   "votes_against": 364022603,
+   "abstentions": 11183406,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001193125-24-275524",
+   "source_section": "Item 5.07 table[8]"
+  },
+  {
+   "cik": "0000789019",
+   "meeting_date": "2024-12-10",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "Shareholder Proposal: Report on Risks of Weapons Development",
+   "votes_for": 783837170,
+   "votes_against": 4353192956,
+   "abstentions": 62062188,
+   "broker_non_votes": 1218114166,
+   "source_accession_number": "0001193125-24-275524",
+   "source_section": "Item 5.07 table[9]"
+  },
+  {
+   "cik": "0000789019",
+   "meeting_date": "2024-12-10",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "Shareholder Proposal: Assessment of Investing in Bitcoin",
+   "votes_for": 28234424,
+   "votes_against": 5148248368,
+   "abstentions": 22609522,
+   "broker_non_votes": 1218114166,
+   "source_accession_number": "0001193125-24-275524",
+   "source_section": "Item 5.07 table[10]"
+  },
+  {
+   "cik": "0000789019",
+   "meeting_date": "2024-12-10",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "Shareholder Proposal: Report on Data Operations in Human Rights Hotspots",
+   "votes_for": 1647287434,
+   "votes_against": 3495428268,
+   "abstentions": 56376612,
+   "broker_non_votes": 1218114166,
+   "source_accession_number": "0001193125-24-275524",
+   "source_section": "Item 5.07 table[11]"
+  },
+  {
+   "cik": "0000789019",
+   "meeting_date": "2024-12-10",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "Shareholder Proposal: Report on Artificial Intelligence and Machine Learning Tools for Oil and Gas Development and Production",
+   "votes_for": 498928539,
+   "votes_against": 4641011840,
+   "abstentions": 59151935,
+   "broker_non_votes": 1218114166,
+   "source_accession_number": "0001193125-24-275524",
+   "source_section": "Item 5.07 table[12]"
+  },
+  {
+   "cik": "0000789019",
+   "meeting_date": "2024-12-10",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "Shareholder Proposal: Report on AI Misinformation and Disinformation",
+   "votes_for": 956598432,
+   "votes_against": 4167583544,
+   "abstentions": 74910338,
+   "broker_non_votes": 1218114166,
+   "source_accession_number": "0001193125-24-275524",
+   "source_section": "Item 5.07 table[13]"
+  },
+  {
+   "cik": "0000789019",
+   "meeting_date": "2024-12-10",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "Shareholder Proposal: Report on AI Data Sourcing Accountability",
+   "votes_for": 1803298481,
+   "votes_against": 3179152976,
+   "abstentions": 216640857,
+   "broker_non_votes": 1218114166,
+   "source_accession_number": "0001193125-24-275524",
+   "source_section": "Item 5.07 table[14]"
+  }
+ ],
+ "skipped": [
+  "0001193125-25-311196 Item 5.07 table[16]: 이름 행 12개 (이사 후보별 등)",
+  "0001193125-24-275524 Item 5.07 table[6]: 이름 행 12개 (이사 후보별 등)"
+ ]
+}

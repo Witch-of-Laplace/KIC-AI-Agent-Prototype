@@ -1,0 +1,69 @@
+{
+ "results": [
+  {
+   "cik": "0001883685",
+   "meeting_date": "2026-05-12",
+   "agenda_type": "other",
+   "proposal_desc": "",
+   "votes_for": 4333085883,
+   "votes_against": 1613841,
+   "abstentions": 586532,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001104659-26-062556",
+   "source_section": "Item 5.07 table[7]"
+  },
+  {
+   "cik": "0001883685",
+   "meeting_date": "2026-05-12",
+   "agenda_type": "other",
+   "proposal_desc": "",
+   "votes_for": 4107553941,
+   "votes_against": 120320383,
+   "abstentions": 621878,
+   "broker_non_votes": 106790054,
+   "source_accession_number": "0001104659-26-062556",
+   "source_section": "Item 5.07 table[8]"
+  },
+  {
+   "cik": "0001883685",
+   "meeting_date": "2024-05-13",
+   "agenda_type": "other",
+   "proposal_desc": "",
+   "votes_for": 4299922723,
+   "votes_against": 3521310,
+   "abstentions": 668562,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001628280-24-024087",
+   "source_section": "Item 5.07 table[5]"
+  },
+  {
+   "cik": "0001883685",
+   "meeting_date": "2024-05-13",
+   "agenda_type": "other",
+   "proposal_desc": "",
+   "votes_for": 4058692888,
+   "votes_against": 155288592,
+   "abstentions": 582901,
+   "broker_non_votes": 89548214,
+   "source_accession_number": "0001628280-24-024087",
+   "source_section": "Item 5.07 table[6]"
+  },
+  {
+   "cik": "0001883685",
+   "meeting_date": "2024-05-13",
+   "agenda_type": "other",
+   "proposal_desc": "",
+   "votes_for": 157872231,
+   "votes_against": 4053033840,
+   "abstentions": 3658310,
+   "broker_non_votes": 89548214,
+   "source_accession_number": "0001628280-24-024087",
+   "source_section": "Item 5.07 table[7]"
+  }
+ ],
+ "skipped": [
+  "0001104659-26-062556 Item 5.07 table[6]: 이름 행 11개 (이사 후보별 등)",
+  "0001104659-25-052439: Item 5.07 원문에서 주총일을 찾지 못했습니다",
+  "0001628280-24-024087 Item 5.07 table[4]: 이름 행 10개 (이사 후보별 등)"
+ ]
+}

@@ -1,0 +1,81 @@
+{
+ "results": [
+  {
+   "cik": "0000076334",
+   "meeting_date": "2026-10-28",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal 2. The Shareholders approved, on a non-binding, advisory basis, the compensation of the Named Executive Officers of the Company, as follows:",
+   "votes_for": 94204735,
+   "votes_against": 8006117,
+   "abstentions": 357177,
+   "broker_non_votes": 9560031,
+   "source_accession_number": "0000076334-26-000166",
+   "source_section": "Item 5.07 table[4]"
+  },
+  {
+   "cik": "0000076334",
+   "meeting_date": "2026-10-28",
+   "agenda_type": "other",
+   "proposal_desc": "Proposal 3. The Shareholders ratified the appointment of Deloitte & Touche LLP as the Company's independent registered public accounting firm for the fiscal year ending June 30, 2026, as follows:",
+   "votes_for": 108494977,
+   "votes_against": 3522861,
+   "abstentions": 110222,
+   "broker_non_votes": 0,
+   "source_accession_number": "0000076334-26-000166",
+   "source_section": "Item 5.07 table[5]"
+  },
+  {
+   "cik": "0000076334",
+   "meeting_date": "2025-10-22",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal 2. The Shareholders approved, on a non-binding, advisory basis, the compensation of the Named Executive Officers of the Company, as follows:",
+   "votes_for": 92594865,
+   "votes_against": 12596621,
+   "abstentions": 421517,
+   "broker_non_votes": 8832563,
+   "source_accession_number": "0000076334-25-000063",
+   "source_section": "Item 5.07 table[4]"
+  },
+  {
+   "cik": "0000076334",
+   "meeting_date": "2025-10-22",
+   "agenda_type": "other",
+   "proposal_desc": "Proposal 3. The Shareholders ratified the appointment of Deloitte & Touche LLP as the Company's independent registered public accounting firm for the fiscal year ending June 30, 2026, as follows:",
+   "votes_for": 110701509,
+   "votes_against": 3514930,
+   "abstentions": 229127,
+   "broker_non_votes": 0,
+   "source_accession_number": "0000076334-25-000063",
+   "source_section": "Item 5.07 table[5]"
+  },
+  {
+   "cik": "0000076334",
+   "meeting_date": "2024-10-23",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal 2. The Shareholders approved, on a non-binding, advisory basis, the compensation of the Named Executive Officers of the Company, as follows:",
+   "votes_for": 91188638,
+   "votes_against": 11567233,
+   "abstentions": 558175,
+   "broker_non_votes": 9458705,
+   "source_accession_number": "0000076334-24-000057",
+   "source_section": "Item 5.07 table[4]"
+  },
+  {
+   "cik": "0000076334",
+   "meeting_date": "2024-10-23",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal 3. The Shareholders ratified the appointment of Deloitte & Touche LLP as the Company's independent registered public accounting firm for the fiscal year ending June 30, 2025, as follows:",
+   "votes_for": 109962065,
+   "votes_against": 2594546,
+   "abstentions": 216140,
+   "broker_non_votes": 0,
+   "source_accession_number": "0000076334-24-000057",
+   "source_section": "Item 5.07 table[5]"
+  }
+ ],
+ "skipped": [
+  "0000076334-26-000166 Item 5.07 table[3]: 이름 행 9개 (이사 후보별 등)",
+  "0000076334-25-000063 Item 5.07 table[3]: 이름 행 10개 (이사 후보별 등)",
+  "0000076334-24-000057 Item 5.07 table[3]: 이름 행 10개 (이사 후보별 등)"
+ ]
+}

@@ -264,3 +264,19 @@ def test_worker_keeps_its_lock_fresh_while_analyzing(
     monkeypatch.setattr(QueueLock, "refresh", lambda self: refreshed.append(self.held()))
     assert queue_worker.main(["--offline"]) == 0
     assert refreshed == [True] and not (runtime / "proxy_queue.lock").exists()
+
+
+def test_kic_data_dir_falls_back_to_bundled_copy(tmp_path, monkeypatch):
+    """배포판처럼 `ingest kic` 캐시가 없으면 저장소에 넣어 둔 KIC 공시 사본을 쓴다."""
+    from kic_proxy_agent.ingest import __main__ as ingest
+
+    monkeypatch.setattr(ingest, "DEFAULT_OUT", tmp_path / "empty")
+    assert auto_analyze.kic_data_dir() == auto_analyze.BUNDLED_KIC_DIR
+    assert any(auto_analyze.BUNDLED_KIC_DIR.glob("13f_*.json"))
+    assert any(auto_analyze.BUNDLED_KIC_DIR.glob("npx_*.json"))
+
+    cached = tmp_path / "cache"
+    cached.mkdir()
+    (cached / "13f_2026-09-30.json").write_text("[]", encoding="utf-8")
+    monkeypatch.setattr(ingest, "DEFAULT_OUT", cached)
+    assert auto_analyze.kic_data_dir() == cached

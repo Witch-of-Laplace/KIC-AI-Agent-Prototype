@@ -1,0 +1,130 @@
+{
+ "results": [
+  {
+   "cik": "0001501585",
+   "meeting_date": "2026-04-29",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Item 2 - Proposal to Approve the Company’s Executive Compensation on an Advisory Basis Votes on a proposal to approve, on an advisory basis, the compensation of the Company’s named executive officers were as follows:",
+   "votes_for": 31129918,
+   "votes_against": 422646,
+   "abstentions": 97799,
+   "broker_non_votes": 3836489,
+   "source_accession_number": "0001501585-26-000022",
+   "source_section": "Item 5.07 table[8]"
+  },
+  {
+   "cik": "0001501585",
+   "meeting_date": "2026-04-29",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Item 3 - Proposal to Ratify the Appointment of the Company's Independent Auditor Votes on a proposal to ratify the appointment of Deloitte & Touche LLP as the Company’s independent auditors for 2026 were as follows:",
+   "votes_for": 34620782,
+   "votes_against": 793196,
+   "abstentions": 72874,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001501585-26-000022",
+   "source_section": "Item 5.07 table[9]"
+  },
+  {
+   "cik": "0001501585",
+   "meeting_date": "2026-04-29",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "Item 4 - Stockholder Proposal Requesting an Annual Report on the Company's Political Spending Votes on a stockholder proposal requesting an annual report on the Company's political spending were as follows:",
+   "votes_for": 3556445,
+   "votes_against": 27876860,
+   "abstentions": 217058,
+   "broker_non_votes": 3836489,
+   "source_accession_number": "0001501585-26-000022",
+   "source_section": "Item 5.07 table[10]"
+  },
+  {
+   "cik": "0001501585",
+   "meeting_date": "2025-04-30",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Item 2 - Proposal to Approve the Company’s Executive Compensation on an Advisory Basis Votes on a proposal to approve, on an advisory basis, the compensation of the Company’s named executive officers were as follows: 2",
+   "votes_for": 30456940,
+   "votes_against": 1033988,
+   "abstentions": 134201,
+   "broker_non_votes": 3377153,
+   "source_accession_number": "0001501585-25-000040",
+   "source_section": "Item 5.07 table[9]"
+  },
+  {
+   "cik": "0001501585",
+   "meeting_date": "2025-04-30",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Item 3 - Proposal to Ratify the Appointment of the Company's Independent Auditor Votes on a proposal to ratify the appointment of Deloitte & Touche LLP as the Company’s independent auditors for 2025 were as follows:",
+   "votes_for": 34005499,
+   "votes_against": 926236,
+   "abstentions": 70547,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001501585-25-000040",
+   "source_section": "Item 5.07 table[10]"
+  },
+  {
+   "cik": "0001501585",
+   "meeting_date": "2025-04-30",
+   "agenda_type": "other",
+   "proposal_desc": "Item 4 - Proposal to Eliminate the Personal Liability of Officers for Monetary Damages for Breach of Certain Fiduciary Duties as Permitted by Delaware Law Votes on a proposal to eliminate the personal liability of officers for monetary damages for breach of certain fiduciary duties as permitted by D",
+   "votes_for": 26048680,
+   "votes_against": 5516618,
+   "abstentions": 59831,
+   "broker_non_votes": 3377153,
+   "source_accession_number": "0001501585-25-000040",
+   "source_section": "Item 5.07 table[11]"
+  },
+  {
+   "cik": "0001501585",
+   "meeting_date": "2025-04-30",
+   "agenda_type": "other",
+   "proposal_desc": "Item 5 – Proposal to Amend Restated Certificate of Incorporation to Conform with Special Meeting Bylaw Votes on a proposal to amend the Company's Restated Certificate of Incorporation to conform with the Company's special meeting bylaw were as follows:",
+   "votes_for": 31294405,
+   "votes_against": 273517,
+   "abstentions": 57207,
+   "broker_non_votes": 3377153,
+   "source_accession_number": "0001501585-25-000040",
+   "source_section": "Item 5.07 table[12]"
+  },
+  {
+   "cik": "0001501585",
+   "meeting_date": "2024-05-01",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Item 2 - Proposal to Approve the Company’s Executive Compensation on an Advisory Basis Votes on a proposal to approve, on an advisory basis, the compensation of the Company’s named executive officers were as follows:",
+   "votes_for": 31631912,
+   "votes_against": 1370899,
+   "abstentions": 72453,
+   "broker_non_votes": 3077208,
+   "source_accession_number": "0001501585-24-000017",
+   "source_section": "Item 5.07 table[8]"
+  },
+  {
+   "cik": "0001501585",
+   "meeting_date": "2024-05-01",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Item 4 - Proposal to Ratify the Appointment of the Company’s Independent Auditors Votes on a proposal to ratify the appointment of Deloitte & Touche LLP as the Company’s independent auditors for 2024 were as follows:",
+   "votes_for": 35400275,
+   "votes_against": 703002,
+   "abstentions": 49195,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001501585-24-000017",
+   "source_section": "Item 5.07 table[10]"
+  },
+  {
+   "cik": "0001501585",
+   "meeting_date": "2024-05-01",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "Item 5 – Stockholder Proposal Regarding Science-based Greenhouse Gas Reduction Targets and Transition Plan Votes on a stockholder proposal requesting that the Company adopt science-based greenhouse gas reduction targets and issue a climate transition plan were as follows:",
+   "votes_for": 9216250,
+   "votes_against": 23594605,
+   "abstentions": 264409,
+   "broker_non_votes": 3077208,
+   "source_accession_number": "0001501585-24-000017",
+   "source_section": "Item 5.07 table[11]"
+  }
+ ],
+ "skipped": [
+  "0001501585-26-000022 Item 5.07 table[7]: 이름 행 11개 (이사 후보별 등)",
+  "0001501585-25-000040 Item 5.07 table[8]: 이름 행 12개 (이사 후보별 등)",
+  "0001501585-24-000017 Item 5.07 table[7]: 이름 행 12개 (이사 후보별 등)",
+  "0001501585-24-000017 Item 5.07 table[9]: 빈도 투표 표"
+ ]
+}

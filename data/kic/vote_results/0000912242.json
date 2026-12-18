@@ -1,0 +1,93 @@
+{
+ "results": [
+  {
+   "cik": "0000912242",
+   "meeting_date": "2026-06-01",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal 2: Advisory Vote to Approve the Compensation of the Company’s Named Executive Officers.",
+   "votes_for": 211705512,
+   "votes_against": 17257788,
+   "abstentions": 104018,
+   "broker_non_votes": 11123711,
+   "source_accession_number": "0001193125-26-255466",
+   "source_section": "Item 5.07 table[10]"
+  },
+  {
+   "cik": "0000912242",
+   "meeting_date": "2026-06-01",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal 3: Ratification of the Appointment of KPMG LLP as the Company’s Independent Registered Public Accounting Firm for the Fiscal Year Ending December 31, 2026.",
+   "votes_for": 237981568,
+   "votes_against": 2023584,
+   "abstentions": 185877,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001193125-26-255466",
+   "source_section": "Item 5.07 table[12]"
+  },
+  {
+   "cik": "0000912242",
+   "meeting_date": "2025-06-02",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal 2: Advisory Vote to Approve the Compensation of the Company’s Named Executive Officers.",
+   "votes_for": 198331873,
+   "votes_against": 20950598,
+   "abstentions": 1292494,
+   "broker_non_votes": 13058582,
+   "source_accession_number": "0001193125-25-136774",
+   "source_section": "Item 5.07 table[10]"
+  },
+  {
+   "cik": "0000912242",
+   "meeting_date": "2025-06-02",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal 3: Ratification of the Appointment of KPMG LLP as the Company’s Independent Registered Public Accounting Firm for the Fiscal Year Ending December 31, 2025.",
+   "votes_for": 232212084,
+   "votes_against": 1336121,
+   "abstentions": 85342,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001193125-25-136774",
+   "source_section": "Item 5.07 table[12]"
+  },
+  {
+   "cik": "0000912242",
+   "meeting_date": "2024-05-30",
+   "agenda_type": "other",
+   "proposal_desc": "Proposal 2: Approval of Amendment to the Employee Stock Purchase Plan.",
+   "votes_for": 171630273,
+   "votes_against": 3396943,
+   "abstentions": 103824,
+   "broker_non_votes": 17545289,
+   "source_accession_number": "0000912242-24-000109",
+   "source_section": "Item 5.07 table[12]"
+  },
+  {
+   "cik": "0000912242",
+   "meeting_date": "2024-05-30",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal 3: Advisory Vote to Approve the Compensation of the Company’s Named Executive Officers.",
+   "votes_for": 158440561,
+   "votes_against": 15884105,
+   "abstentions": 806374,
+   "broker_non_votes": 17545289,
+   "source_accession_number": "0000912242-24-000109",
+   "source_section": "Item 5.07 table[13]"
+  },
+  {
+   "cik": "0000912242",
+   "meeting_date": "2024-05-30",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal 4: Ratification of the Appointment of KPMG LLP as the Company’s Independent Registered Public Accounting Firm for the Fiscal Year Ending December 31, 2024.",
+   "votes_for": 190700654,
+   "votes_against": 1875992,
+   "abstentions": 99683,
+   "broker_non_votes": 0,
+   "source_accession_number": "0000912242-24-000109",
+   "source_section": "Item 5.07 table[14]"
+  }
+ ],
+ "skipped": [
+  "0001193125-26-255466 Item 5.07 table[8]: 이름 행 8개 (이사 후보별 등)",
+  "0001193125-25-136774 Item 5.07 table[8]: 이름 행 8개 (이사 후보별 등)",
+  "0000912242-24-000109 Item 5.07 table[11]: 이름 행 7개 (이사 후보별 등)"
+ ]
+}

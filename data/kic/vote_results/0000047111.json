@@ -1,0 +1,120 @@
+{
+ "results": [
+  {
+   "cik": "0000047111",
+   "meeting_date": "2026-05-05",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal No. 2 — Ratification of Appointment of Independent Auditors Holders of the Company’s Common Stock and Class B Common Stock, voting together without regard to class, ratified the appointment of Ernst & Young LLP as the Company's independent auditors for the fiscal year ending December 31, 20",
+   "votes_for": 673359047,
+   "votes_against": 650549,
+   "abstentions": 178191,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001628280-26-032947",
+   "source_section": "Item 5.07 table[8]"
+  },
+  {
+   "cik": "0000047111",
+   "meeting_date": "2026-05-05",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal No. 3 — Non-Binding Advisory Vote on Named Executive Officer Compensation Holders of the Company’s Common Stock and Class B Common Stock, voting together without regard to class, approved the compensation of the Company’s named executive officers on a non-binding advisory basis by the votes",
+   "votes_for": 634080237,
+   "votes_against": 22082194,
+   "abstentions": 434508,
+   "broker_non_votes": 17590848,
+   "source_accession_number": "0001628280-26-032947",
+   "source_section": "Item 5.07 table[9]"
+  },
+  {
+   "cik": "0000047111",
+   "meeting_date": "2025-05-06",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal No. 2 — Ratification of Appointment of Independent Auditors Holders of the Company’s Common Stock and Class B Common Stock, voting together without regard to class, ratified the appointment of Ernst & Young LLP as the Company's independent auditors for the fiscal year ending December 31, 20",
+   "votes_for": 671955607,
+   "votes_against": 1028265,
+   "abstentions": 200796,
+   "broker_non_votes": 0,
+   "source_accession_number": "0000047111-25-000050",
+   "source_section": "Item 5.07 table[8]"
+  },
+  {
+   "cik": "0000047111",
+   "meeting_date": "2025-05-06",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal No. 3 — Non-Binding Advisory Vote on Named Executive Officer Compensation Holders of the Company’s Common Stock and Class B Common Stock, voting together without regard to class, approved the compensation of the Company’s named executive officers on a non-binding advisory basis by the votes",
+   "votes_for": 625026511,
+   "votes_against": 29266381,
+   "abstentions": 499761,
+   "broker_non_votes": 18392015,
+   "source_accession_number": "0000047111-25-000050",
+   "source_section": "Item 5.07 table[9]"
+  },
+  {
+   "cik": "0000047111",
+   "meeting_date": "2025-05-06",
+   "agenda_type": "other",
+   "proposal_desc": "Proposal No. 4 — Approval of Amended and Restated Certificate of Incorporation Holders of the Company’s Common Stock and Class B Common Stock, voting together without regard to class, voted for the amended and restated certificate of incorporation by the votes set forth as follows:",
+   "votes_for": 653973464,
+   "votes_against": 472295,
+   "abstentions": 346894,
+   "broker_non_votes": 18392015,
+   "source_accession_number": "0000047111-25-000050",
+   "source_section": "Item 5.07 table[10]"
+  },
+  {
+   "cik": "0000047111",
+   "meeting_date": "2024-05-06",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal No. 2 — Ratification of Appointment of Independent Auditors Holders of the Company’s Common Stock and Class B Common Stock, voting together without regard to class, ratified the appointment of Ernst & Young LLP as the Company's independent auditors for the fiscal year ending December 31, 20",
+   "votes_for": 669540141,
+   "votes_against": 1119884,
+   "abstentions": 251634,
+   "broker_non_votes": 0,
+   "source_accession_number": "0000047111-24-000030",
+   "source_section": "Item 5.07 table[8]"
+  },
+  {
+   "cik": "0000047111",
+   "meeting_date": "2024-05-06",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal No. 3 — Non-Binding Advisory Vote on Named Executive Officer Compensation Holders of the Company’s Common Stock and Class B Common Stock, voting together without regard to class, approved the compensation of the Company’s named executive officers on a non-binding advisory basis by the votes",
+   "votes_for": 638757642,
+   "votes_against": 12528566,
+   "abstentions": 572984,
+   "broker_non_votes": 19052467,
+   "source_accession_number": "0000047111-24-000030",
+   "source_section": "Item 5.07 table[9]"
+  },
+  {
+   "cik": "0000047111",
+   "meeting_date": "2024-05-06",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "Proposal No. 4 — Stockholder Proposal Public Report on Living Wage & Income Holders of the Company’s Common Stock and Class B Common Stock, voting together without regard to class, voted against the stockholder proposal by the votes set forth as follows:",
+   "votes_for": 18587401,
+   "votes_against": 631763440,
+   "abstentions": 1508351,
+   "broker_non_votes": 19052467,
+   "source_accession_number": "0000047111-24-000030",
+   "source_section": "Item 5.07 table[10]"
+  },
+  {
+   "cik": "0000047111",
+   "meeting_date": "2024-05-06",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "Proposal No. 5 — Stockholder Proposal Public Report on Packaging Reuse & Recycling Holders of the Company’s Common Stock and Class B Common Stock, voting together without regard to class, voted against the stockholder proposal by the votes set forth as follows:",
+   "votes_for": 36015912,
+   "votes_against": 614628103,
+   "abstentions": 1215177,
+   "broker_non_votes": 19052467,
+   "source_accession_number": "0000047111-24-000030",
+   "source_section": "Item 5.07 table[11]"
+  }
+ ],
+ "skipped": [
+  "0001628280-26-032947 Item 5.07 table[6]: 이름 행 9개 (이사 후보별 등)",
+  "0001628280-26-032947 Item 5.07 table[7]: 이름 행 2개 (이사 후보별 등)",
+  "0000047111-25-000050 Item 5.07 table[6]: 이름 행 9개 (이사 후보별 등)",
+  "0000047111-25-000050 Item 5.07 table[7]: 이름 행 2개 (이사 후보별 등)",
+  "0000047111-24-000030 Item 5.07 table[6]: 이름 행 9개 (이사 후보별 등)",
+  "0000047111-24-000030 Item 5.07 table[7]: 이름 행 2개 (이사 후보별 등)"
+ ]
+}

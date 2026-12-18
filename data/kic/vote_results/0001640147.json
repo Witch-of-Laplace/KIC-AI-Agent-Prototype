@@ -1,0 +1,129 @@
+{
+ "results": [
+  {
+   "cik": "0001640147",
+   "meeting_date": "2026-06-29",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal 2 — Non-binding Advisory Vote to Approve the Compensation of the Company’s Named Executive Officers. The Company’s stockholders did not approve, on a non-binding advisory basis, the compensation of the Company’s named executive officers. The results of such vote were:",
+   "votes_for": 96340999,
+   "votes_against": 124481663,
+   "abstentions": 637553,
+   "broker_non_votes": 68679845,
+   "source_accession_number": "0001640147-26-000032",
+   "source_section": "Item 5.07 table[6]"
+  },
+  {
+   "cik": "0001640147",
+   "meeting_date": "2026-06-29",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal 3 — Ratification of Independent Registered Public Accounting Firm. The Company’s stockholders ratified the appointment of PricewaterhouseCoopers LLP as the Company’s independent registered public accounting firm for the fiscal year ending January 31, 2027. The results of such vote were:",
+   "votes_for": 287917821,
+   "votes_against": 1863830,
+   "abstentions": 358409,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001640147-26-000032",
+   "source_section": "Item 5.07 table[7]"
+  },
+  {
+   "cik": "0001640147",
+   "meeting_date": "2026-06-29",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "Proposal 4 — Stockholder Proposal Requesting Majority Vote for Director Elections. The Company’s stockholders approved a non-binding stockholder proposal requesting majority vote for director elections. The results of such vote were:",
+   "votes_for": 143119265,
+   "votes_against": 77384473,
+   "abstentions": 956477,
+   "broker_non_votes": 68679845,
+   "source_accession_number": "0001640147-26-000032",
+   "source_section": "Item 5.07 table[8]"
+  },
+  {
+   "cik": "0001640147",
+   "meeting_date": "2025-07-02",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal 2 — Non-binding Advisory Vote to Approve the Compensation of the Company’s Named Executive Officers. The Company’s stockholders did not approve, on a non-binding advisory basis, the compensation of the Company’s named executive officers. The results of such vote were:",
+   "votes_for": 63012394,
+   "votes_against": 145942393,
+   "abstentions": 1864420,
+   "broker_non_votes": 67912281,
+   "source_accession_number": "0001640147-25-000150",
+   "source_section": "Item 5.07 table[7]"
+  },
+  {
+   "cik": "0001640147",
+   "meeting_date": "2025-07-02",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal 3 — Ratification of Independent Registered Public Accounting Firm. The Company’s stockholders ratified the appointment of PricewaterhouseCoopers LLP as the Company’s independent registered public accounting firm for the fiscal year ending January 31, 2026. The results of such vote were:",
+   "votes_for": 277770124,
+   "votes_against": 547091,
+   "abstentions": 414273,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001640147-25-000150",
+   "source_section": "Item 5.07 table[8]"
+  },
+  {
+   "cik": "0001640147",
+   "meeting_date": "2025-07-02",
+   "agenda_type": "other",
+   "proposal_desc": "Proposal 4 — Amendment to the Certificate of Incorporation to Declassify the Board of Directors. The Company’s stockholders did not approve an amendment to the Certificate of Incorporation to declassify the Company’s Board of Directors. The results of such vote were:",
+   "votes_for": 209013663,
+   "votes_against": 553255,
+   "abstentions": 1252289,
+   "broker_non_votes": 67912281,
+   "source_accession_number": "0001640147-25-000150",
+   "source_section": "Item 5.07 table[9]"
+  },
+  {
+   "cik": "0001640147",
+   "meeting_date": "2025-07-02",
+   "agenda_type": "other",
+   "proposal_desc": "Proposal 5 — Amendment to the Certificate of Incorporation to Remove Class B Common Stock and Rename Class A Common Stock. The Company’s stockholders approved an amendment to the Certificate of Incorporation to remove references to Class B Common Stock and rename Class A Common Stock to “Common Stoc",
+   "votes_for": 209462453,
+   "votes_against": 155411,
+   "abstentions": 1201343,
+   "broker_non_votes": 67912281,
+   "source_accession_number": "0001640147-25-000150",
+   "source_section": "Item 5.07 table[10]"
+  },
+  {
+   "cik": "0001640147",
+   "meeting_date": "2024-07-02",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal 2 — Non-binding Advisory Vote to Approve the Compensation of the Company’s Named Executive Officers. The Company’s stockholders approved, on a non-binding advisory basis, the compensation of the Company’s named executive officers. The results of such vote were:",
+   "votes_for": 183074551,
+   "votes_against": 23373765,
+   "abstentions": 1040913,
+   "broker_non_votes": 77005078,
+   "source_accession_number": "0001640147-24-000193",
+   "source_section": "Item 5.07 table[7]"
+  },
+  {
+   "cik": "0001640147",
+   "meeting_date": "2024-07-02",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal 3 — Ratification of Independent Registered Public Accounting Firm. The Company’s stockholders ratified the appointment of PricewaterhouseCoopers LLP as the Company’s independent registered public accounting firm for the fiscal year ending January 31, 2025. The results of such vote were:",
+   "votes_for": 282973625,
+   "votes_against": 809423,
+   "abstentions": 711259,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001640147-24-000193",
+   "source_section": "Item 5.07 table[8]"
+  },
+  {
+   "cik": "0001640147",
+   "meeting_date": "2024-07-02",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "Proposal 4 — Stockholder Proposal to Declassify the Company’s Board of Directors. The Company’s stockholders approved a non-binding stockholder proposal requesting the declassification of the Company's board of directors. The results of such vote were:",
+   "votes_for": 161763332,
+   "votes_against": 44795457,
+   "abstentions": 930440,
+   "broker_non_votes": 77005078,
+   "source_accession_number": "0001640147-24-000193",
+   "source_section": "Item 5.07 table[9]"
+  }
+ ],
+ "skipped": [
+  "0001640147-26-000032 Item 5.07 table[5]: 이름 행 3개 (이사 후보별 등)",
+  "0001640147-25-000150 Item 5.07 table[6]: 이름 행 3개 (이사 후보별 등)",
+  "0001640147-24-000193 Item 5.07 table[6]: 이름 행 3개 (이사 후보별 등)"
+ ]
+}

@@ -1,0 +1,117 @@
+{
+ "results": [
+  {
+   "cik": "0000085961",
+   "meeting_date": "2026-05-01",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal 2 - Ratification of the appointment of PricewaterhouseCoopers LLP as the independent registered certified public accounting firm for the 2026 fiscal year.",
+   "votes_for": 34551838,
+   "votes_against": 1442941,
+   "abstentions": 26253,
+   "broker_non_votes": 0,
+   "source_accession_number": "0000085961-26-000013",
+   "source_section": "Item 5.07 table[9]"
+  },
+  {
+   "cik": "0000085961",
+   "meeting_date": "2026-05-01",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal 3 - Approval, on an advisory basis, of the compensation of the Company’s named executive officers.",
+   "votes_for": 33104177,
+   "votes_against": 640638,
+   "abstentions": 62779,
+   "broker_non_votes": 0,
+   "source_accession_number": "0000085961-26-000013",
+   "source_section": "Item 5.07 table[10]"
+  },
+  {
+   "cik": "0000085961",
+   "meeting_date": "2026-05-01",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "Proposal 4 - To vote, on an advisory basis, on a shareholder proposal regarding an independent board chair.",
+   "votes_for": 7075247,
+   "votes_against": 26410511,
+   "abstentions": 321836,
+   "broker_non_votes": 0,
+   "source_accession_number": "0000085961-26-000013",
+   "source_section": "Item 5.07 table[11]"
+  },
+  {
+   "cik": "0000085961",
+   "meeting_date": "2025-05-02",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal 2 - Ratification of the appointment of PricewaterhouseCoopers LLP as the independent registered certified public accounting firm for the 2025 fiscal year.",
+   "votes_for": 37864758,
+   "votes_against": 1258634,
+   "abstentions": 91459,
+   "broker_non_votes": 0,
+   "source_accession_number": "0000085961-25-000058",
+   "source_section": "Item 5.07 table[9]"
+  },
+  {
+   "cik": "0000085961",
+   "meeting_date": "2025-05-02",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal 3 - Approval, on an advisory basis, of the compensation of the Company’s named executive officers.",
+   "votes_for": 35105828,
+   "votes_against": 509362,
+   "abstentions": 103434,
+   "broker_non_votes": 0,
+   "source_accession_number": "0000085961-25-000058",
+   "source_section": "Item 5.07 table[10]"
+  },
+  {
+   "cik": "0000085961",
+   "meeting_date": "2024-05-03",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal 2 - Ratification of the appointment of PricewaterhouseCoopers LLP as the independent registered certified public accounting firm for the 2024 fiscal year.",
+   "votes_for": 40210123,
+   "votes_against": 1167058,
+   "abstentions": 83503,
+   "broker_non_votes": 0,
+   "source_accession_number": "0000085961-24-000084",
+   "source_section": "Item 5.07 table[9]"
+  },
+  {
+   "cik": "0000085961",
+   "meeting_date": "2024-05-03",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal 3 - Approval, on an advisory basis, of the compensation of the Company’s named executive officers.",
+   "votes_for": 36133058,
+   "votes_against": 1608396,
+   "abstentions": 108437,
+   "broker_non_votes": 0,
+   "source_accession_number": "0000085961-24-000084",
+   "source_section": "Item 5.07 table[10]"
+  },
+  {
+   "cik": "0000085961",
+   "meeting_date": "2024-05-03",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "Proposal 4 - To vote, on an advisory basis, on a shareholder proposal regarding managing climate risk through science-based targets and transition planning.",
+   "votes_for": 8284020,
+   "votes_against": 29225196,
+   "abstentions": 310675,
+   "broker_non_votes": 0,
+   "source_accession_number": "0000085961-24-000084",
+   "source_section": "Item 5.07 table[11]"
+  },
+  {
+   "cik": "0000085961",
+   "meeting_date": "2024-05-03",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "Proposal 5 - To vote, on an advisory basis, on a shareholder proposal regarding the Company's climate change strategy and related impacts on employment.",
+   "votes_for": 15171372,
+   "votes_against": 22400416,
+   "abstentions": 278103,
+   "broker_non_votes": 0,
+   "source_accession_number": "0000085961-24-000084",
+   "source_section": "Item 5.07 table[12]"
+  }
+ ],
+ "skipped": [
+  "0000085961-26-000013 Item 5.07 table[8]: 이름 행 11개 (이사 후보별 등)",
+  "0000085961-25-000058 Item 5.07 table[8]: 이름 행 11개 (이사 후보별 등)",
+  "0000085961-24-000084 Item 5.07 table[8]: 이름 행 11개 (이사 후보별 등)"
+ ]
+}

@@ -1,0 +1,129 @@
+{
+ "results": [
+  {
+   "cik": "0000092380",
+   "meeting_date": "2026-05-07",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "2. Proposal 2 – An advisory (non-binding) vote to approve the compensation of the Company’s named executive officers:",
+   "votes_for": 364384778,
+   "votes_against": 13450799,
+   "abstentions": 1625281,
+   "broker_non_votes": 62994310,
+   "source_accession_number": "0000092380-26-000050",
+   "source_section": "Item 5.07 table[6]"
+  },
+  {
+   "cik": "0000092380",
+   "meeting_date": "2026-05-07",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "3. Proposal 3 – A proposal to ratify the selection of Ernst & Young LLP as the Company’s independent auditors for the fiscal year ending December 31, 2026:",
+   "votes_for": 430433346,
+   "votes_against": 10943832,
+   "abstentions": 1077990,
+   "broker_non_votes": 0,
+   "source_accession_number": "0000092380-26-000050",
+   "source_section": "Item 5.07 table[7]"
+  },
+  {
+   "cik": "0000092380",
+   "meeting_date": "2025-05-14",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "2. Proposal 2 – An advisory (non-binding) vote to approve the compensation of the Company’s named executive officers:",
+   "votes_for": 401418268,
+   "votes_against": 25796557,
+   "abstentions": 1076118,
+   "broker_non_votes": 81357030,
+   "source_accession_number": "0000092380-25-000117",
+   "source_section": "Item 5.07 table[6]"
+  },
+  {
+   "cik": "0000092380",
+   "meeting_date": "2025-05-14",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "3. Proposal 3 – A proposal to ratify the selection of Ernst & Young LLP as the Company’s independent auditors for the fiscal year ending December 31, 2025:",
+   "votes_for": 494855465,
+   "votes_against": 13483801,
+   "abstentions": 1308707,
+   "broker_non_votes": 0,
+   "source_accession_number": "0000092380-25-000117",
+   "source_section": "Item 5.07 table[7]"
+  },
+  {
+   "cik": "0000092380",
+   "meeting_date": "2025-05-14",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "4. Proposal 4 – An advisory (non-binding) vote on a shareholder proposal to amend clawback policy for unearned executive pay:",
+   "votes_for": 21779309,
+   "votes_against": 404403087,
+   "abstentions": 2108547,
+   "broker_non_votes": 81357030,
+   "source_accession_number": "0000092380-25-000117",
+   "source_section": "Item 5.07 table[8]"
+  },
+  {
+   "cik": "0000092380",
+   "meeting_date": "2024-05-15",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "2. Proposal 2 – An advisory (non-binding) vote to approve the compensation of the Company’s named executive officers:",
+   "votes_for": 339780020,
+   "votes_against": 97603353,
+   "abstentions": 1469173,
+   "broker_non_votes": 90613942,
+   "source_accession_number": "0000092380-24-000094",
+   "source_section": "Item 5.07 table[7]"
+  },
+  {
+   "cik": "0000092380",
+   "meeting_date": "2024-05-15",
+   "agenda_type": "other",
+   "proposal_desc": "3. Proposal 3 – Approval of the Southwest Airlines Co. Amended and Restated 2007 Equity Incentive Plan:",
+   "votes_for": 408346613,
+   "votes_against": 28870401,
+   "abstentions": 1635532,
+   "broker_non_votes": 90613942,
+   "source_accession_number": "0000092380-24-000094",
+   "source_section": "Item 5.07 table[8]"
+  },
+  {
+   "cik": "0000092380",
+   "meeting_date": "2024-05-15",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "4. Proposal 4 – A proposal to ratify the selection of Ernst & Young LLP as the Company’s independent auditors for the fiscal year ending December 31, 2024:",
+   "votes_for": 509499646,
+   "votes_against": 17231491,
+   "abstentions": 2735351,
+   "broker_non_votes": 0,
+   "source_accession_number": "0000092380-24-000094",
+   "source_section": "Item 5.07 table[9]"
+  },
+  {
+   "cik": "0000092380",
+   "meeting_date": "2024-05-15",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "5. Proposal 5 – An advisory (non-binding) vote on a shareholder proposal to amend clawback policy for executive pay:",
+   "votes_for": 80938014,
+   "votes_against": 355594196,
+   "abstentions": 2320336,
+   "broker_non_votes": 90613942,
+   "source_accession_number": "0000092380-24-000094",
+   "source_section": "Item 5.07 table[10]"
+  },
+  {
+   "cik": "0000092380",
+   "meeting_date": "2024-05-15",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "6. Proposal 6 – An advisory (non-binding) vote on a shareholder proposal to permit shareholder removal of directors without cause:",
+   "votes_for": 34551236,
+   "votes_against": 402007358,
+   "abstentions": 2293952,
+   "broker_non_votes": 90613942,
+   "source_accession_number": "0000092380-24-000094",
+   "source_section": "Item 5.07 table[11]"
+  }
+ ],
+ "skipped": [
+  "0000092380-26-000050 Item 5.07 table[5]: 이름 행 11개 (이사 후보별 등)",
+  "0000092380-25-000117 Item 5.07 table[5]: 이름 행 13개 (이사 후보별 등)",
+  "0000092380-24-000094 Item 5.07 table[6]: 이름 행 14개 (이사 후보별 등)"
+ ]
+}

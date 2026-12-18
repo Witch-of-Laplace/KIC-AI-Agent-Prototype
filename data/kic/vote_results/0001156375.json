@@ -1,0 +1,97 @@
+{
+ "results": [
+  {
+   "cik": "0001156375",
+   "meeting_date": "2026-05-14",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "2.The proposal to ratify the appointment of Ernst & Young LLP as the Company's independent auditor for 2026 was approved based upon the following votes. For this item, Class A and Class B shareholders vote together as a single class.",
+   "votes_for": 291376905,
+   "votes_against": 26595015,
+   "abstentions": 494624,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001156375-26-000028",
+   "source_section": "Item 5.07 table[9]"
+  },
+  {
+   "cik": "0001156375",
+   "meeting_date": "2026-05-14",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "3.The proposal to approve, on an advisory basis, the compensation of the Company's named executive officers was approved based upon the following votes. For this item, Class A and Class B shareholders vote together as a single class. There were a total of 23,505,825 broker non-votes for this proposa",
+   "votes_for": 259576112,
+   "votes_against": 34530288,
+   "abstentions": 854319,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001156375-26-000028",
+   "source_section": "Item 5.07 table[10]"
+  },
+  {
+   "cik": "0001156375",
+   "meeting_date": "2025-05-08",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "2. The ratification of the appointment of Ernst & Young LLP as the Company’s independent public accounting firm for 2025 (ratified by the Class A and Class B shareholders voting together as a single class) was approved:",
+   "votes_for": 289994511,
+   "votes_against": 21300039,
+   "abstentions": 364159,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001156375-25-000120",
+   "source_section": "Item 5.07 table[9]"
+  },
+  {
+   "cik": "0001156375",
+   "meeting_date": "2025-05-08",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "3. The advisory vote of the compensation of the Company’s named executive officers (by the Class A and Class B shareholders voting together as a single class) was approved:",
+   "votes_for": 251216946,
+   "votes_against": 36031154,
+   "abstentions": 551189,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001156375-25-000120",
+   "source_section": "Item 5.07 table[10]"
+  },
+  {
+   "cik": "0001156375",
+   "meeting_date": "2024-05-09",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "2. The ratification of the appointment of Ernst & Young LLP as the Company’s independent public accounting firm for 2024 (ratified by the Class A and Class B shareholders voting together as a single class):",
+   "votes_for": 289766319,
+   "votes_against": 24482330,
+   "abstentions": 218858,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001193125-24-136767",
+   "source_section": "Item 5.07 table[11]"
+  },
+  {
+   "cik": "0001156375",
+   "meeting_date": "2024-05-09",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "3. The advisory vote of the compensation of the Company’s named executive officers (by the Class A and Class B shareholders voting together as a single class) was approved:",
+   "votes_for": 253068323,
+   "votes_against": 37272265,
+   "abstentions": 362707,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001193125-24-136767",
+   "source_section": "Item 5.07 table[13]"
+  }
+ ],
+ "skipped": [
+  "0001156375-26-000035 Item 5.07 table[7]: 값 행 해석 불가 ['Classes A and B', '362,808,081', '295,193,470', '81.36'] (머리행 None)",
+  "0001156375-26-000035 Item 5.07 table[7]: 값 행 해석 불가 ['Class B-1', '625', '269', '43.04'] (머리행 None)",
+  "0001156375-26-000035 Item 5.07 table[7]: 값 행 해석 불가 ['Class B-2', '813', '309', '38.01'] (머리행 None)",
+  "0001156375-26-000035 Item 5.07 table[7]: 값 행 해석 불가 ['Class B-3', '1,287', '366', '28.44'] (머리행 None)",
+  "0001156375-26-000035 Item 5.07 table[7]: 값 행 해석 불가 ['Class B-4', '413', '130', '31.48'] (머리행 None)",
+  "0001156375-26-000035 Item 5.07 table[8]: 이름 행 2개 (이사 후보별 등)",
+  "0001156375-26-000035 Item 5.07 table[9]: 이름 행 2개 (이사 후보별 등)",
+  "0001156375-26-000035 Item 5.07 table[10]: 이름 행 1개 (이사 후보별 등)",
+  "0001156375-26-000035 Item 5.07 table[11]: 이름 행 3개 (이사 후보별 등)",
+  "0001156375-26-000035 Item 5.07 table[12]: 이름 행 1개 (이사 후보별 등)",
+  "0001156375-26-000028 Item 5.07 table[8]: 이름 행 14개 (이사 후보별 등)",
+  "0001156375-25-000120 Item 5.07 table[8]: 이름 행 14개 (이사 후보별 등)",
+  "0001156375-25-000120 Item 5.07 table[11]: 이름 행 3개 (이사 후보별 등)",
+  "0001156375-25-000120 Item 5.07 table[12]: 이름 행 2개 (이사 후보별 등)",
+  "0001156375-25-000120 Item 5.07 table[13]: 이름 행 1개 (이사 후보별 등)",
+  "0001193125-24-136767 Item 5.07 table[9]: 이름 행 17개 (이사 후보별 등)",
+  "0001193125-24-136767 Item 5.07 table[16]: 이름 행 3개 (이사 후보별 등)",
+  "0001193125-24-136767 Item 5.07 table[18]: 이름 행 2개 (이사 후보별 등)",
+  "0001193125-24-136767 Item 5.07 table[20]: 이름 행 1개 (이사 후보별 등)"
+ ]
+}

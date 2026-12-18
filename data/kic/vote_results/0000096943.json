@@ -1,0 +1,105 @@
+{
+ "results": [
+  {
+   "cik": "0000096943",
+   "meeting_date": "2026-05-15",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "2. Advisory Vote on Compensation of Named Executive Officers",
+   "votes_for": 38990583,
+   "votes_against": 1632219,
+   "abstentions": 37932,
+   "broker_non_votes": 1218375,
+   "source_accession_number": "0000096943-26-000068",
+   "source_section": "Item 5.07 table[6]"
+  },
+  {
+   "cik": "0000096943",
+   "meeting_date": "2026-05-15",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "3. Ratification of Appointment of Independent Registered Public Accounting Firm",
+   "votes_for": 40460649,
+   "votes_against": 1363926,
+   "abstentions": 54534,
+   "broker_non_votes": 0,
+   "source_accession_number": "0000096943-26-000068",
+   "source_section": "Item 5.07 table[7]"
+  },
+  {
+   "cik": "0000096943",
+   "meeting_date": "2025-05-09",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "2. Advisory Vote on Compensation of Named Executive Officers",
+   "votes_for": 29026275,
+   "votes_against": 10444796,
+   "abstentions": 138209,
+   "broker_non_votes": 1581320,
+   "source_accession_number": "0000096943-25-000099",
+   "source_section": "Item 5.07 table[6]"
+  },
+  {
+   "cik": "0000096943",
+   "meeting_date": "2025-05-09",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "3. Ratification of Appointment of Independent Registered Public Accounting Firm",
+   "votes_for": 39677853,
+   "votes_against": 1440784,
+   "abstentions": 71964,
+   "broker_non_votes": 0,
+   "source_accession_number": "0000096943-25-000099",
+   "source_section": "Item 5.07 table[7]"
+  },
+  {
+   "cik": "0000096943",
+   "meeting_date": "2025-05-09",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "4. Stockholder Proposal Regarding the Continuous Holding Requirement for Calling a Special Stockholder Meeting",
+   "votes_for": 4621969,
+   "votes_against": 34842111,
+   "abstentions": 145200,
+   "broker_non_votes": 1581320,
+   "source_accession_number": "0000096943-25-000099",
+   "source_section": "Item 5.07 table[8]"
+  },
+  {
+   "cik": "0000096943",
+   "meeting_date": "2024-05-03",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "2. Advisory Vote on Compensation of Named Executive Officers",
+   "votes_for": 39080267,
+   "votes_against": 2595538,
+   "abstentions": 59218,
+   "broker_non_votes": 1429976,
+   "source_accession_number": "0000096943-24-000078",
+   "source_section": "Item 5.07 table[6]"
+  },
+  {
+   "cik": "0000096943",
+   "meeting_date": "2024-05-03",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "3. Ratification of Appointment of Independent Registered Public Accounting Firm",
+   "votes_for": 41687792,
+   "votes_against": 1465321,
+   "abstentions": 11886,
+   "broker_non_votes": 0,
+   "source_accession_number": "0000096943-24-000078",
+   "source_section": "Item 5.07 table[7]"
+  },
+  {
+   "cik": "0000096943",
+   "meeting_date": "2024-05-03",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "4. Stockholder Proposal to Reduce the Ownership Threshold to Call a Special Stockholder Meeting",
+   "votes_for": 16250382,
+   "votes_against": 25426784,
+   "abstentions": 57856,
+   "broker_non_votes": 1429976,
+   "source_accession_number": "0000096943-24-000078",
+   "source_section": "Item 5.07 table[8]"
+  }
+ ],
+ "skipped": [
+  "0000096943-26-000068 Item 5.07 table[5]: 이름 행 7개 (이사 후보별 등)",
+  "0000096943-25-000099 Item 5.07 table[5]: 이름 행 9개 (이사 후보별 등)",
+  "0000096943-24-000078 Item 5.07 table[5]: 이름 행 6개 (이사 후보별 등)"
+ ]
+}

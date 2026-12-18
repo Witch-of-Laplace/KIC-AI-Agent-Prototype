@@ -1,0 +1,129 @@
+{
+ "results": [
+  {
+   "cik": "0001739940",
+   "meeting_date": "2026-04-22",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal 2: Advisory approval of The Cigna Group’s executive compensation.",
+   "votes_for": 201746941,
+   "votes_against": 17359954,
+   "abstentions": 513936,
+   "broker_non_votes": 17604610,
+   "source_accession_number": "0001140361-26-017123",
+   "source_section": "Item 5.07 table[8]"
+  },
+  {
+   "cik": "0001739940",
+   "meeting_date": "2026-04-22",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal 3: Ratification of the appointment of PricewaterhouseCoopers LLP as The Cigna Group’s independent registered public accounting firm for 2026.",
+   "votes_for": 216061458,
+   "votes_against": 21030077,
+   "abstentions": 133906,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001140361-26-017123",
+   "source_section": "Item 5.07 table[9]"
+  },
+  {
+   "cik": "0001739940",
+   "meeting_date": "2026-04-22",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "Proposal 4: Shareholder Proposal – Shareholder right to act by written consent, if properly presented.",
+   "votes_for": 104982574,
+   "votes_against": 114173793,
+   "abstentions": 464464,
+   "broker_non_votes": 17604610,
+   "source_accession_number": "0001140361-26-017123",
+   "source_section": "Item 5.07 table[10]"
+  },
+  {
+   "cik": "0001739940",
+   "meeting_date": "2025-04-23",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal 2: Advisory approval of the Company’s executive compensation.",
+   "votes_for": 203552958,
+   "votes_against": 25079559,
+   "abstentions": 437235,
+   "broker_non_votes": 17753593,
+   "source_accession_number": "0001140361-25-016027",
+   "source_section": "Item 5.07 table[12]"
+  },
+  {
+   "cik": "0001739940",
+   "meeting_date": "2025-04-23",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal 3: Ratification of the appointment of PricewaterhouseCoopers LLP as the Company’s independent registered public accounting firm for 2025.",
+   "votes_for": 225790205,
+   "votes_against": 20885437,
+   "abstentions": 147703,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001140361-25-016027",
+   "source_section": "Item 5.07 table[13]"
+  },
+  {
+   "cik": "0001739940",
+   "meeting_date": "2025-04-23",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "Proposal 4: Shareholder Proposal – Support special shareholder meeting improvement.",
+   "votes_for": 28117178,
+   "votes_against": 200491789,
+   "abstentions": 460785,
+   "broker_non_votes": 17753593,
+   "source_accession_number": "0001140361-25-016027",
+   "source_section": "Item 5.07 table[14]"
+  },
+  {
+   "cik": "0001739940",
+   "meeting_date": "2024-04-24",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal 2: Advisory approval of The Cigna Group’s executive compensation.",
+   "votes_for": 197173863,
+   "votes_against": 39200994,
+   "abstentions": 434105,
+   "broker_non_votes": 19739518,
+   "source_accession_number": "0000950159-24-000132",
+   "source_section": "Item 5.07 table[6]"
+  },
+  {
+   "cik": "0001739940",
+   "meeting_date": "2024-04-24",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal 3: Ratification of the appointment of PricewaterhouseCoopers LLP as The Cigna Group’s independent registered public accounting firm for 2024.",
+   "votes_for": 237481094,
+   "votes_against": 18876505,
+   "abstentions": 190881,
+   "broker_non_votes": 0,
+   "source_accession_number": "0000950159-24-000132",
+   "source_section": "Item 5.07 table[7]"
+  },
+  {
+   "cik": "0001739940",
+   "meeting_date": "2024-04-24",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "Proposal 4: Shareholder Proposal – Improve the shareholder right to call a special shareholder meeting.",
+   "votes_for": 114022412,
+   "votes_against": 119621641,
+   "abstentions": 3164909,
+   "broker_non_votes": 19739518,
+   "source_accession_number": "0000950159-24-000132",
+   "source_section": "Item 5.07 table[9]"
+  },
+  {
+   "cik": "0001739940",
+   "meeting_date": "2024-04-24",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "Proposal 5: Shareholder Proposal – Report to shareholders on risks created by the Company's diversity, equity, and inclusion efforts.",
+   "votes_for": 3720474,
+   "votes_against": 231360098,
+   "abstentions": 1728390,
+   "broker_non_votes": 19739518,
+   "source_accession_number": "0000950159-24-000132",
+   "source_section": "Item 5.07 table[10]"
+  }
+ ],
+ "skipped": [
+  "0001140361-26-017123 Item 5.07 table[7]: 이름 행 12개 (이사 후보별 등)",
+  "0001140361-25-016027 Item 5.07 table[11]: 이름 행 11개 (이사 후보별 등)",
+  "0000950159-24-000132 Item 5.07 table[5]: 이름 행 12개 (이사 후보별 등)"
+ ]
+}

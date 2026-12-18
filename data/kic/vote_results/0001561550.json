@@ -1,0 +1,117 @@
+{
+ "results": [
+  {
+   "cik": "0001561550",
+   "meeting_date": "2026-06-15",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal 2 – Approval, on a Non-Binding, Advisory Basis, of the Compensation of the Company’s Named Executive Officers Stockholders approved, on an advisory basis, the compensation of the Company’s named executive officers, as disclosed in the Proxy Statement, by the following votes:",
+   "votes_for": 492631049,
+   "votes_against": 20881163,
+   "abstentions": 219306,
+   "broker_non_votes": 27229324,
+   "source_accession_number": "0001628280-26-043590",
+   "source_section": "Item 5.07 table[12]"
+  },
+  {
+   "cik": "0001561550",
+   "meeting_date": "2026-06-15",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal 3 – Ratification of the Selection of Independent Registered Public Accounting Firm Stockholders ratified the selection of Deloitte & Touche LLP as the Company’s independent registered public accounting firm for the year ending December 31, 2026, by the following votes:",
+   "votes_for": 539501723,
+   "votes_against": 1223828,
+   "abstentions": 235291,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001628280-26-043590",
+   "source_section": "Item 5.07 table[13]"
+  },
+  {
+   "cik": "0001561550",
+   "meeting_date": "2026-06-15",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "Proposal 4 – Adoption of a Simple Majority Voting Provision Stockholders did not approve a shareholder proposal regarding the adoption of a simple majority voting provision, by the following votes:",
+   "votes_for": 217163770,
+   "votes_against": 296078084,
+   "abstentions": 489664,
+   "broker_non_votes": 27229324,
+   "source_accession_number": "0001628280-26-043590",
+   "source_section": "Item 5.07 table[14]"
+  },
+  {
+   "cik": "0001561550",
+   "meeting_date": "2026-04-21",
+   "agenda_type": "other",
+   "proposal_desc": "Item 5.07 Submission of Matters to a Vote of Security Holders. The Company held the Special Meeting on April 21, 2026. In accordance with the Company’s amended and restated certificate of incorporation as then in effect, the Company’s Class A stockholders were entitled to one vote per share and the ",
+   "votes_for": 332195858,
+   "votes_against": 199605477,
+   "abstentions": 351779,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001193125-26-168261",
+   "source_section": "Item 5.07 table[13]"
+  },
+  {
+   "cik": "0001561550",
+   "meeting_date": "2025-06-03",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal 2 – Approval, on a Non-Binding, Advisory Basis, of the Compensation of the Company’s Named Executive Officers Shareholders approved, on an advisory basis, the compensation of the Company’s named executive officers, as disclosed in the Proxy Statement, by the following votes:",
+   "votes_for": 469345963,
+   "votes_against": 18442819,
+   "abstentions": 1019527,
+   "broker_non_votes": 38240699,
+   "source_accession_number": "0001561550-25-000162",
+   "source_section": "Item 5.07 table[12]"
+  },
+  {
+   "cik": "0001561550",
+   "meeting_date": "2025-06-03",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal 3 – Ratification of the Selection of Independent Registered Public Accounting Firm The stockholders ratified the selection of Deloitte & Touche LLP as the Company’s independent registered public accounting firm for the year ending December 31, 2025, by the following votes:",
+   "votes_for": 525309888,
+   "votes_against": 994410,
+   "abstentions": 744710,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001561550-25-000162",
+   "source_section": "Item 5.07 table[13]"
+  },
+  {
+   "cik": "0001561550",
+   "meeting_date": "2025-06-03",
+   "agenda_type": "other",
+   "proposal_desc": "Proposal 4 – Approval of the Amendment and Restatement of the Company's Amended and Restated Certificate of Incorporation to Provide for the Exculpation of Officers as Permitted by Delaware Law Shareholders approved the amendment and restatement of the Company's Amended and Restated Certificate of I",
+   "votes_for": 363646761,
+   "votes_against": 118788548,
+   "abstentions": 6373000,
+   "broker_non_votes": 38240699,
+   "source_accession_number": "0001561550-25-000162",
+   "source_section": "Item 5.07 table[14]"
+  },
+  {
+   "cik": "0001561550",
+   "meeting_date": "2024-06-05",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal 2 – Approval, on a Non-Binding, Advisory Basis, of the Compensation of the Company’s Named Executive Officers Shareholders approved, on an advisory basis, the compensation of the Company’s named executive officers, as disclosed in the Proxy Statement, by the following votes:",
+   "votes_for": 408515550,
+   "votes_against": 22982452,
+   "abstentions": 761527,
+   "broker_non_votes": 34713758,
+   "source_accession_number": "0001561550-24-000071",
+   "source_section": "Item 5.07 table[12]"
+  },
+  {
+   "cik": "0001561550",
+   "meeting_date": "2024-06-05",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal 3 – Ratification of the Selection of Independent Registered Public Accounting Firm The stockholders ratified the selection of Deloitte & Touche LLP as the Company’s independent registered public accounting firm for the year ending December 31, 2024, by the following votes:",
+   "votes_for": 464005625,
+   "votes_against": 1378463,
+   "abstentions": 1589199,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001561550-24-000071",
+   "source_section": "Item 5.07 table[13]"
+  }
+ ],
+ "skipped": [
+  "0001628280-26-043590 Item 5.07 table[11]: 이름 행 4개 (이사 후보별 등)",
+  "0001561550-25-000162 Item 5.07 table[11]: 이름 행 3개 (이사 후보별 등)",
+  "0001561550-24-000071 Item 5.07 table[11]: 이름 행 2개 (이사 후보별 등)"
+ ]
+}

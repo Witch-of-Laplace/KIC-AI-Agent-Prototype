@@ -1,0 +1,104 @@
+{
+ "results": [
+  {
+   "cik": "0001551152",
+   "meeting_date": "2026-05-08",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "(2) The stockholders ratified the appointment of Ernst & Young LLP as AbbVie’s independent registered public accounting firm for 2026, as follows:",
+   "votes_for": 1522575012,
+   "votes_against": 23766564,
+   "abstentions": 2136457,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001104659-26-059484",
+   "source_section": "Item 5.07 table[7]"
+  },
+  {
+   "cik": "0001551152",
+   "meeting_date": "2026-05-08",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "(3) The stockholders approved, on an advisory basis, the compensation of AbbVie’s named executive officers, as follows:",
+   "votes_for": 1228615745,
+   "votes_against": 69336359,
+   "abstentions": 11126348,
+   "broker_non_votes": 239399581,
+   "source_accession_number": "0001104659-26-059484",
+   "source_section": "Item 5.07 table[9]"
+  },
+  {
+   "cik": "0001551152",
+   "meeting_date": "2026-05-08",
+   "agenda_type": "other",
+   "proposal_desc": "(4) The stockholders did not approve the management proposal regarding amendment of the certificate of incorporation to eliminate supermajority voting, as follows:",
+   "votes_for": 1290990023,
+   "votes_against": 14896119,
+   "abstentions": 3192310,
+   "broker_non_votes": 239399581,
+   "source_accession_number": "0001104659-26-059484",
+   "source_section": "Item 5.07 table[11]"
+  },
+  {
+   "cik": "0001551152",
+   "meeting_date": "2026-05-08",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "(5) The stockholders did not approve a stockholder proposal to adopt a policy to require an independent chair, as follows:",
+   "votes_for": 515626009,
+   "votes_against": 787253970,
+   "abstentions": 6198473,
+   "broker_non_votes": 239399581,
+   "source_accession_number": "0001104659-26-059484",
+   "source_section": "Item 5.07 table[13]"
+  },
+  {
+   "cik": "0001551152",
+   "meeting_date": "2025-05-09",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "(2) The stockholders ratified the appointment of Ernst & Young LLP as AbbVie’s independent registered public accounting firm for 2025, as follows:",
+   "votes_for": 1498390498,
+   "votes_against": 27184089,
+   "abstentions": 2389411,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001104659-25-047402",
+   "source_section": "Item 5.07 table[8]"
+  },
+  {
+   "cik": "0001551152",
+   "meeting_date": "2025-05-09",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "(3) The stockholders approved, on an advisory basis, the compensation of AbbVie’s named executive officers, as follows:",
+   "votes_for": 1196778926,
+   "votes_against": 78389723,
+   "abstentions": 10481152,
+   "broker_non_votes": 242314197,
+   "source_accession_number": "0001104659-25-047402",
+   "source_section": "Item 5.07 table[10]"
+  },
+  {
+   "cik": "0001551152",
+   "meeting_date": "2025-05-09",
+   "agenda_type": "other",
+   "proposal_desc": "(4) The stockholders did not approve the management proposal regarding amendment of the certificate of incorporation to eliminate supermajority voting, as follows:",
+   "votes_for": 1268655240,
+   "votes_against": 13317523,
+   "abstentions": 3677038,
+   "broker_non_votes": 242314197,
+   "source_accession_number": "0001104659-25-047402",
+   "source_section": "Item 5.07 table[12]"
+  },
+  {
+   "cik": "0001551152",
+   "meeting_date": "2025-05-09",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "(5) The stockholders did not approve a stockholder proposal to implement simple majority voting, as follows:",
+   "votes_for": 629404864,
+   "votes_against": 646785440,
+   "abstentions": 9459497,
+   "broker_non_votes": 242314197,
+   "source_accession_number": "0001104659-25-047402",
+   "source_section": "Item 5.07 table[14]"
+  }
+ ],
+ "skipped": [
+  "0001104659-26-059484 Item 5.07 table[5]: 이름 행 4개 (이사 후보별 등)",
+  "0001104659-25-047402 Item 5.07 table[6]: 이름 행 4개 (이사 후보별 등)"
+ ]
+}

@@ -1,0 +1,129 @@
+{
+ "results": [
+  {
+   "cik": "0000723125",
+   "meeting_date": "2026-01-15",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal 2 The proposal by the Company to approve, on a non-binding basis, the compensation of its named executive officers was approved with ",
+   "votes_for": 770405752,
+   "votes_against": 39292984,
+   "abstentions": 3388078,
+   "broker_non_votes": 103556209,
+   "source_accession_number": "0001104659-26-005366",
+   "source_section": "Item 5.07 text[27]"
+  },
+  {
+   "cik": "0000723125",
+   "meeting_date": "2026-01-15",
+   "agenda_type": "other",
+   "proposal_desc": "Proposal 3 The proposal by the Company to approve an amendment to the Company's Restated Certificate of Incorporation adding a provision regarding exculpation of officers in accordance with Delaware law was approved with ",
+   "votes_for": 728211756,
+   "votes_against": 83873941,
+   "abstentions": 1001117,
+   "broker_non_votes": 103556209,
+   "source_accession_number": "0001104659-26-005366",
+   "source_section": "Item 5.07 text[29]"
+  },
+  {
+   "cik": "0000723125",
+   "meeting_date": "2026-01-15",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal 4 The ratification of the appointment of PricewaterhouseCoopers LLP as the Company’s Independent Registered Public Accounting Firm for the fiscal year ending September 3, 2026 was approved with ",
+   "votes_for": 857646756,
+   "votes_against": 58058793,
+   "abstentions": 937474,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001104659-26-005366",
+   "source_section": "Item 5.07 text[31]"
+  },
+  {
+   "cik": "0000723125",
+   "meeting_date": "2026-01-15",
+   "agenda_type": "other",
+   "proposal_desc": "Proposal 5 The proposal by a stockholder of the Company requesting an amendment to shareholder special meeting rights was not approved with ",
+   "votes_for": 348670930,
+   "votes_against": 461839590,
+   "abstentions": 2576294,
+   "broker_non_votes": 103556209,
+   "source_accession_number": "0001104659-26-005366",
+   "source_section": "Item 5.07 text[33]"
+  },
+  {
+   "cik": "0000723125",
+   "meeting_date": "2025-01-16",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal 2 The proposal by the Company to approve, on a non-binding advisory basis, the compensation of its Named Executive Officers was approved with ",
+   "votes_for": 665885885,
+   "votes_against": 124469948,
+   "abstentions": 2173347,
+   "broker_non_votes": 119266093,
+   "source_accession_number": "0001104659-25-004879",
+   "source_section": "Item 5.07 text[44]"
+  },
+  {
+   "cik": "0000723125",
+   "meeting_date": "2025-01-16",
+   "agenda_type": "other",
+   "proposal_desc": "Proposal 3 The proposal by the Company to approve the 2025 Equity Incentive Plan was approved with ",
+   "votes_for": 745902803,
+   "votes_against": 45387251,
+   "abstentions": 1239126,
+   "broker_non_votes": 119266093,
+   "source_accession_number": "0001104659-25-004879",
+   "source_section": "Item 5.07 text[46]"
+  },
+  {
+   "cik": "0000723125",
+   "meeting_date": "2025-01-16",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal 4 The ratification of the appointment of PricewaterhouseCoopers LLP as the Company’s Independent Registered Public Accounting Firm for the fiscal year ending August 28, 2025 was approved with ",
+   "votes_for": 861292131,
+   "votes_against": 48692619,
+   "abstentions": 1810523,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001104659-25-004879",
+   "source_section": "Item 5.07 text[48]"
+  },
+  {
+   "cik": "0000723125",
+   "meeting_date": "2024-01-18",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal 2 The proposal by the Company to approve, on a non-binding advisory basis, the compensation of its Named Executive Officers as described in the Company’s proxy statement was approved with ",
+   "votes_for": 668196485,
+   "votes_against": 162466833,
+   "abstentions": 1341987,
+   "broker_non_votes": 75744721,
+   "source_accession_number": "0001104659-24-005219",
+   "source_section": "Item 5.07 text[28]"
+  },
+  {
+   "cik": "0000723125",
+   "meeting_date": "2024-01-18",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal 4 The ratification of the appointment of PricewaterhouseCoopers LLP as the Company’s Independent Registered Public Accounting Firm for the fiscal year ending August 29, 2024, was approved with ",
+   "votes_for": 832915267,
+   "votes_against": 73961873,
+   "abstentions": 872886,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001104659-24-005219",
+   "source_section": "Item 5.07 text[33]"
+  },
+  {
+   "cik": "0000723125",
+   "meeting_date": "2024-01-18",
+   "agenda_type": "other",
+   "proposal_desc": "Proposal 5 The proposal by a stockholder of the Company regarding shareholder ratification of excessive termination pay was not approved with ",
+   "votes_for": 62422591,
+   "votes_against": 766725385,
+   "abstentions": 2857329,
+   "broker_non_votes": 75744721,
+   "source_accession_number": "0001104659-24-005219",
+   "source_section": "Item 5.07 text[35]"
+  }
+ ],
+ "skipped": [
+  "0001104659-26-005366 Item 5.07 table[8]: 이름 행 8개 (이사 후보별 등)",
+  "0001104659-25-004879 Item 5.07 table[21]: 이름 행 8개 (이사 후보별 등)",
+  "0001104659-24-005219 Item 5.07 table[4]: 이름 행 8개 (이사 후보별 등)"
+ ]
+}

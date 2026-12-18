@@ -1,0 +1,15 @@
+{
+ "results": [],
+ "skipped": [
+  "0001193125-26-029381 Item 5.07 table[8]: 이름 행 10개 (이사 후보별 등)",
+  "0001193125-26-029381 Item 5.07 table[10]: 값 행 해석 불가 ['180,121,816 (96.25% of the votes cast)', '7,002,770', '438,188', '15,064,481'] (머리행 ['votes_for', 'votes_against', 'abstentions', 'broker_non_votes'])",
+  "0001193125-26-029381 Item 5.07 table[12]: 값 행 해석 불가 ['201,791,258 (99.68% of the votes cast)', '641,813', '194,184', '0'] (머리행 ['votes_for', 'votes_against', 'abstentions', 'broker_non_votes'])",
+  "0001193125-25-013460 Item 5.07 table[8]: 이름 행 13개 (이사 후보별 등)",
+  "0001193125-25-013460 Item 5.07 table[10]: 값 행 해석 불가 ['157,988,055 (93.73% of the votes cast)', '10,574,194', '8,095,237', '1,514,230'] (머리행 ['votes_for', 'votes_against', 'abstentions', 'broker_non_votes'])",
+  "0001193125-25-013460 Item 5.07 table[12]: 값 행 해석 불가 ['176,531,159 (99.50% of the votes cast)', '895,705', '744,852'] (머리행 ['votes_for', 'votes_against', 'abstentions'])",
+  "0001193125-25-013460 Item 5.07 table[14]: 값 행 해석 불가 ['109,478,204 (49.23% of the votes entitled to vote at the Annual Meeting)', '65,619,785', '1,559,497', '1,514,230'] (머리행 ['votes_for', 'votes_against', 'abstentions', 'broker_non_votes'])",
+  "0001193125-24-016729 Item 5.07 table[7]: 이름 행 9개 (이사 후보별 등)",
+  "0001193125-24-016729 Item 5.07 table[9]: 값 행 해석 불가 ['128,054,059 (72.87% of the votes cast)', '47,653,798', '908,973', '16,317,524'] (머리행 ['votes_for', 'votes_against', 'abstentions', 'broker_non_votes'])",
+  "0001193125-24-016729 Item 5.07 table[11]: 값 행 해석 불가 ['191,613,073 (99.47% of the votes cast)', '1,017,715', '303,566', '0'] (머리행 ['votes_for', 'votes_against', 'abstentions', 'broker_non_votes'])"
+ ]
+}

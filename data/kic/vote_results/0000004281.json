@@ -1,0 +1,105 @@
+{
+ "results": [
+  {
+   "cik": "0000004281",
+   "meeting_date": "2026-05-19",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Item 2. The proposal to ratify the appointment of PricewaterhouseCoopers LLP to serve as the Company’s independent registered public accounting firm for 2026 was approved, based upon the following votes:",
+   "votes_for": 342356156,
+   "votes_against": 22372401,
+   "abstentions": 183583,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001104659-26-066305",
+   "source_section": "Item 5.07 table[6]"
+  },
+  {
+   "cik": "0000004281",
+   "meeting_date": "2026-05-19",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Item 3. The advisory vote on executive compensation was approved, based upon the following votes:",
+   "votes_for": 243199451,
+   "votes_against": 99027657,
+   "abstentions": 376895,
+   "broker_non_votes": 22308137,
+   "source_accession_number": "0001104659-26-066305",
+   "source_section": "Item 5.07 table[7]"
+  },
+  {
+   "cik": "0000004281",
+   "meeting_date": "2025-05-28",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Item 2. The proposal to ratify the appointment of PricewaterhouseCoopers LLP to serve as the Company’s independent registered public accounting firm for 2025 was approved, based upon the following votes:",
+   "votes_for": 348063495,
+   "votes_against": 21557681,
+   "abstentions": 234665,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001104659-25-056027",
+   "source_section": "Item 5.07 table[10]"
+  },
+  {
+   "cik": "0000004281",
+   "meeting_date": "2025-05-28",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Item 3. The advisory vote on executive compensation was approved, based upon the following votes:",
+   "votes_for": 330581393,
+   "votes_against": 18335752,
+   "abstentions": 1016179,
+   "broker_non_votes": 19922517,
+   "source_accession_number": "0001104659-25-056027",
+   "source_section": "Item 5.07 table[11]"
+  },
+  {
+   "cik": "0000004281",
+   "meeting_date": "2024-05-22",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Item 2. The proposal to ratify the appointment of PricewaterhouseCoopers LLP to serve as the Company’s independent registered public accounting firm for 2024 was approved, based upon the following votes:",
+   "votes_for": 361126360,
+   "votes_against": 17703467,
+   "abstentions": 565741,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001104659-24-066103",
+   "source_section": "Item 5.07 table[10]"
+  },
+  {
+   "cik": "0000004281",
+   "meeting_date": "2024-05-22",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Item 3. The advisory vote on executive compensation was approved, based upon the following votes:",
+   "votes_for": 353928748,
+   "votes_against": 6825263,
+   "abstentions": 1291638,
+   "broker_non_votes": 17349919,
+   "source_accession_number": "0001104659-24-066103",
+   "source_section": "Item 5.07 table[11]"
+  },
+  {
+   "cik": "0000004281",
+   "meeting_date": "2024-05-22",
+   "agenda_type": "other",
+   "proposal_desc": "Item 4. The proposal to approve the Howmet Aerospace Stock Incentive Plan, as Amended and Restated, was approved, based upon the following votes:",
+   "votes_for": 351442085,
+   "votes_against": 9962240,
+   "abstentions": 641324,
+   "broker_non_votes": 17349919,
+   "source_accession_number": "0001104659-24-066103",
+   "source_section": "Item 5.07 table[12]"
+  },
+  {
+   "cik": "0000004281",
+   "meeting_date": "2024-05-22",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "Item 5. The shareholder proposal regarding shareholder opportunity to vote on excessive golden parachutes was not approved, based upon the following votes:",
+   "votes_for": 16933259,
+   "votes_against": 344673034,
+   "abstentions": 439356,
+   "broker_non_votes": 17349919,
+   "source_accession_number": "0001104659-24-066103",
+   "source_section": "Item 5.07 table[14]"
+  }
+ ],
+ "skipped": [
+  "0001104659-26-066305 Item 5.07 table[5]: 이름 행 9개 (이사 후보별 등)",
+  "0001104659-25-056027 Item 5.07 table[9]: 이름 행 9개 (이사 후보별 등)",
+  "0001104659-24-066103 Item 5.07 table[9]: 이름 행 10개 (이사 후보별 등)"
+ ]
+}

@@ -1,0 +1,117 @@
+{
+ "results": [
+  {
+   "cik": "0001402436",
+   "meeting_date": "2026-05-21",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "2. A non-binding, advisory vote on the compensation of the Company’s named executive officers was approved. The votes cast with respect to this matter are as follows:",
+   "votes_for": 174257337,
+   "votes_against": 33615417,
+   "abstentions": 29363,
+   "broker_non_votes": 11654381,
+   "source_accession_number": "0001193125-26-236866",
+   "source_section": "Item 5.07 table[6]"
+  },
+  {
+   "cik": "0001402436",
+   "meeting_date": "2026-05-21",
+   "agenda_type": "other",
+   "proposal_desc": "3. The appointment of PricewaterhouseCoopers LLP as the independent registered public accounting firm for the Company for the fiscal year ending December 31, 2026. The votes cast with respect to this proposal are as follows:",
+   "votes_for": 209980176,
+   "votes_against": 9554471,
+   "abstentions": 21851,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001193125-26-236866",
+   "source_section": "Item 5.07 table[7]"
+  },
+  {
+   "cik": "0001402436",
+   "meeting_date": "2026-05-21",
+   "agenda_type": "other",
+   "proposal_desc": "4. Approval of the SS&C Technologies Holdings, Inc. Third Amended and Restated 2023 Stock Incentive Plan. The votes cast with respect to this matter are as follows:",
+   "votes_for": 177696046,
+   "votes_against": 30180122,
+   "abstentions": 25949,
+   "broker_non_votes": 11654381,
+   "source_accession_number": "0001193125-26-236866",
+   "source_section": "Item 5.07 table[8]"
+  },
+  {
+   "cik": "0001402436",
+   "meeting_date": "2025-05-22",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "2. A non-binding, advisory vote on the compensation of the Company’s named executive officers was approved. The votes cast with respect to this matter are as follows:",
+   "votes_for": 192622681,
+   "votes_against": 32219927,
+   "abstentions": 147909,
+   "broker_non_votes": 5783857,
+   "source_accession_number": "0000950170-25-076481",
+   "source_section": "Item 5.07 table[6]"
+  },
+  {
+   "cik": "0001402436",
+   "meeting_date": "2025-05-22",
+   "agenda_type": "other",
+   "proposal_desc": "3. The appointment of PricewaterhouseCoopers LLP as the independent registered public accounting firm for the Company for the fiscal year ending December 31, 2025. The votes cast with respect to this proposal are as follows:",
+   "votes_for": 221339588,
+   "votes_against": 9300002,
+   "abstentions": 134784,
+   "broker_non_votes": 0,
+   "source_accession_number": "0000950170-25-076481",
+   "source_section": "Item 5.07 table[7]"
+  },
+  {
+   "cik": "0001402436",
+   "meeting_date": "2025-05-22",
+   "agenda_type": "other",
+   "proposal_desc": "4. Approval of the SS&C Technologies Holdings, Inc. Second Amended and Restated 2023 Stock Incentive Plan. The votes cast with respect to this matter are as follows:",
+   "votes_for": 188506437,
+   "votes_against": 36366164,
+   "abstentions": 117916,
+   "broker_non_votes": 5783857,
+   "source_accession_number": "0000950170-25-076481",
+   "source_section": "Item 5.07 table[8]"
+  },
+  {
+   "cik": "0001402436",
+   "meeting_date": "2024-05-29",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "2. A non-binding, advisory vote on the compensation of the Company’s named executive officers was approved. The votes cast with respect to this matter are as follows:",
+   "votes_for": 197236176,
+   "votes_against": 27893338,
+   "abstentions": 327608,
+   "broker_non_votes": 7193524,
+   "source_accession_number": "0000950170-24-068216",
+   "source_section": "Item 5.07 table[6]"
+  },
+  {
+   "cik": "0001402436",
+   "meeting_date": "2024-05-29",
+   "agenda_type": "other",
+   "proposal_desc": "3. The appointment of PricewaterhouseCoopers LLP as the independent registered public accounting firm for the Company for the fiscal year ending December 31, 2024. The votes cast with respect to this proposal are as follows:",
+   "votes_for": 224372996,
+   "votes_against": 7863482,
+   "abstentions": 414168,
+   "broker_non_votes": 0,
+   "source_accession_number": "0000950170-24-068216",
+   "source_section": "Item 5.07 table[7]"
+  },
+  {
+   "cik": "0001402436",
+   "meeting_date": "2024-05-29",
+   "agenda_type": "other",
+   "proposal_desc": "4. Approval of the SS&C Technologies Holdings, Inc. Amended and Restated 2023 Stock Incentive Plan. The votes cast with respect to this matter are as follows:",
+   "votes_for": 196990922,
+   "votes_against": 28127859,
+   "abstentions": 338341,
+   "broker_non_votes": 7193524,
+   "source_accession_number": "0000950170-24-068216",
+   "source_section": "Item 5.07 table[8]"
+  }
+ ],
+ "skipped": [
+  "0001193125-26-236866 Item 5.07 table[5]: 이름 행 3개 (이사 후보별 등)",
+  "0000950170-25-076481 Item 5.07 table[5]: 이름 행 3개 (이사 후보별 등)",
+  "0000950170-24-068216 Item 5.07 table[5]: 이름 행 2개 (이사 후보별 등)"
+ ]
+}

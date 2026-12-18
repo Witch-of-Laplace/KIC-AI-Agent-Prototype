@@ -1,0 +1,129 @@
+{
+ "results": [
+  {
+   "cik": "0000944695",
+   "meeting_date": "2026-05-12",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Item 2 – Advisory Vote on Executive Compensation",
+   "votes_for": 28497810,
+   "votes_against": 436011,
+   "abstentions": 30228,
+   "broker_non_votes": 2389714,
+   "source_accession_number": "0001193125-26-221636",
+   "source_section": "Item 5.07 table[4]"
+  },
+  {
+   "cik": "0000944695",
+   "meeting_date": "2026-05-12",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Item 3 – Ratification of Independent, Registered Public Accounting Firm",
+   "votes_for": 30620318,
+   "votes_against": 717207,
+   "abstentions": 16239,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001193125-26-221636",
+   "source_section": "Item 5.07 table[5]"
+  },
+  {
+   "cik": "0000944695",
+   "meeting_date": "2025-05-13",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Item 2 – Advisory Vote on Executive Compensation",
+   "votes_for": 29963578,
+   "votes_against": 764483,
+   "abstentions": 36455,
+   "broker_non_votes": 1821967,
+   "source_accession_number": "0000950170-25-071460",
+   "source_section": "Item 5.07 table[4]"
+  },
+  {
+   "cik": "0000944695",
+   "meeting_date": "2025-05-13",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Item 3 – Ratification of Independent, Registered Public Accounting Firm",
+   "votes_for": 32035672,
+   "votes_against": 527380,
+   "abstentions": 23431,
+   "broker_non_votes": 0,
+   "source_accession_number": "0000950170-25-071460",
+   "source_section": "Item 5.07 table[5]"
+  },
+  {
+   "cik": "0000944695",
+   "meeting_date": "2024-05-14",
+   "agenda_type": "other",
+   "proposal_desc": "Item 2 – Amendment of the By-laws to modernize the director nomination process",
+   "votes_for": 30714988,
+   "votes_against": 75963,
+   "abstentions": 23188,
+   "broker_non_votes": 1446814,
+   "source_accession_number": "0000950170-24-061064",
+   "source_section": "Item 5.07 table[4]"
+  },
+  {
+   "cik": "0000944695",
+   "meeting_date": "2024-05-14",
+   "agenda_type": "other",
+   "proposal_desc": "Item 3 – Amendment of the Certificate of Incorporation to declassify the Board",
+   "votes_for": 30744220,
+   "votes_against": 52045,
+   "abstentions": 17873,
+   "broker_non_votes": 1446814,
+   "source_accession_number": "0000950170-24-061064",
+   "source_section": "Item 5.07 table[5]"
+  },
+  {
+   "cik": "0000944695",
+   "meeting_date": "2024-05-14",
+   "agenda_type": "other",
+   "proposal_desc": "Item 4 – Amendment of the Certificate of Incorporation to allow for officer exculpation",
+   "votes_for": 27766404,
+   "votes_against": 3018647,
+   "abstentions": 29087,
+   "broker_non_votes": 1466814,
+   "source_accession_number": "0000950170-24-061064",
+   "source_section": "Item 5.07 table[6]"
+  },
+  {
+   "cik": "0000944695",
+   "meeting_date": "2024-05-14",
+   "agenda_type": "other",
+   "proposal_desc": "Item 5 – Amendment of the Certificate of Incorporation to clarify, streamline and modernize the form",
+   "votes_for": 30767069,
+   "votes_against": 24354,
+   "abstentions": 22716,
+   "broker_non_votes": 1446814,
+   "source_accession_number": "0000950170-24-061064",
+   "source_section": "Item 5.07 table[7]"
+  },
+  {
+   "cik": "0000944695",
+   "meeting_date": "2024-05-14",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Item 6 – Advisory Vote on Executive Compensation",
+   "votes_for": 29264338,
+   "votes_against": 1511975,
+   "abstentions": 37825,
+   "broker_non_votes": 1466814,
+   "source_accession_number": "0000950170-24-061064",
+   "source_section": "Item 5.07 table[8]"
+  },
+  {
+   "cik": "0000944695",
+   "meeting_date": "2024-05-14",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Item 7 – Ratification of Independent, Registered Public Accounting Firm",
+   "votes_for": 31386622,
+   "votes_against": 851280,
+   "abstentions": 23050,
+   "broker_non_votes": 0,
+   "source_accession_number": "0000950170-24-061064",
+   "source_section": "Item 5.07 table[9]"
+  }
+ ],
+ "skipped": [
+  "0001193125-26-221636 Item 5.07 table[3]: 이름 행 8개 (이사 후보별 등)",
+  "0000950170-25-071460 Item 5.07 table[3]: 이름 행 5개 (이사 후보별 등)",
+  "0000950170-24-061064 Item 5.07 table[3]: 이름 행 3개 (이사 후보별 등)"
+ ]
+}

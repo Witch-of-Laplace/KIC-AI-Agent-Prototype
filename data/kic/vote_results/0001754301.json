@@ -1,0 +1,130 @@
+{
+ "results": [
+  {
+   "cik": "0001754301",
+   "meeting_date": "2026-11-04",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal 2: A proposal to ratify the selection of Ernst & Young LLP as the Company’s independent registered public accounting firm for the fiscal year ending June 30, 2027 passed and was voted upon as follows:",
+   "votes_for": 203504807,
+   "votes_against": 437300,
+   "abstentions": 228576,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001193125-26-447183",
+   "source_section": "Item 5.07 table[8]"
+  },
+  {
+   "cik": "0001754301",
+   "meeting_date": "2026-11-04",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal 3: A proposal to approve, on an advisory, nonbinding basis, named executive officer compensation passed and was voted upon as follows:",
+   "votes_for": 189964781,
+   "votes_against": 7760608,
+   "abstentions": 834278,
+   "broker_non_votes": 5611016,
+   "source_accession_number": "0001193125-26-447183",
+   "source_section": "Item 5.07 table[9]"
+  },
+  {
+   "cik": "0001754301",
+   "meeting_date": "2026-11-04",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "Proposal 4: A stockholder proposal regarding simple majority vote did not pass and was voted upon as follows:",
+   "votes_for": 77302538,
+   "votes_against": 120567729,
+   "abstentions": 689400,
+   "broker_non_votes": 5611016,
+   "source_accession_number": "0001193125-26-447183",
+   "source_section": "Item 5.07 table[10]"
+  },
+  {
+   "cik": "0001754301",
+   "meeting_date": "2026-10-14",
+   "agenda_type": "other",
+   "proposal_desc": "Proposal 1: A proposal to approve the issuance of the Company’s Class A common stock, par value $0.01 per share, pursuant to the Merger Agreement (referred to as the “Stock Issuance Proposal”) passed and was voted upon by shares of the Class B Common Stock as set out below. The Stock Issuance Propos",
+   "votes_for": 197363560,
+   "votes_against": 71891,
+   "abstentions": 45001,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001193125-26-421830",
+   "source_section": "Item 5.07 table[7]"
+  },
+  {
+   "cik": "0001754301",
+   "meeting_date": "2025-11-14",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal 2: A proposal to ratify the selection of Ernst & Young LLP as the Company’s independent registered public accounting firm for the fiscal year ending June 30, 2026 passed and was voted upon as follows:",
+   "votes_for": 209577557,
+   "votes_against": 35233,
+   "abstentions": 197569,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001628280-25-052588",
+   "source_section": "Item 5.07 table[15]"
+  },
+  {
+   "cik": "0001754301",
+   "meeting_date": "2025-11-14",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal 3: A proposal to approve, on an advisory, nonbinding basis, named executive officer compensation passed and was voted upon as follows:",
+   "votes_for": 192375927,
+   "votes_against": 8152439,
+   "abstentions": 1473624,
+   "broker_non_votes": 7808369,
+   "source_accession_number": "0001628280-25-052588",
+   "source_section": "Item 5.07 table[16]"
+  },
+  {
+   "cik": "0001754301",
+   "meeting_date": "2025-11-14",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "Proposal 5: A stockholder proposal to improve the executive compensation program did not pass and was voted upon as follows:",
+   "votes_for": 8210059,
+   "votes_against": 193332413,
+   "abstentions": 459518,
+   "broker_non_votes": 7808369,
+   "source_accession_number": "0001628280-25-052588",
+   "source_section": "Item 5.07 table[18]"
+  },
+  {
+   "cik": "0001754301",
+   "meeting_date": "2025-11-14",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "Proposal 6: A stockholder proposal regarding simple majority vote did not pass and was voted upon as follows:",
+   "votes_for": 76951261,
+   "votes_against": 124869299,
+   "abstentions": 181430,
+   "broker_non_votes": 7808369,
+   "source_accession_number": "0001628280-25-052588",
+   "source_section": "Item 5.07 table[19]"
+  },
+  {
+   "cik": "0001754301",
+   "meeting_date": "2024-11-19",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal 2: A proposal to ratify the selection of Ernst & Young LLP as the Company’s independent registered public accounting firm for the fiscal year ending June 30, 2025 passed and was voted upon as follows:",
+   "votes_for": 214319114,
+   "votes_against": 60386,
+   "abstentions": 28058,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001628280-24-048415",
+   "source_section": "Item 5.07 table[15]"
+  },
+  {
+   "cik": "0001754301",
+   "meeting_date": "2024-11-19",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal 3: A proposal to approve, on an advisory, nonbinding basis, named executive officer compensation passed and was voted upon as follows:",
+   "votes_for": 195653229,
+   "votes_against": 14467168,
+   "abstentions": 39365,
+   "broker_non_votes": 4247796,
+   "source_accession_number": "0001628280-24-048415",
+   "source_section": "Item 5.07 table[16]"
+  }
+ ],
+ "skipped": [
+  "0001193125-26-447183 Item 5.07 table[7]: 이름 행 7개 (이사 후보별 등)",
+  "0001628280-25-052588 Item 5.07 table[14]: 이름 행 7개 (이사 후보별 등)",
+  "0001628280-25-052588 Item 5.07 table[17]: 빈도 투표 표",
+  "0001628280-24-048415 Item 5.07 table[14]: 이름 행 7개 (이사 후보별 등)"
+ ]
+}

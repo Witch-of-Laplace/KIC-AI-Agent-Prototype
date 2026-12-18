@@ -1,0 +1,93 @@
+{
+ "results": [
+  {
+   "cik": "0001315098",
+   "meeting_date": "2026-05-28",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "2. The stockholders elected to approve, on a non-binding advisory basis, the compensation paid to the Company’s named executive officers. The voting results were as follows:",
+   "votes_for": 1194982853,
+   "votes_against": 223616817,
+   "abstentions": 290518,
+   "broker_non_votes": 72503250,
+   "source_accession_number": "0001315098-26-000124",
+   "source_section": "Item 5.07 table[6]"
+  },
+  {
+   "cik": "0001315098",
+   "meeting_date": "2026-05-28",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "3. The stockholders ratified the appointment of Deloitte & Touche LLP as the Company’s independent registered public accounting firm for the fiscal year ending December 31, 2026. The voting results were as follows:",
+   "votes_for": 1490336780,
+   "votes_against": 679612,
+   "abstentions": 377045,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001315098-26-000124",
+   "source_section": "Item 5.07 table[7]"
+  },
+  {
+   "cik": "0001315098",
+   "meeting_date": "2025-05-29",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "2.The stockholders elected to approve, on a non-binding advisory basis, the compensation paid to the Company’s named executive officers. The voting results were as follows:",
+   "votes_for": 1340615956,
+   "votes_against": 72340355,
+   "abstentions": 476043,
+   "broker_non_votes": 69553649,
+   "source_accession_number": "0001315098-25-000178",
+   "source_section": "Item 5.07 table[6]"
+  },
+  {
+   "cik": "0001315098",
+   "meeting_date": "2025-05-29",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "3.The stockholders ratified the appointment of Deloitte & Touche LLP as the Company’s independent registered public accounting firm for the fiscal year ending December 31, 2025. The voting results were as follows:",
+   "votes_for": 1481525157,
+   "votes_against": 430863,
+   "abstentions": 1029983,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001315098-25-000178",
+   "source_section": "Item 5.07 table[7]"
+  },
+  {
+   "cik": "0001315098",
+   "meeting_date": "2025-05-29",
+   "agenda_type": "other",
+   "proposal_desc": "4.The stockholders approved the reincorporation of the Company from the State of Delaware to the State of Nevada by conversion. The voting results were as follows:",
+   "votes_for": 1123553408,
+   "votes_against": 277906674,
+   "abstentions": 11972272,
+   "broker_non_votes": 69553649,
+   "source_accession_number": "0001315098-25-000178",
+   "source_section": "Item 5.07 table[8]"
+  },
+  {
+   "cik": "0001315098",
+   "meeting_date": "2024-05-30",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "2.The stockholders elected to approve, on a non-binding advisory basis, the compensation paid to the Company’s named executive officers. The voting results were as follows:",
+   "votes_for": 1309295753,
+   "votes_against": 19653626,
+   "abstentions": 984070,
+   "broker_non_votes": 92197106,
+   "source_accession_number": "0001315098-24-000126",
+   "source_section": "Item 5.07 table[6]"
+  },
+  {
+   "cik": "0001315098",
+   "meeting_date": "2024-05-30",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "3.The stockholders ratified the appointment of Deloitte & Touche LLP as the Company’s independent registered public accounting firm for the fiscal year ending December 31, 2024. The voting results were as follows:",
+   "votes_for": 1419568771,
+   "votes_against": 1485506,
+   "abstentions": 1076277,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001315098-24-000126",
+   "source_section": "Item 5.07 table[7]"
+  }
+ ],
+ "skipped": [
+  "0001315098-26-000124 Item 5.07 table[5]: 이름 행 3개 (이사 후보별 등)",
+  "0001315098-25-000178 Item 5.07 table[5]: 이름 행 3개 (이사 후보별 등)",
+  "0001315098-24-000126 Item 5.07 table[5]: 이름 행 2개 (이사 후보별 등)"
+ ]
+}

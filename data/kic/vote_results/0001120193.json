@@ -1,0 +1,94 @@
+{
+ "results": [
+  {
+   "cik": "0001120193",
+   "meeting_date": "2026-06-10",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal 2: Approval of the Company’s Executive Compensation on an Advisory Basis",
+   "votes_for": 357897727,
+   "votes_against": 13506434,
+   "abstentions": 1253128,
+   "broker_non_votes": 26189922,
+   "source_accession_number": "0001193125-26-272736",
+   "source_section": "Item 5.07 table[8] row[15]"
+  },
+  {
+   "cik": "0001120193",
+   "meeting_date": "2026-06-10",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal 3: Ratification of the Appointment of Ernst & Young LLP as Nasdaq’s Independent Registered Public Accounting Firm for the Fiscal Year Ending December 31, 2026",
+   "votes_for": 376643806,
+   "votes_against": 22134699,
+   "abstentions": 166909,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001193125-26-272736",
+   "source_section": "Item 5.07 table[8] row[17]"
+  },
+  {
+   "cik": "0001120193",
+   "meeting_date": "2025-06-11",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal 2: Approval of the Company’s Executive Compensation on an Advisory Basis",
+   "votes_for": 374959617,
+   "votes_against": 15236717,
+   "abstentions": 1126298,
+   "broker_non_votes": 24966220,
+   "source_accession_number": "0001193125-25-141406",
+   "source_section": "Item 5.07 table[7] row[14]"
+  },
+  {
+   "cik": "0001120193",
+   "meeting_date": "2025-06-11",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal 3: Ratification of the Appointment of Ernst & Young LLP as the Company’s Independent Registered Public Accounting Firm for the Fiscal Year Ending December 31, 2025",
+   "votes_for": 393774323,
+   "votes_against": 22299446,
+   "abstentions": 215083,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001193125-25-141406",
+   "source_section": "Item 5.07 table[8] row[1]"
+  },
+  {
+   "cik": "0001120193",
+   "meeting_date": "2024-06-11",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal 2: Approval of the Company’s Executive Compensation on an Advisory Basis",
+   "votes_for": 333421804,
+   "votes_against": 8540999,
+   "abstentions": 625544,
+   "broker_non_votes": 24194441,
+   "source_accession_number": "0001193125-24-161624",
+   "source_section": "Item 5.07 table[7] row[14]"
+  },
+  {
+   "cik": "0001120193",
+   "meeting_date": "2024-06-11",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal 3: Ratification of the Appointment of Ernst & Young LLP as the Company’s Independent Registered Public Accounting Firm for the Fiscal Year Ending December 31, 2024",
+   "votes_for": 344543179,
+   "votes_against": 21747864,
+   "abstentions": 491745,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001193125-24-161624",
+   "source_section": "Item 5.07 table[8] row[1]"
+  },
+  {
+   "cik": "0001120193",
+   "meeting_date": "2024-06-11",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "Proposal 4: Shareholder Proposal – “Special Shareholder Meeting Improvement”",
+   "votes_for": 85306557,
+   "votes_against": 256613144,
+   "abstentions": 668646,
+   "broker_non_votes": 24194441,
+   "source_accession_number": "0001193125-24-161624",
+   "source_section": "Item 5.07 table[8] row[2]"
+  }
+ ],
+ "skipped": [
+  "0001193125-26-272736 Item 5.07 table[8]: 이름 행 12개 (이사 후보별 등)",
+  "0001193125-25-141406 Item 5.07 table[7]: 이름 행 12개 (이사 후보별 등)",
+  "0001193125-25-141406 Item 5.07 table[8]: 이름 행 1개 (이사 후보별 등)",
+  "0001193125-24-161624 Item 5.07 table[7]: 이름 행 12개 (이사 후보별 등)"
+ ]
+}

@@ -1,0 +1,32 @@
+{
+ "results": [
+  {
+   "cik": "0002041385",
+   "meeting_date": "2026-06-05",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal 2: Advisory vote to approve the Company’s named executive officer compensation in fiscal 2025",
+   "votes_for": 93154434,
+   "votes_against": 2134542,
+   "abstentions": 166511,
+   "broker_non_votes": 5674987,
+   "source_accession_number": "0002041385-26-000055",
+   "source_section": "Item 5.07 table[6]"
+  },
+  {
+   "cik": "0002041385",
+   "meeting_date": "2026-06-05",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal 4: Ratification of the appointment of Ernst & Young LLP as the Company’s independent auditor for fiscal 2026",
+   "votes_for": 100912738,
+   "votes_against": 70243,
+   "abstentions": 147493,
+   "broker_non_votes": 0,
+   "source_accession_number": "0002041385-26-000055",
+   "source_section": "Item 5.07 table[8]"
+  }
+ ],
+ "skipped": [
+  "0002041385-26-000055 Item 5.07 table[5]: 이름 행 3개 (이사 후보별 등)",
+  "0002041385-26-000055 Item 5.07 table[7]: 빈도 투표 표"
+ ]
+}

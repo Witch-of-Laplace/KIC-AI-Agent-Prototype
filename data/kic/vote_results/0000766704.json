@@ -1,0 +1,117 @@
+{
+ "results": [
+  {
+   "cik": "0000766704",
+   "meeting_date": "2026-05-21",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal #2 — The ratification of the selection of Ernst & Young LLP as the Company’s independent registered public accounting firm for the year ending December 31, 2026:",
+   "votes_for": 611182123,
+   "votes_against": 50179748,
+   "abstentions": 815866,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001193125-26-237176",
+   "source_section": "Item 5.07 table[9]"
+  },
+  {
+   "cik": "0000766704",
+   "meeting_date": "2026-05-21",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal #3 — The approval, on an advisory basis, of the compensation of the Company’s named executive officers as disclosed in the 2026 Proxy Statement:",
+   "votes_for": 120364416,
+   "votes_against": 515585650,
+   "abstentions": 1208877,
+   "broker_non_votes": 25018794,
+   "source_accession_number": "0001193125-26-237176",
+   "source_section": "Item 5.07 table[10]"
+  },
+  {
+   "cik": "0000766704",
+   "meeting_date": "2025-05-22",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal #2 — The ratification of the selection of Ernst & Young LLP as independent registered public accounting firm for the fiscal year ending December 31, 2025:",
+   "votes_for": 559318060,
+   "votes_against": 42749905,
+   "abstentions": 249203,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001193125-25-125835",
+   "source_section": "Item 5.07 table[9]"
+  },
+  {
+   "cik": "0000766704",
+   "meeting_date": "2025-05-22",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal #3 — The approval, on an advisory basis, of the compensation of the Company’s named executive officers as disclosed in the 2025 Proxy Statement:",
+   "votes_for": 540290905,
+   "votes_against": 34635610,
+   "abstentions": 1804107,
+   "broker_non_votes": 25586546,
+   "source_accession_number": "0001193125-25-125835",
+   "source_section": "Item 5.07 table[10]"
+  },
+  {
+   "cik": "0000766704",
+   "meeting_date": "2025-05-22",
+   "agenda_type": "other",
+   "proposal_desc": "Proposal #4 — The approval of an amendment to the Welltower Inc. Amended and Restated 2022 Long-Term Incentive Plan.",
+   "votes_for": 552784549,
+   "votes_against": 22424222,
+   "abstentions": 1521851,
+   "broker_non_votes": 25586546,
+   "source_accession_number": "0001193125-25-125835",
+   "source_section": "Item 5.07 table[11]"
+  },
+  {
+   "cik": "0000766704",
+   "meeting_date": "2024-05-23",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal #2 — The ratification of the appointment of Ernst & Young LLP as independent registered public accounting firm for the fiscal year ending December 31, 2024:",
+   "votes_for": 514497684,
+   "votes_against": 27556841,
+   "abstentions": 320265,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001193125-24-147022",
+   "source_section": "Item 5.07 table[8]"
+  },
+  {
+   "cik": "0000766704",
+   "meeting_date": "2024-05-23",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal #3 — The approval, on an advisory basis, of the compensation of the Company’s named executive officers as disclosed in the 2024 Proxy Statement:",
+   "votes_for": 487289120,
+   "votes_against": 28659611,
+   "abstentions": 896064,
+   "broker_non_votes": 25529995,
+   "source_accession_number": "0001193125-24-147022",
+   "source_section": "Item 5.07 table[9]"
+  },
+  {
+   "cik": "0000766704",
+   "meeting_date": "2024-05-23",
+   "agenda_type": "other",
+   "proposal_desc": "Proposal #4 — The approval of an amendment to the Amended and Restated Certificate of Incorporation of the Company to limit the liability of certain officers as permitted by Delaware law:",
+   "votes_for": 468775832,
+   "votes_against": 47673211,
+   "abstentions": 395752,
+   "broker_non_votes": 25529995,
+   "source_accession_number": "0001193125-24-147022",
+   "source_section": "Item 5.07 table[10]"
+  },
+  {
+   "cik": "0000766704",
+   "meeting_date": "2024-05-23",
+   "agenda_type": "other",
+   "proposal_desc": "Proposal #5 — The approval of an amendment to the Amended and Restated Certificate of Incorporation of the Company to increase the number of authorized shares of common stock:",
+   "votes_for": 529493225,
+   "votes_against": 11979963,
+   "abstentions": 901602,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001193125-24-147022",
+   "source_section": "Item 5.07 table[11]"
+  }
+ ],
+ "skipped": [
+  "0001193125-26-237176 Item 5.07 table[8]: 이름 행 9개 (이사 후보별 등)",
+  "0001193125-25-125835 Item 5.07 table[8]: 이름 행 9개 (이사 후보별 등)",
+  "0001193125-24-147022 Item 5.07 table[7]: 이름 행 9개 (이사 후보별 등)"
+ ]
+}

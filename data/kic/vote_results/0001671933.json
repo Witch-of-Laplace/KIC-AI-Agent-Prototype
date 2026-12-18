@@ -1,0 +1,166 @@
+{
+ "results": [
+  {
+   "cik": "0001671933",
+   "meeting_date": "2026-10-19",
+   "agenda_type": "other",
+   "proposal_desc": "Proposal One. The stockholders approved the Repricing of certain outstanding stock options granted under the 2025 Plan by the following vote:",
+   "votes_for": 441097211,
+   "votes_against": 232477009,
+   "abstentions": 299747,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001671933-26-000108",
+   "source_section": "Item 5.07 table[4]"
+  },
+  {
+   "cik": "0001671933",
+   "meeting_date": "2026-10-19",
+   "agenda_type": "other",
+   "proposal_desc": "Proposal Two. The stockholders approved one or more adjournments of the Special Meeting, if necessary, to solicit additional proxies if there were insufficient votes at the time of the Special Meeting to approve Proposal One by the following vote:",
+   "votes_for": 458814931,
+   "votes_against": 214581029,
+   "abstentions": 478007,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001671933-26-000108",
+   "source_section": "Item 5.07 table[5]"
+  },
+  {
+   "cik": "0001671933",
+   "meeting_date": "2026-05-04",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal 2. The stockholders approved, on a non-binding, advisory basis, the compensation paid to the Company’s named executive officers set forth in the Proxy Statement, by the following vote:",
+   "votes_for": 509592084,
+   "votes_against": 172498666,
+   "abstentions": 732077,
+   "broker_non_votes": 66028847,
+   "source_accession_number": "0001671933-26-000055",
+   "source_section": "Item 5.07 table[5]"
+  },
+  {
+   "cik": "0001671933",
+   "meeting_date": "2026-05-04",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal 3. The stockholders ratified the appointment of PricewaterhouseCoopers LLP to serve as the Company’s independent registered public accounting firm for the fiscal year ending December 31, 2026, by the following vote:",
+   "votes_for": 738886896,
+   "votes_against": 9360368,
+   "abstentions": 604410,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001671933-26-000055",
+   "source_section": "Item 5.07 table[6]"
+  },
+  {
+   "cik": "0001671933",
+   "meeting_date": "2025-09-16",
+   "agenda_type": "other",
+   "proposal_desc": "Proposal 1. The stockholders approved an amendment and restatement of the Company’s Amended Articles to change the date all shares of Class B Common Stock will automatically convert into Class A Common Stock to December 22, 2035 and to waive jury trials for internal actions in conformity with recent",
+   "votes_for": 516037827,
+   "votes_against": 228364796,
+   "abstentions": 1604094,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001671933-25-000132",
+   "source_section": "Item 5.07 table[4]"
+  },
+  {
+   "cik": "0001671933",
+   "meeting_date": "2025-09-16",
+   "agenda_type": "other",
+   "proposal_desc": "Proposal 2. The stockholders approved one or more adjournments of the Special Meeting, if necessary, to solicit additional proxies if there were insufficient votes at the time of the Special Meeting to approve Proposal 1 by the following vote:",
+   "votes_for": 523101450,
+   "votes_against": 221211765,
+   "abstentions": 1693502,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001671933-25-000132",
+   "source_section": "Item 5.07 table[5]"
+  },
+  {
+   "cik": "0001671933",
+   "meeting_date": "2025-05-27",
+   "agenda_type": "other",
+   "proposal_desc": "Proposal 2. The stockholders approved The Trade Desk, Inc. 2025 Incentive Award Plan, which is an amendment and restatement of the Company’s 2016 Incentive Award Plan, by the following vote:",
+   "votes_for": 534218913,
+   "votes_against": 187927584,
+   "abstentions": 552313,
+   "broker_non_votes": 69511866,
+   "source_accession_number": "0001671933-25-000076",
+   "source_section": "Item 5.07 table[5]"
+  },
+  {
+   "cik": "0001671933",
+   "meeting_date": "2025-05-27",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal 3. The stockholders approved, on a non-binding, advisory basis, the compensation paid to the Company’s named executive officers set forth in the Proxy Statement, by the following vote:",
+   "votes_for": 647533115,
+   "votes_against": 74434862,
+   "abstentions": 730833,
+   "broker_non_votes": 69511866,
+   "source_accession_number": "0001671933-25-000076",
+   "source_section": "Item 5.07 table[6]"
+  },
+  {
+   "cik": "0001671933",
+   "meeting_date": "2025-05-27",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal 4. The stockholders ratified the appointment of PricewaterhouseCoopers LLP to serve as the Company’s independent registered public accounting firm for the fiscal year ending December 31, 2025, by the following vote:",
+   "votes_for": 788055457,
+   "votes_against": 3801560,
+   "abstentions": 353659,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001671933-25-000076",
+   "source_section": "Item 5.07 table[7]"
+  },
+  {
+   "cik": "0001671933",
+   "meeting_date": "2024-11-14",
+   "agenda_type": "other",
+   "proposal_desc": "Proposal 1. The stockholders approved the reincorporation of the Company from the State of Delaware to the State of Nevada by conversion by the following vote:",
+   "votes_for": 575094796,
+   "votes_against": 203011262,
+   "abstentions": 497450,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001193125-24-260382",
+   "source_section": "Item 5.07 table[7]"
+  },
+  {
+   "cik": "0001671933",
+   "meeting_date": "2024-11-14",
+   "agenda_type": "other",
+   "proposal_desc": "Proposal 2. The stockholders approved one or more adjournments of the Special Meeting, if necessary, to solicit additional proxies if there were insufficient votes at the time of the Special Meeting to approve Proposal 1 by the following vote:",
+   "votes_for": 565876352,
+   "votes_against": 212013402,
+   "abstentions": 713754,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001193125-24-260382",
+   "source_section": "Item 5.07 table[8]"
+  },
+  {
+   "cik": "0001671933",
+   "meeting_date": "2024-05-28",
+   "agenda_type": "other",
+   "proposal_desc": "Proposal 2. The stockholders approved The Trade Desk, Inc. 2024 Employee Stock Purchase Plan, which is an amendment and restatement of the Company’s 2016 Employee Stock Purchase Plan, by the following vote:",
+   "votes_for": 723247530,
+   "votes_against": 24360709,
+   "abstentions": 349873,
+   "broker_non_votes": 65417040,
+   "source_accession_number": "0001671933-24-000070",
+   "source_section": "Item 5.07 table[5]"
+  },
+  {
+   "cik": "0001671933",
+   "meeting_date": "2024-05-28",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal 4. The stockholders ratified the appointment of PricewaterhouseCoopers LLP to serve as the Company’s independent registered public accounting firm for the fiscal year ending December 31, 2024, by the following vote:",
+   "votes_for": 809133680,
+   "votes_against": 3384306,
+   "abstentions": 857166,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001671933-24-000070",
+   "source_section": "Item 5.07 table[7]"
+  }
+ ],
+ "skipped": [
+  "0001671933-26-000055 Item 5.07 table[4]: 이름 행 2개 (이사 후보별 등)",
+  "0001671933-25-000076 Item 5.07 table[4]: 이름 행 2개 (이사 후보별 등)",
+  "0001671933-24-000070 Item 5.07 table[4]: 이름 행 2개 (이사 후보별 등)",
+  "0001671933-24-000070 Item 5.07 table[6]: 빈도 투표 표"
+ ]
+}

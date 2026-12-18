@@ -1,0 +1,153 @@
+{
+ "results": [
+  {
+   "cik": "0000002488",
+   "meeting_date": "2026-05-13",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal No. 2: Ratification of the Appointment of the Independent Registered Public Accounting Firm. This appointment was ratified. The Company’s stockholders ratified the appointment of Ernst & Young LLP as the Company’s independent registered public accounting firm for the fiscal year ending Dece",
+   "votes_for": 1182240325,
+   "votes_against": 85267454,
+   "abstentions": 2325867,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001193125-26-226746",
+   "source_section": "Item 5.07 table[7]"
+  },
+  {
+   "cik": "0000002488",
+   "meeting_date": "2026-05-13",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal No. 3: Approval on a Non-Binding, Advisory Basis of the Compensation of the Company’s Named Executive Officers (“Say-on-Pay”). This proposal was approved. The Company’s stockholders approved, on a non-binding basis, the compensation of the Company’s named executive officers as disclosed in ",
+   "votes_for": 924311642,
+   "votes_against": 73373753,
+   "abstentions": 5610613,
+   "broker_non_votes": 266537638,
+   "source_accession_number": "0001193125-26-226746",
+   "source_section": "Item 5.07 table[8]"
+  },
+  {
+   "cik": "0000002488",
+   "meeting_date": "2026-05-13",
+   "agenda_type": "other",
+   "proposal_desc": "Proposal No. 4: Approval of the Amendment and Restatement of the Advanced Micro Devices, Inc. 2023 Equity Incentive Plan to: (i) Increase the Number of Authorized Shares That Can be Issued by 65 Million Shares and (ii) Update the Plan for Certain Administrative Changes. This proposal was approved. T",
+   "votes_for": 971044532,
+   "votes_against": 28539051,
+   "abstentions": 3712425,
+   "broker_non_votes": 266537638,
+   "source_accession_number": "0001193125-26-226746",
+   "source_section": "Item 5.07 table[9]"
+  },
+  {
+   "cik": "0000002488",
+   "meeting_date": "2026-05-13",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "Proposal No. 5: Stockholder Proposal Requesting the Lowering of the Ownership Threshold and Removal of the Holding Requirement to Call a Special Meeting. This proposal was not approved. The Company’s stockholders did not approve the stockholder proposal requesting the ownership threshold be lowered ",
+   "votes_for": 375193701,
+   "votes_against": 624384602,
+   "abstentions": 3717705,
+   "broker_non_votes": 266537638,
+   "source_accession_number": "0001193125-26-226746",
+   "source_section": "Item 5.07 table[10]"
+  },
+  {
+   "cik": "0000002488",
+   "meeting_date": "2025-05-14",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal No. 2: Ratification of the Appointment of the Independent Registered Public Accounting Firm. This appointment was ratified. The Company’s stockholders ratified the appointment of Ernst & Young LLP as the Company’s independent registered public accounting firm for the fiscal year ending Dece",
+   "votes_for": 1104726261,
+   "votes_against": 81271712,
+   "abstentions": 4394108,
+   "broker_non_votes": 0,
+   "source_accession_number": "0000002488-25-000064",
+   "source_section": "Item 5.07 table[5]"
+  },
+  {
+   "cik": "0000002488",
+   "meeting_date": "2025-05-14",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal No. 3: Approval on a Non-Binding, Advisory Basis of the Compensation of the Company's Named Executive Officers (\"Say-on-Pay\"). This proposal was approved. The Company’s stockholders approved, on a non-binding basis, the compensation of the Company’s named executive officers as disclosed in ",
+   "votes_for": 760451927,
+   "votes_against": 127503584,
+   "abstentions": 6016310,
+   "broker_non_votes": 296420260,
+   "source_accession_number": "0000002488-25-000064",
+   "source_section": "Item 5.07 table[6]"
+  },
+  {
+   "cik": "0000002488",
+   "meeting_date": "2025-05-14",
+   "agenda_type": "other",
+   "proposal_desc": "Proposal No. 4: Approval of Amendment and Restatement of the Company’s Amended and Restated Certificate of Incorporation (the “Certificate of Incorporation”) to Increase the Number of Authorized Shares of Common Stock from 2.25 Billion Shares to 4.0 Billion Shares. This proposal was approved. The Co",
+   "votes_for": 1118828208,
+   "votes_against": 67540390,
+   "abstentions": 4023483,
+   "broker_non_votes": 0,
+   "source_accession_number": "0000002488-25-000064",
+   "source_section": "Item 5.07 table[7]"
+  },
+  {
+   "cik": "0000002488",
+   "meeting_date": "2025-05-14",
+   "agenda_type": "other",
+   "proposal_desc": "Proposal No. 5: Approval of Amendment and Restatement of the Certificate of Incorporation to Limit the Liability of Certain Officers as Permitted by Delaware Law and to Make a Non-Substantive Change. This proposal was approved. The Company’s stockholders approved the amendment and restatement of the",
+   "votes_for": 779285104,
+   "votes_against": 111904404,
+   "abstentions": 2782313,
+   "broker_non_votes": 296420260,
+   "source_accession_number": "0000002488-25-000064",
+   "source_section": "Item 5.07 table[8]"
+  },
+  {
+   "cik": "0000002488",
+   "meeting_date": "2025-05-14",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "Proposal No. 6: Stockholder Proposal Requesting the Removal of the Holding Requirement to Call a Special Meeting. This proposal was not approved. The Company’s stockholders did not approve the stockholder proposal requesting the removal of the holding requirement to call a special meeting.",
+   "votes_for": 107902188,
+   "votes_against": 780071102,
+   "abstentions": 5998531,
+   "broker_non_votes": 296420260,
+   "source_accession_number": "0000002488-25-000064",
+   "source_section": "Item 5.07 table[9]"
+  },
+  {
+   "cik": "0000002488",
+   "meeting_date": "2024-05-08",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal No. 2: Ratification of the Appointment of the Independent Registered Public Accounting Firm. This appointment was ratified. The Company’s stockholders ratified the appointment of Ernst & Young LLP as the Company’s independent registered public accounting firm for the fiscal year ending Dece",
+   "votes_for": 1206193494,
+   "votes_against": 76752258,
+   "abstentions": 2736985,
+   "broker_non_votes": 0,
+   "source_accession_number": "0000002488-24-000076",
+   "source_section": "Item 5.07 table[5]"
+  },
+  {
+   "cik": "0000002488",
+   "meeting_date": "2024-05-08",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal No. 3: Approval on a Non-Binding, Advisory Basis of the Compensation of the Company's Named Executive Officer (\"Say-on-Pay\"). This proposal was approved. The Company’s stockholders approved, on a non-binding basis, the compensation of the Company’s named executive officers as disclosed in t",
+   "votes_for": 868498986,
+   "votes_against": 188546359,
+   "abstentions": 3485826,
+   "broker_non_votes": 225151566,
+   "source_accession_number": "0000002488-24-000076",
+   "source_section": "Item 5.07 table[6]"
+  },
+  {
+   "cik": "0000002488",
+   "meeting_date": "2024-05-08",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "Proposal No. 4: A Stockholder Proposal Requesting a Stockholder Right to Call a Special Meeting. This proposal was not approved. The Company’s stockholders did not approve the stockholder proposal to adopt a stockholder right of owners of a combined 10% of the Company’s outstanding common stock to c",
+   "votes_for": 378759091,
+   "votes_against": 676617932,
+   "abstentions": 5154148,
+   "broker_non_votes": 225151566,
+   "source_accession_number": "0000002488-24-000076",
+   "source_section": "Item 5.07 table[7]"
+  }
+ ],
+ "skipped": [
+  "0001193125-26-226746 Item 5.07 table[6]: 이름 행 8개 (이사 후보별 등)",
+  "0000002488-25-000064 Item 5.07 table[4]: 이름 행 8개 (이사 후보별 등)",
+  "0000002488-24-000076 Item 5.07 table[4]: 이름 행 9개 (이사 후보별 등)"
+ ]
+}

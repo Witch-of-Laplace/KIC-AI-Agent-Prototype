@@ -1,0 +1,105 @@
+{
+ "results": [
+  {
+   "cik": "0001601712",
+   "meeting_date": "2026-06-24",
+   "agenda_type": "other",
+   "proposal_desc": "B. Management Proposals",
+   "votes_for": 305208523,
+   "votes_against": 4899874,
+   "abstentions": 116965,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001601712-26-000025",
+   "source_section": "Item 5.07 table[15]"
+  },
+  {
+   "cik": "0001601712",
+   "meeting_date": "2026-06-24",
+   "agenda_type": "other",
+   "proposal_desc": "",
+   "votes_for": 273729776,
+   "votes_against": 18945741,
+   "abstentions": 1981976,
+   "broker_non_votes": 15567869,
+   "source_accession_number": "0001601712-26-000025",
+   "source_section": "Item 5.07 table[16]"
+  },
+  {
+   "cik": "0001601712",
+   "meeting_date": "2025-06-17",
+   "agenda_type": "other",
+   "proposal_desc": "B. Management Proposals",
+   "votes_for": 331638509,
+   "votes_against": 5998222,
+   "abstentions": 203787,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001601712-25-000200",
+   "source_section": "Item 5.07 table[15]"
+  },
+  {
+   "cik": "0001601712",
+   "meeting_date": "2025-06-17",
+   "agenda_type": "other",
+   "proposal_desc": "",
+   "votes_for": 287651058,
+   "votes_against": 29750603,
+   "abstentions": 3095283,
+   "broker_non_votes": 17343574,
+   "source_accession_number": "0001601712-25-000200",
+   "source_section": "Item 5.07 table[16]"
+  },
+  {
+   "cik": "0001601712",
+   "meeting_date": "2024-06-11",
+   "agenda_type": "other",
+   "proposal_desc": "B. Management Proposals",
+   "votes_for": 352966907,
+   "votes_against": 5398391,
+   "abstentions": 194473,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001601712-24-000218",
+   "source_section": "Item 5.07 table[17]"
+  },
+  {
+   "cik": "0001601712",
+   "meeting_date": "2024-06-11",
+   "agenda_type": "other",
+   "proposal_desc": "",
+   "votes_for": 210277912,
+   "votes_against": 132618868,
+   "abstentions": 1030721,
+   "broker_non_votes": 14632270,
+   "source_accession_number": "0001601712-24-000218",
+   "source_section": "Item 5.07 table[18]"
+  },
+  {
+   "cik": "0001601712",
+   "meeting_date": "2024-06-11",
+   "agenda_type": "other",
+   "proposal_desc": "",
+   "votes_for": 328100056,
+   "votes_against": 15607877,
+   "abstentions": 219568,
+   "broker_non_votes": 14632270,
+   "source_accession_number": "0001601712-24-000218",
+   "source_section": "Item 5.07 table[19]"
+  },
+  {
+   "cik": "0001601712",
+   "meeting_date": "2024-06-11",
+   "agenda_type": "other",
+   "proposal_desc": "",
+   "votes_for": 310932035,
+   "votes_against": 32778357,
+   "abstentions": 217109,
+   "broker_non_votes": 14632270,
+   "source_accession_number": "0001601712-24-000218",
+   "source_section": "Item 5.07 table[20]"
+  }
+ ],
+ "skipped": [
+  "0001601712-26-000025 Item 5.07 table[14]: 이름 행 12개 (이사 후보별 등)",
+  "0001601712-25-000200 Item 5.07 table[14]: 이름 행 11개 (이사 후보별 등)",
+  "0001601712-24-000218 Item 5.07 table[16]: 이름 행 10개 (이사 후보별 등)"
+ ]
+}

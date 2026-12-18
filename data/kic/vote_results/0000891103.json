@@ -1,0 +1,20 @@
+{
+ "results": [],
+ "skipped": [
+  "0000891103-26-000095 Item 5.07 table[4]: 이름 행 4개 (이사 후보별 등)",
+  "0000891103-26-000095 Item 5.07 table[5] row[1]: For/Against 없음 ['abstentions', 'votes_against']",
+  "0000891103-26-000095 Item 5.07 table[6] row[1]: For/Against 없음 ['abstentions', 'votes_against']",
+  "0000891103-26-000095 Item 5.07 table[7] row[1]: For/Against 없음 ['abstentions', 'votes_against']",
+  "0000891103-25-000084 Item 5.07 table[4]: 값 행 해석 불가 ['Stephen Bailey', '185,002,471', '22,233,758'] (머리행 None)",
+  "0000891103-25-000084 Item 5.07 table[4]: 값 행 해석 불가 ['Melissa Brenner', '188,016,021', '19,220,208'] (머리행 None)",
+  "0000891103-25-000084 Item 5.07 table[4]: 값 행 해석 불가 ['Kelly Campbell', '206,928,064', '308,165'] (머리행 None)",
+  "0000891103-25-000084 Item 5.07 table[5] row[1]: For/Against 없음 ['abstentions', 'votes_against']",
+  "0000891103-25-000084 Item 5.07 table[6] row[1]: For/Against 없음 ['abstentions', 'votes_against']",
+  "0000891103-25-000084 Item 5.07 table[7] row[1]: For/Against 없음 ['abstentions', 'votes_against']",
+  "0000891103-25-000084 Item 5.07 table[8]: 이름 행 1개 (이사 후보별 등)",
+  "0000891103-24-000076 Item 5.07 table[4]: 이름 행 3개 (이사 후보별 등)",
+  "0000891103-24-000076 Item 5.07 table[5] row[1]: For/Against 없음 ['abstentions', 'votes_against']",
+  "0000891103-24-000076 Item 5.07 table[6] row[1]: For/Against 없음 ['abstentions', 'votes_against']",
+  "0000891103-24-000076 Item 5.07 table[7] row[1]: For/Against 없음 ['abstentions', 'votes_against']"
+ ]
+}

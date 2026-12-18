@@ -1,0 +1,93 @@
+{
+ "results": [
+  {
+   "cik": "0000060086",
+   "meeting_date": "2026-05-12",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal 2: Say on Pay. Shareholders approved, on an advisory basis, the compensation of the Company’s named executive officers (“Say on Pay”).",
+   "votes_for": 177208800,
+   "votes_against": 8952691,
+   "abstentions": 139943,
+   "broker_non_votes": 7652485,
+   "source_accession_number": "0000060086-26-000037",
+   "source_section": "Item 5.07 table[12]"
+  },
+  {
+   "cik": "0000060086",
+   "meeting_date": "2026-05-12",
+   "agenda_type": "other",
+   "proposal_desc": "Proposal 3: Auditor Ratification. Shareholders ratified the appointment of Deloitte & Touche LLP as the Company’s independent auditor for 2026.",
+   "votes_for": 186777192,
+   "votes_against": 7033867,
+   "abstentions": 142860,
+   "broker_non_votes": 0,
+   "source_accession_number": "0000060086-26-000037",
+   "source_section": "Item 5.07 table[13]"
+  },
+  {
+   "cik": "0000060086",
+   "meeting_date": "2025-05-13",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal 2: Say on Pay. Shareholders approved, on an advisory basis, the compensation of the Company’s named executive officers (“Say on Pay”).",
+   "votes_for": 181013530,
+   "votes_against": 10983925,
+   "abstentions": 195179,
+   "broker_non_votes": 7043046,
+   "source_accession_number": "0000060086-25-000109",
+   "source_section": "Item 5.07 table[12]"
+  },
+  {
+   "cik": "0000060086",
+   "meeting_date": "2025-05-13",
+   "agenda_type": "other",
+   "proposal_desc": "Proposal 3: Auditor Ratification. Shareholders ratified the appointment of Deloitte & Touche LLP as the Company’s independent auditor for 2025.",
+   "votes_for": 191525321,
+   "votes_against": 7592340,
+   "abstentions": 118019,
+   "broker_non_votes": 0,
+   "source_accession_number": "0000060086-25-000109",
+   "source_section": "Item 5.07 table[13]"
+  },
+  {
+   "cik": "0000060086",
+   "meeting_date": "2025-05-13",
+   "agenda_type": "other",
+   "proposal_desc": "Proposal 4: 2025 Incentive Compensation Plan. Shareholders approved the Loews Corporation 2025 Incentive Compensation Plan.",
+   "votes_for": 161299361,
+   "votes_against": 30701749,
+   "abstentions": 191524,
+   "broker_non_votes": 7043046,
+   "source_accession_number": "0000060086-25-000109",
+   "source_section": "Item 5.07 table[14]"
+  },
+  {
+   "cik": "0000060086",
+   "meeting_date": "2024-05-14",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal 2: Say on Pay. Shareholders approved, on an advisory basis, the compensation of the Company’s named executive officers (“Say on Pay”).",
+   "votes_for": 192614921,
+   "votes_against": 8051799,
+   "abstentions": 267993,
+   "broker_non_votes": 7800192,
+   "source_accession_number": "0000060086-24-000113",
+   "source_section": "Item 5.07 table[12]"
+  },
+  {
+   "cik": "0000060086",
+   "meeting_date": "2024-05-14",
+   "agenda_type": "other",
+   "proposal_desc": "Proposal 3: Auditor Ratification. Shareholders ratified the appointment of Deloitte & Touche LLP as the Company’s independent auditor for 2024.",
+   "votes_for": 201799276,
+   "votes_against": 6702563,
+   "abstentions": 233066,
+   "broker_non_votes": 0,
+   "source_accession_number": "0000060086-24-000113",
+   "source_section": "Item 5.07 table[13]"
+  }
+ ],
+ "skipped": [
+  "0000060086-26-000037 Item 5.07 table[11]: 이름 행 10개 (이사 후보별 등)",
+  "0000060086-25-000109 Item 5.07 table[11]: 이름 행 10개 (이사 후보별 등)",
+  "0000060086-24-000113 Item 5.07 table[11]: 이름 행 11개 (이사 후보별 등)"
+ ]
+}

@@ -1,0 +1,201 @@
+{
+ "results": [
+  {
+   "cik": "0000086312",
+   "meeting_date": "2026-05-20",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Item 2 — Ratification of Independent Registered Public Accounting Firm",
+   "votes_for": 176385126,
+   "votes_against": 13020934,
+   "abstentions": 307592,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001104659-26-065727",
+   "source_section": "Item 5.07 table[3]"
+  },
+  {
+   "cik": "0000086312",
+   "meeting_date": "2026-05-20",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Item 3 — Non-Binding Vote to Approve Executive Compensation",
+   "votes_for": 157619183,
+   "votes_against": 11431214,
+   "abstentions": 1147830,
+   "broker_non_votes": 19515425,
+   "source_accession_number": "0001104659-26-065727",
+   "source_section": "Item 5.07 table[4]"
+  },
+  {
+   "cik": "0000086312",
+   "meeting_date": "2026-05-20",
+   "agenda_type": "other",
+   "proposal_desc": "Item 4 — Amendment to The Travelers Companies, Inc. Amended and Restated 2023 Stock Incentive Plan",
+   "votes_for": 124148482,
+   "votes_against": 45264986,
+   "abstentions": 784759,
+   "broker_non_votes": 19515425,
+   "source_accession_number": "0001104659-26-065727",
+   "source_section": "Item 5.07 table[5]"
+  },
+  {
+   "cik": "0000086312",
+   "meeting_date": "2026-05-20",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "Item 5 — Shareholder Proposal Relating to a Report on Climate-Related Pricing and Coverage Decisions",
+   "votes_for": 24894789,
+   "votes_against": 143415990,
+   "abstentions": 1887488,
+   "broker_non_votes": 19515425,
+   "source_accession_number": "0001104659-26-065727",
+   "source_section": "Item 5.07 table[6]"
+  },
+  {
+   "cik": "0000086312",
+   "meeting_date": "2026-05-20",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "Item 6 — Shareholder Proposal Relating to an Independent Board Chairman",
+   "votes_for": 36359133,
+   "votes_against": 132910022,
+   "abstentions": 929072,
+   "broker_non_votes": 19515425,
+   "source_accession_number": "0001104659-26-065727",
+   "source_section": "Item 5.07 table[7]"
+  },
+  {
+   "cik": "0000086312",
+   "meeting_date": "2025-05-21",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Item 2 — Ratification of Independent Registered Public Accounting Firm",
+   "votes_for": 189639051,
+   "votes_against": 10863745,
+   "abstentions": 252347,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001104659-25-052445",
+   "source_section": "Item 5.07 table[3]"
+  },
+  {
+   "cik": "0000086312",
+   "meeting_date": "2025-05-21",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Item 3 — Non-Binding Vote to Approve Executive Compensation",
+   "votes_for": 169683984,
+   "votes_against": 9900033,
+   "abstentions": 824982,
+   "broker_non_votes": 20346144,
+   "source_accession_number": "0001104659-25-052445",
+   "source_section": "Item 5.07 table[4]"
+  },
+  {
+   "cik": "0000086312",
+   "meeting_date": "2025-05-21",
+   "agenda_type": "other",
+   "proposal_desc": "Item 4 — Amendment to The Travelers Companies, Inc. 2023 Stock Incentive Plan",
+   "votes_for": 172652713,
+   "votes_against": 7110073,
+   "abstentions": 646213,
+   "broker_non_votes": 20346144,
+   "source_accession_number": "0001104659-25-052445",
+   "source_section": "Item 5.07 table[5]"
+  },
+  {
+   "cik": "0000086312",
+   "meeting_date": "2025-05-21",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "Item 5 — Shareholder Proposal Relating to a Report on Climate-Related Pricing and Coverage Decisions",
+   "votes_for": 22459146,
+   "votes_against": 156405642,
+   "abstentions": 1544211,
+   "broker_non_votes": 20346144,
+   "source_accession_number": "0001104659-25-052445",
+   "source_section": "Item 5.07 table[6]"
+  },
+  {
+   "cik": "0000086312",
+   "meeting_date": "2025-05-21",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "Item 6 — Shareholder Proposal Relating to Ratification of Golden Parachutes",
+   "votes_for": 75356398,
+   "votes_against": 104262135,
+   "abstentions": 790466,
+   "broker_non_votes": 20346144,
+   "source_accession_number": "0001104659-25-052445",
+   "source_section": "Item 5.07 table[7]"
+  },
+  {
+   "cik": "0000086312",
+   "meeting_date": "2024-05-15",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Item 2 — Ratification of Independent Registered Public Accounting Firm",
+   "votes_for": 192798171,
+   "votes_against": 9835828,
+   "abstentions": 266478,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001104659-24-063014",
+   "source_section": "Item 5.07 table[3]"
+  },
+  {
+   "cik": "0000086312",
+   "meeting_date": "2024-05-15",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Item 3 — Non-Binding Vote to Approve Executive Compensation",
+   "votes_for": 108821725,
+   "votes_against": 73253605,
+   "abstentions": 620597,
+   "broker_non_votes": 20204550,
+   "source_accession_number": "0001104659-24-063014",
+   "source_section": "Item 5.07 table[4]"
+  },
+  {
+   "cik": "0000086312",
+   "meeting_date": "2024-05-15",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "Item 4 — Shareholder Proposal Relating to a Report on Methane in the Energy Sector",
+   "votes_for": 28055487,
+   "votes_against": 152886896,
+   "abstentions": 1753544,
+   "broker_non_votes": 20204550,
+   "source_accession_number": "0001104659-24-063014",
+   "source_section": "Item 5.07 table[5]"
+  },
+  {
+   "cik": "0000086312",
+   "meeting_date": "2024-05-15",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "Item 5 — Shareholder Proposal Relating to GHG Emissions",
+   "votes_for": 28009729,
+   "votes_against": 152971659,
+   "abstentions": 1714539,
+   "broker_non_votes": 20204550,
+   "source_accession_number": "0001104659-24-063014",
+   "source_section": "Item 5.07 table[6]"
+  },
+  {
+   "cik": "0000086312",
+   "meeting_date": "2024-05-15",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "Item 6 — Shareholder Proposal Relating to Human Rights Risks in Underwriting",
+   "votes_for": 28147957,
+   "votes_against": 152785469,
+   "abstentions": 1762501,
+   "broker_non_votes": 20204550,
+   "source_accession_number": "0001104659-24-063014",
+   "source_section": "Item 5.07 table[7]"
+  },
+  {
+   "cik": "0000086312",
+   "meeting_date": "2024-05-15",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "Item 7 — Shareholder Proposal Relating to CEO Pay Ratio and Executive Compensation",
+   "votes_for": 17844225,
+   "votes_against": 163297712,
+   "abstentions": 1553990,
+   "broker_non_votes": 20204550,
+   "source_accession_number": "0001104659-24-063014",
+   "source_section": "Item 5.07 table[8]"
+  }
+ ],
+ "skipped": [
+  "0001104659-26-065727 Item 5.07 table[2]: 이름 행 8개 (이사 후보별 등)",
+  "0001104659-25-052445 Item 5.07 table[2]: 이름 행 10개 (이사 후보별 등)",
+  "0001104659-24-063014 Item 5.07 table[2]: 이름 행 11개 (이사 후보별 등)"
+ ]
+}

@@ -1,0 +1,93 @@
+{
+ "results": [
+  {
+   "cik": "0001818874",
+   "meeting_date": "2026-06-17",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "2. Non-Binding Advisory Vote on Executive Compensation",
+   "votes_for": 367917433,
+   "votes_against": 20485945,
+   "abstentions": 2437104,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001818874-26-000043",
+   "source_section": "Item 5.07 table[9]"
+  },
+  {
+   "cik": "0001818874",
+   "meeting_date": "2026-06-17",
+   "agenda_type": "other",
+   "proposal_desc": "3. Ratification of the Appointment of Deloitte & Touche LLP",
+   "votes_for": 786593792,
+   "votes_against": 7043220,
+   "abstentions": 7803849,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001818874-26-000043",
+   "source_section": "Item 5.07 table[10]"
+  },
+  {
+   "cik": "0001818874",
+   "meeting_date": "2025-05-28",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "2. Non-Binding Advisory Vote on Executive Compensation",
+   "votes_for": 252814565,
+   "votes_against": 76417425,
+   "abstentions": 2645740,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001818874-25-000081",
+   "source_section": "Item 5.07 table[9]"
+  },
+  {
+   "cik": "0001818874",
+   "meeting_date": "2025-05-28",
+   "agenda_type": "other",
+   "proposal_desc": "3. Ratification of the Appointment of Deloitte & Touche LLP",
+   "votes_for": 676972884,
+   "votes_against": 6599459,
+   "abstentions": 4573562,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001818874-25-000081",
+   "source_section": "Item 5.07 table[10]"
+  },
+  {
+   "cik": "0001818874",
+   "meeting_date": "2024-05-21",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "2. Non-Binding Advisory Vote on Executive Compensation",
+   "votes_for": 293798929,
+   "votes_against": 25784213,
+   "abstentions": 4950737,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001818874-24-000127",
+   "source_section": "Item 5.07 table[9]"
+  },
+  {
+   "cik": "0001818874",
+   "meeting_date": "2024-05-21",
+   "agenda_type": "other",
+   "proposal_desc": "3. Ratification of the Appointment of Deloitte & Touche LLP",
+   "votes_for": 651531919,
+   "votes_against": 8219442,
+   "abstentions": 5984272,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001818874-24-000127",
+   "source_section": "Item 5.07 table[10]"
+  },
+  {
+   "cik": "0001818874",
+   "meeting_date": "2024-05-21",
+   "agenda_type": "other",
+   "proposal_desc": "4. Approval of the SoFi Technologies, Inc. 2024 Employee Stock Purchase Plan",
+   "votes_for": 237634514,
+   "votes_against": 82846960,
+   "abstentions": 4052405,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001818874-24-000127",
+   "source_section": "Item 5.07 table[11]"
+  }
+ ],
+ "skipped": [
+  "0001818874-26-000043 Item 5.07 table[8]: 이름 행 10개 (이사 후보별 등)",
+  "0001818874-25-000081 Item 5.07 table[8]: 이름 행 10개 (이사 후보별 등)",
+  "0001818874-24-000127 Item 5.07 table[8]: 이름 행 11개 (이사 후보별 등)"
+ ]
+}
