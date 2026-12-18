@@ -5,15 +5,12 @@ DACON 국부펀드 KIC AI 에이전트 공모전 · 팀 독서삼매경 (김영�
 GEMINI.md는 만들지 않는다. 규칙을 다른 파일에 복제하지 않는다. 이 파일은 짧게 유지한다.
 
 ## 현재 상태와 방향
-- 13개 블록이 Mock LLM·샘플 주총(A사·B사)·로컬 JSON 메모리로 끝까지 도는 골격이 있다.
-- 남은 일은 인터페이스를 유지한 채 Stub을 Real로 바꾸는 것이다 (docs/implementation_plan.md).
-  - `SecIngestionProvider`: `SampleSecProvider` → `EdgarSecProvider`
-  - `AgentLLMClient`: `MockAgentLLMClient` → `RealAgentLLMClient`
-  - `MemoryStore`: `LocalJsonMemoryStore` → Postgres 구현, `MemorySaver` → `PostgresSaver`
-- 새 구현은 기존 Protocol을 따르고, 기존 Mock 경로와 테스트를 깨지 않는다.
+- 13개 블록이 실제 SEC 공시·실제 LLM(API·구독 CLI·Gemini)·Postgres(없으면 로컬 JSON)로 끝까지 돈다. 공개 배포판은 Gemini와 Neon Postgres를 쓴다.
+- Mock 경로(`SampleSecProvider`·`MockAgentLLMClient`·`LocalJsonMemoryStore`)는 테스트·개발용으로 유지하고 깨지 않는다.
+- 남은 일: 평가 106곳 본실험(#31·#32·#33)과 배포 안정화. 새 구현은 기존 Protocol을 따른다.
 
 ## 명령
-- 설치: `uv venv --python 3.12 && uv pip install -e ".[dev,ui]"`
+- 설치: `uv venv --python 3.12 && uv pip install -e ".[dev,ui,llm,sec,db]"`
 - 테스트: `uv run pytest` / 데모: `uv run python scripts/run_demo.py`
 - 정리: `uv run ruff check --fix <파일> && uv run ruff format <파일>`
 
