@@ -79,12 +79,12 @@ def main(argv: list[str] | None = None) -> int:
         print(f"다른 곳에서 대기열을 분석 중입니다 → {lock.path}")
         return 0
     try:
-        return _run(args, base, queue)
+        return _run(args, base, queue, lock)
     finally:
         lock.release()
 
 
-def _run(args, base: Path, queue: ProxyQueue) -> int:
+def _run(args, base: Path, queue: ProxyQueue, lock: QueueLock | None = None) -> int:
     scan_failed = False
     if args.scan:
         from kic_proxy_agent.ingest.__main__ import main as ingest_main
@@ -94,7 +94,10 @@ def _run(args, base: Path, queue: ProxyQueue) -> int:
         scan += ["--offline"] if args.offline else []
         scan += ["--extra-targets", str(args.extra_targets)] if args.extra_targets else []
         scan += ["--no-npx"] if args.no_npx else []
-        if ingest_main(scan) != 0:
+        scan_ok = ingest_main(scan) == 0
+        if lock is not None:
+            lock.refresh()  # 조회가 길어도 다른 곳이 잠금을 가져가지 않게
+        if not scan_ok:
             scan_failed = True
             print("[실패] 대기열 수집이 실패했습니다. 대기 건만 분석합니다.", file=sys.stderr)
 
@@ -127,6 +130,7 @@ def _run(args, base: Path, queue: ProxyQueue) -> int:
         cache_dir=Path(os.environ.get("KIC_EDGAR_CACHE_DIR") or DEFAULT_CACHE_DIR),
         kic_dir=kic_data_dir(),
         rules_version=RuleEngine().rules_version,
+        lock=lock,
     )
     for item, job in zip(items, jobs, strict=True):
         label = item.ticker or item.cik

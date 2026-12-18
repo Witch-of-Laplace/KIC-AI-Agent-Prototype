@@ -245,3 +245,22 @@ def test_scan_skips_old_filing_pages(monkeypatch) -> None:
 
     found = list_filings(_Client(), "1", forms=(FormType.DEF_14A,), since="2026-11-01")
     assert found.filings == [] and len(urls) == 1
+
+
+def test_worker_keeps_its_lock_fresh_while_analyzing(
+    seeded_cache: Path,  # noqa: F811
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """워커도 건마다 잠금을 갱신한다 (1시간이 지나 화면이 같이 분석을 시작하지 않게)."""
+    import queue_worker
+
+    runtime = tmp_path / "runtime"
+    monkeypatch.setenv("KIC_RUNTIME_DIR", str(runtime))
+    monkeypatch.setenv("KIC_EDGAR_CACHE_DIR", str(seeded_cache))
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    ProxyQueue(runtime / "proxy_queue.json").add([_item(_cached_accession(seeded_cache))])
+    refreshed: list[bool] = []
+    monkeypatch.setattr(QueueLock, "refresh", lambda self: refreshed.append(self.held()))
+    assert queue_worker.main(["--offline"]) == 0
+    assert refreshed == [True] and not (runtime / "proxy_queue.lock").exists()
