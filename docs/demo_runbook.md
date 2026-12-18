@@ -151,6 +151,7 @@ server_metadata_url = "https://accounts.google.com/.well-known/openid-configurat
 2. **켜는 순서**:
    - Anthropic·OpenAI 콘솔에서 **월/일 API 사용 한도(spending limit)**를 먼저 건다.
    - 시험은 `KIC_AUTO_ANALYZE_LIMIT=1`로 시작한다. **새 공시 가져오기**의 하루 한도이며 기본은 5건이다. 대기열 버튼과 워커가 오늘 분석한 건도 함께 센다. 워커는 이 값을 정했을 때만 `--limit`과 함께 지킨다. 대기열 버튼과 티커 직접 분석은 사람이 누른 만큼 돈다.
+   - 대기열은 `KIC_ANALYZE_WORKERS`건씩(기본 3) 동시에 분석한다. API 사용량 한도에 걸리면 1로 낮춘다.
    - 공개 배포 URL에서 켤 때는 외부 방문자가 새 분석을 누르지 못하게 **로그인 필수(`KIC_REQUIRE_LOGIN=1`)** 또는 비공개 초대와 함께 켠다.
    - `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `SEC_USER_AGENT`(온라인 수집 시), `KIC_APP_LLM=real`을 설정한다. 기본 모델은 Claude `claude-sonnet-5-5`, GPT `gpt-4o`, mini `gpt-4o-mini`이며 `KIC_CLAUDE_MODEL`·`KIC_GPT_MODEL`·`KIC_MINI_MODEL`로 바꿀 수 있다.
    - 팀과 상의한 뒤 회사 **한 곳씩** 시험한다.

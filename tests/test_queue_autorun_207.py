@@ -238,3 +238,37 @@ def test_notify_skips_duplicate_and_unrecorded_jobs(monkeypatch: pytest.MonkeyPa
     monkeypatch.setattr(queue_worker, "notifiers_from_env", lambda errors=None: [_Fake()])
     queue_worker._notify(jobs, runs, failed=0)
     assert sent == ["[KIC 의결권] 새 주총 1곳 승인 대기"]
+
+
+def test_run_queue_analyzes_several_at_once(tmp_path, monkeypatch):
+    """대기열은 `workers`건씩 동시에 분석하고, 한 건이 실패해도 나머지는 끝난다."""
+    import threading
+    import time
+
+    import real_jobs
+
+    active, peak, guard = [0], [0], threading.Lock()
+
+    def fake_item(job, queue, **deps):
+        with guard:
+            active[0] += 1
+            peak[0] = max(peak[0], active[0])
+        time.sleep(0.2)
+        with guard:
+            active[0] -= 1
+        if job.accession == "0000000000-26-000002":
+            raise RuntimeError("boom")
+        job.status = "완료"
+
+    monkeypatch.setattr(real_jobs, "run_queue_item", fake_item)
+    q = ProxyQueue(tmp_path / "q.json")
+    items = [_item(f"0000000000-26-00000{i}") for i in range(1, 5)]
+    q.add(items)
+    jobs = [queue_job(i, offline=True, llm="mock") for i in items]
+    run_queue(jobs, q, workers=3)
+    assert peak[0] == 3
+    assert [j.status for j in jobs] == ["완료", "실패", "완료", "완료"]
+    monkeypatch.setenv("KIC_ANALYZE_WORKERS", "1")
+    assert real_jobs.analyze_workers() == 1
+    monkeypatch.setenv("KIC_ANALYZE_WORKERS", "x")
+    assert real_jobs.analyze_workers() == real_jobs.DEFAULT_ANALYZE_WORKERS
