@@ -177,15 +177,21 @@ def test_open_checkpointer_context_without_dsn(monkeypatch: pytest.MonkeyPatch) 
 
 
 def _install_fake_postgres(monkeypatch: pytest.MonkeyPatch, setup_error: Exception | None):
-    """psycopg·PostgresSaver를 가짜 모듈로 바꿔 네트워크 없이 make_checkpointer 경로를 탄다."""
+    """psycopg·연결 풀·PostgresSaver를 가짜 모듈로 바꿔 네트워크 없이 make_checkpointer 경로를 탄다.
+
+    체크포인터는 연결 하나 대신 풀을 받는다 (#34). 돌려주는 `conn`이 그 풀이다.
+    """
     import sys
     import types
 
     conn = _Conn()
+    calls: list[dict] = []
 
-    class _Connection:
-        @staticmethod
-        def connect(dsn: str, **kw) -> _Conn:
+    class _ConnectionPool:
+        check_connection = staticmethod(lambda c: None)
+
+        def __new__(cls, dsn: str, **kw) -> _Conn:
+            calls.append(kw)
             return conn
 
     class _PostgresSaver:
@@ -198,14 +204,17 @@ def _install_fake_postgres(monkeypatch: pytest.MonkeyPatch, setup_error: Excepti
                 raise setup_error
 
     psycopg = types.ModuleType("psycopg")
-    psycopg.Connection = _Connection
+    pool_mod = types.ModuleType("psycopg_pool")
+    pool_mod.ConnectionPool = _ConnectionPool
     rows = types.ModuleType("psycopg.rows")
     rows.dict_row = object()
     pg = types.ModuleType("langgraph.checkpoint.postgres")
     pg.PostgresSaver = _PostgresSaver
     monkeypatch.setitem(sys.modules, "psycopg", psycopg)
     monkeypatch.setitem(sys.modules, "psycopg.rows", rows)
+    monkeypatch.setitem(sys.modules, "psycopg_pool", pool_mod)
     monkeypatch.setitem(sys.modules, "langgraph.checkpoint.postgres", pg)
+    conn.pool_calls = calls
     return conn
 
 
@@ -226,6 +235,24 @@ def test_open_checkpointer_postgres_closes_after_block(monkeypatch: pytest.Monke
         assert saver.conn is conn and not conn.closed
         assert saver.serde is not None  # 체크포인트 역직렬화 허용 목록을 넘긴다
     assert conn.closed
+
+
+def test_checkpointer_pool_checks_connections_and_keeps_conn_options(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#34: 끊긴 연결은 빌려 줄 때 걸러 내고, PostgresSaver가 요구하는 연결 옵션을 유지한다."""
+    import sys
+
+    from kic_proxy_agent.db import make_checkpointer
+
+    pool = _install_fake_postgres(monkeypatch, None)
+    make_checkpointer(dsn="postgresql://fake/none")
+    (kw,) = pool.pool_calls
+    assert kw["check"] is not None and kw["min_size"] == 0 and kw["max_idle"] == 60
+    conn_kw = kw["kwargs"]
+    assert conn_kw["autocommit"] is True and conn_kw["prepare_threshold"] == 0
+    assert conn_kw["row_factory"] is sys.modules["psycopg.rows"].dict_row
+    assert conn_kw["connect_timeout"] == 10
 
 
 # 2-1) 숫자가 아닌 비감사 보수 비율은 None과 같이 '미추출, 원문 확인' 경로

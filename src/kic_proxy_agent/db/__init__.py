@@ -47,7 +47,7 @@ def make_vote_record_store(*, base_dir: Path, dsn: str | None = None) -> VoteRec
 
 
 def close_checkpointer(saver: object) -> None:
-    """체크포인터가 연 Postgres 커넥션을 닫는다. 커넥션이 없는 MemorySaver는 아무것도 하지 않는다."""
+    """체크포인터가 연 Postgres 연결 풀을 닫는다. 풀이 없는 MemorySaver는 아무것도 하지 않는다."""
     conn = getattr(saver, "conn", None)
     close = getattr(conn, "close", None)
     if callable(close):
@@ -70,7 +70,7 @@ def open_checkpointer(*, dsn: str | None = None) -> Iterator[Any]:
 def make_checkpointer(*, dsn: str | None = None, path: Path | None = None):
     """중간에 끊겨도 같은 thread_id로 재개할 수 있는 체크포인터를 만든다.
 
-    Postgres 체크포인터는 `saver.conn`을 열어 둔다. 다 쓰면 `close_checkpointer(saver)`로 닫거나
+    Postgres 체크포인터는 `saver.conn`에 연결 풀을 열어 둔다 (#34: 끊긴 연결은 풀이 새로 맺는다). 다 쓰면 `close_checkpointer(saver)`로 닫거나
     `open_checkpointer()` 컨텍스트 매니저를 쓴다. DB가 없고 `path`를 주면 그 파일에 저장한다.
     """
     dsn = dsn or os.environ.get("DATABASE_URL") or None
@@ -81,14 +81,15 @@ def make_checkpointer(*, dsn: str | None = None, path: Path | None = None):
 
         return MemorySaver(serde=checkpoint_serde())
     from langgraph.checkpoint.postgres import PostgresSaver
-    from psycopg import Connection
     from psycopg.rows import dict_row
 
-    conn = Connection.connect(dsn, autocommit=True, prepare_threshold=0, row_factory=dict_row)
+    from kic_proxy_agent.db.pool import make_pool
+
+    pool = make_pool(dsn, prepare_threshold=0, row_factory=dict_row)
     try:
-        saver = PostgresSaver(conn, serde=checkpoint_serde())
+        saver = PostgresSaver(pool, serde=checkpoint_serde())
         saver.setup()
     except Exception:
-        conn.close()  # setup 실패 시 열린 커넥션을 남기지 않는다
+        pool.close()  # setup 실패 시 열린 풀을 남기지 않는다
         raise
     return saver

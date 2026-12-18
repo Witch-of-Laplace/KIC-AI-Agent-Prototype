@@ -43,7 +43,7 @@ def pg_store():
     schema = f"test_{uuid.uuid4().hex[:12]}"
     store = PostgresMemoryStore(DSN, schema=schema)
     yield store
-    store._conn.execute(f'DROP SCHEMA "{schema}" CASCADE')
+    store._exec(f'DROP SCHEMA "{schema}" CASCADE')
     store.close()
 
 

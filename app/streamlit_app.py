@@ -459,13 +459,30 @@ def _shared_storage():
     """저장소·체크포인터·실행 기록은 프로세스당 하나 (Postgres 연결이 세션마다 쌓이지 않게).
 
     DB가 없으면 체크포인트를 파일에 남겨 앱을 다시 켜도 이어서 승인한다 (#181).
+    DB 연결에 실패하면 먼저 연 저장소를 닫고 안내만 띄운다. 예외라 캐시되지 않아 새로고침하면 다시 연다 (#34).
     """
+    import contextlib
+    import logging
+
+    from kic_proxy_agent.db import close_checkpointer
+
     base = _runtime_dir()
-    return (
-        make_memory_store(base_dir=base / "memory"),
-        make_checkpointer(path=base / "checkpoints.pkl"),
-        make_run_store(base_dir=base),
-    )
+    opened: list = []
+    try:
+        opened.append(make_memory_store(base_dir=base / "memory"))
+        opened.append(make_checkpointer(path=base / "checkpoints.pkl"))
+        opened.append(make_run_store(base_dir=base))
+    except Exception:
+        logging.getLogger(__name__).exception("저장소 연결 실패")
+        for obj in opened:  # 저장소는 close(), 체크포인터는 saver.conn(풀)을 닫는다
+            with contextlib.suppress(Exception):
+                if callable(getattr(obj, "close", None)):
+                    obj.close()
+                else:
+                    close_checkpointer(obj)
+        st.error("저장소(DB)에 연결하지 못했습니다. 잠시 뒤 새로고침해 주세요.")
+        st.stop()
+    return tuple(opened)
 
 
 @st.cache_resource

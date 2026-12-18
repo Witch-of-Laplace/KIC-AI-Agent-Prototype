@@ -4,16 +4,16 @@ LocalJsonMemoryStore와 같은 MemoryStore Protocol을 따른다. 모델은 JSON
 컬럼은 payload에서 계산되는 generated column이라 어긋나지 않는다. 정렬도 Local과 같다
 (선례: 연도 내림차순 → 최초 저장 순서, 교훈·감사 로그: 저장 순서).
 pgvector는 확장이 있으면 embedding 컬럼만 만들어 둔다 (검색은 #18에서).
+연결은 풀에서 호출마다 빌린다 (#34): DB가 쉬다 깨거나 연결이 끊겨도 재시작 없이 이어진다.
 """
 
 from __future__ import annotations
-
-import threading
 
 import psycopg
 from psycopg import sql
 from psycopg.types.json import Jsonb
 
+from kic_proxy_agent.db.pool import make_pool
 from kic_proxy_agent.schemas import (
     AgendaType,
     AuditLogEntry,
@@ -53,35 +53,54 @@ def _json(model) -> Jsonb:
     return Jsonb(model.model_dump(mode="json"))
 
 
-class PostgresMemoryStore:
-    """선례·교훈·격상 유형·감사 로그를 Postgres 테이블에 저장한다."""
+class _PooledStore:
+    """연결 풀을 열고 스키마·테이블을 만든다. 각 조작은 풀에서 연결 하나를 빌려 쓴다.
+
+    풀의 연결은 저마다 search_path를 이 스키마로 맞춘다. 같은 연결을 스레드끼리 나누지 않으므로
+    스레드 잠금이 필요 없다.
+    """
+
+    _ddl = ""
 
     def __init__(self, dsn: str, *, schema: str = "public") -> None:
         self.schema = schema
-        self._lock = threading.Lock()  # 안건 병렬 스레드가 연결 하나를 같이 쓴다
-        self._conn = psycopg.connect(dsn, autocommit=True)
-        self.vector_enabled = self._try_enable_vector()
-        with self._conn.cursor() as cur:
-            cur.execute(sql.SQL("CREATE SCHEMA IF NOT EXISTS {}").format(sql.Identifier(schema)))
-            cur.execute(sql.SQL("SET search_path TO {}, public").format(sql.Identifier(schema)))
-            cur.execute(_DDL)
-            if self.vector_enabled:
-                cur.execute(_VECTOR_DDL)
-
-    def _try_enable_vector(self) -> bool:
+        self._search_path = sql.SQL("SET search_path TO {}, public").format(sql.Identifier(schema))
+        self._pool = make_pool(dsn, configure=lambda conn: conn.execute(self._search_path))
         try:
-            self._conn.execute("CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public")
-        except psycopg.Error:
-            return False
-        return True
+            with self._pool.connection() as conn:
+                self._setup(conn)
+        except BaseException:
+            self._pool.close()  # 준비 실패 시 연 풀을 남기지 않는다
+            raise
+
+    def _setup(self, conn) -> None:
+        conn.execute(sql.SQL("CREATE SCHEMA IF NOT EXISTS {}").format(sql.Identifier(self.schema)))
+        conn.execute(self._search_path)  # 방금 만든 스키마에 테이블을 만든다
+        conn.execute(self._ddl)
 
     def close(self) -> None:
-        self._conn.close()
+        self._pool.close()
 
     def _exec(self, query: str, params: tuple = ()) -> list[tuple]:
-        with self._lock, self._conn.cursor() as cur:
+        with self._pool.connection() as conn, conn.cursor() as cur:
             cur.execute(query, params)
             return cur.fetchall() if cur.description else [(cur.rowcount,)]
+
+
+class PostgresMemoryStore(_PooledStore):
+    """선례·교훈·격상 유형·감사 로그를 Postgres 테이블에 저장한다."""
+
+    _ddl = _DDL
+
+    def _setup(self, conn) -> None:
+        try:
+            conn.execute("CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public")
+            self.vector_enabled = True
+        except psycopg.Error:
+            self.vector_enabled = False
+        super()._setup(conn)
+        if self.vector_enabled:
+            conn.execute(_VECTOR_DDL)
 
     def seed_precedents(self, precedents: list[Precedent]) -> None:
         for p in precedents:
@@ -160,7 +179,7 @@ class PostgresMemoryStore:
         갈라지지 않게 트랜잭션 advisory lock 안에서 마지막 해시를 읽고 넣는다."""
         from kic_proxy_agent.engine.audit_chain import seal
 
-        with self._lock, self._conn.transaction(), self._conn.cursor() as cur:
+        with self._pool.connection() as conn, conn.transaction(), conn.cursor() as cur:
             cur.execute("SELECT pg_advisory_xact_lock(hashtext('kic_audit_logs'))")
             cur.execute("SELECT payload->>'entry_hash' FROM audit_logs ORDER BY seq DESC LIMIT 1")
             row = cur.fetchone()
@@ -186,25 +205,10 @@ CREATE TABLE IF NOT EXISTS runs (
 """
 
 
-class PostgresRunStore:
+class PostgresRunStore(_PooledStore):
     """실행 기록(#181)을 `runs` 테이블에 둔다. LocalJsonRunStore와 같은 RunStore Protocol."""
 
-    def __init__(self, dsn: str, *, schema: str = "public") -> None:
-        self.schema = schema
-        self._lock = threading.Lock()
-        self._conn = psycopg.connect(dsn, autocommit=True)
-        with self._conn.cursor() as cur:
-            cur.execute(sql.SQL("CREATE SCHEMA IF NOT EXISTS {}").format(sql.Identifier(schema)))
-            cur.execute(sql.SQL("SET search_path TO {}, public").format(sql.Identifier(schema)))
-            cur.execute(_RUNS_DDL)
-
-    def close(self) -> None:
-        self._conn.close()
-
-    def _exec(self, query: str, params: tuple = ()) -> list[tuple]:
-        with self._lock, self._conn.cursor() as cur:
-            cur.execute(query, params)
-            return cur.fetchall() if cur.description else []
+    _ddl = _RUNS_DDL
 
     def save_run(self, record) -> None:
         self._exec(
@@ -261,23 +265,14 @@ CREATE INDEX IF NOT EXISTS vote_records_meeting_idx ON vote_records (meeting_id)
 """
 
 
-class PostgresVoteRecordStore:
+class PostgresVoteRecordStore(_PooledStore):
     """행사 기록(#213)을 `vote_records` 테이블에 추가만 한다. 같은 결정은 record_key로 한 번만."""
 
-    def __init__(self, dsn: str, *, schema: str = "public") -> None:
-        self._lock = threading.Lock()
-        self._conn = psycopg.connect(dsn, autocommit=True)
-        with self._conn.cursor() as cur:
-            cur.execute(sql.SQL("CREATE SCHEMA IF NOT EXISTS {}").format(sql.Identifier(schema)))
-            cur.execute(sql.SQL("SET search_path TO {}, public").format(sql.Identifier(schema)))
-            cur.execute(_VOTE_RECORDS_DDL)
-
-    def close(self) -> None:
-        self._conn.close()
+    _ddl = _VOTE_RECORDS_DDL
 
     def append(self, records) -> int:
         n = 0
-        with self._lock, self._conn.cursor() as cur:
+        with self._pool.connection() as conn, conn.cursor() as cur:
             for r in records:
                 cur.execute(
                     "INSERT INTO vote_records (payload, record_key) VALUES (%s, %s) "
@@ -290,7 +285,7 @@ class PostgresVoteRecordStore:
     def list_records(self, meeting_id: str | None = None):
         from kic_proxy_agent.db.vote_records import VoteRecord
 
-        with self._lock, self._conn.cursor() as cur:
+        with self._pool.connection() as conn, conn.cursor() as cur:
             cur.execute(
                 "SELECT payload FROM vote_records WHERE %s::text IS NULL OR meeting_id = %s "
                 "ORDER BY seq",
