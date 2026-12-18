@@ -33,8 +33,9 @@ from auto_analyze import (
     find_new_filings,
     kic_data_dir,
 )
-from demo_cache import BUNDLED_CACHE_DIR, DemoCacheError, cache_dir, list_caches, load_cache
+from demo_cache import BUNDLED_CACHE_DIR, cache_dir, list_caches, load_cache
 from display_labels import audit_event, audit_stage, kst, kst_date, location_label
+from errors import friendly_error, friendly_stored
 from korean import english_original, korean
 from langgraph.types import Command
 from llm_mode import NoLLM, llm_mode, make_llm, runtime_dir
@@ -179,7 +180,7 @@ def _render_queue() -> None:
                     "대상 근거": i.target_source,
                     "상태": i.status,
                     "사유": (
-                        i.error
+                        friendly_stored(i.error)
                         or (f"같은 원문 이미 분석: {i.duplicate_of}" if i.duplicate_of else "")
                     )[:160],
                 }
@@ -215,7 +216,7 @@ def _render_queue() -> None:
                 llm, llm_name = make_llm()
                 deps = _job_deps(llm)
             except Exception as exc:  # noqa: BLE001  인증·설정 오류를 화면에 알린다
-                st.error(f"실제 LLM을 준비하지 못했습니다: {type(exc).__name__}: {exc}")
+                st.error(f"실제 AI를 준비하지 못했습니다. {friendly_error(exc)}")
                 return
             if not lock.acquire():
                 st.warning("방금 다른 곳에서 분석을 시작했습니다. 잠시 뒤 다시 보세요.")
@@ -276,7 +277,7 @@ def _new_meeting() -> None:
         try:
             llm, llm_name = make_llm()
         except Exception as exc:  # noqa: BLE001  인증·설정 오류를 화면에 알린다
-            st.error(f"실제 LLM을 준비하지 못했습니다: {type(exc).__name__}: {exc}")
+            st.error(f"실제 AI를 준비하지 못했습니다. {friendly_error(exc)}")
             return
         deps = _job_deps(llm)
         queue = ProxyQueue(_runtime_dir() / QUEUE_FILE)  # 같은 공시가 대기열에 있으면 완료로 적는다
@@ -293,7 +294,7 @@ def _start_scan(offline: bool) -> None:
         llm, llm_name = make_llm()
         deps = _job_deps(llm)
     except Exception as exc:  # noqa: BLE001  인증·설정 오류를 화면에 알린다
-        st.error(f"실제 LLM을 준비하지 못했습니다: {type(exc).__name__}: {exc}")
+        st.error(f"실제 AI를 준비하지 못했습니다. {friendly_error(exc)}")
         return
     queue = ProxyQueue(_runtime_dir() / QUEUE_FILE)
     lock = QueueLock(_runtime_dir() / LOCK_FILE)
@@ -329,7 +330,9 @@ def _running_jobs() -> None:
     if scan and scan.done and kst_date(scan.started_at) != kst_date(datetime.now(UTC)):
         scan = None  # 지난 결과를 오늘 것처럼 보이지 않게
     if scan and scan.error:
-        st.error(f"새 공시 찾기 실패 ({_when(scan.started_at.isoformat())}): {scan.error}")
+        st.error(
+            f"새 공시 찾기 실패 ({_when(scan.started_at.isoformat())}): {friendly_stored(scan.error)}"
+        )
     elif scan:
         icon = ":material/task_alt:" if scan.done else ":material/travel_explore:"
         head = f"새 공시 찾기 완료 ({_when(scan.started_at.isoformat())})"
@@ -479,7 +482,7 @@ def _save_vote_records(state: dict) -> list:
         store.append(build_vote_records(meeting, deliverable, state.get("human_decisions") or {}))
         return latest_records(store.list_records(meeting.meeting_id))
     except Exception as e:  # noqa: BLE001 — DB·파일 어느 오류든 결재 요약·CSV 화면까지 막지 않게
-        st.warning(f"행사 기록을 저장하지 못했습니다: {type(e).__name__}: {e}")
+        st.warning(f"행사 기록을 저장하지 못했습니다. {friendly_error(e)}")
         return []
 
 
@@ -716,7 +719,12 @@ def _render_questions(graph, cfg, state) -> None:
         disabled=locked or not all(a.strip() for a in answers.values()),
     ):
         resume = {aid: ans.strip() for aid, ans in answers.items()}
-        st.session_state.state = graph.invoke(Command(resume=resume), config=cfg)
+        try:
+            with st.spinner("답변을 반영해 안건을 다시 조사하고 있습니다. 몇 분 걸릴 수 있습니다."):
+                st.session_state.state = graph.invoke(Command(resume=resume), config=cfg)
+        except Exception as exc:  # noqa: BLE001  AI·저장소 오류를 한국어로 알린다
+            st.error(f"답변을 반영하지 못했습니다. {friendly_error(exc)}")
+            return
         st.rerun()
 
 
@@ -777,12 +785,12 @@ def _runs() -> list[RunRecord]:
 
 def _open_saved(graph, saved: SavedMeeting) -> None:
     """저장된 분석을 새 실행으로 이어받아 승인 화면을 연다 (분석을 다시 하지 않는다)."""
-    # 다른 창에서 먼저 열었으면 그 실행을 연다 (같은 주총의 결정이 두 실행으로 갈리지 않게)
-    for r in _runs():
-        if r.meeting_id == saved.record.meeting_id and not r.error and r.agenda_total:
-            _open_run(graph, r)
-            return
     try:
+        # 다른 창에서 먼저 열었으면 그 실행을 연다 (같은 주총의 결정이 두 실행으로 갈리지 않게)
+        for r in _runs():
+            if r.meeting_id == saved.record.meeting_id and not r.error and r.agenda_total:
+                _open_run(graph, r)
+                return
         state, _ = load_cache(saved.path)
         if state["meeting"].prior_kic_votes:  # 작년 KIC 투표도 선례 화면에서 보이게
             st.session_state.memory.seed_precedents(state["meeting"].prior_kic_votes)
@@ -803,8 +811,8 @@ def _open_saved(graph, saved: SavedMeeting) -> None:
                 detail={"file": saved.path.name, "thread_id": record.thread_id},
             )
         )
-    except (DemoCacheError, OSError, ValueError) as exc:
-        st.session_state.open_error = f"저장된 분석을 열지 못했습니다: {exc}"
+    except Exception as exc:  # noqa: BLE001  파일·저장소 어느 오류든 한국어로 알린다
+        st.session_state.open_error = f"저장된 분석을 열지 못했습니다. {friendly_error(exc)}"
         return
     st.session_state.run = record
     st.session_state.thread_cfg = run_config(record.thread_id)
@@ -838,8 +846,11 @@ def _save_progress(state) -> None:
 
 def _open_from_history(graph, record: RunRecord, agenda_id: str | None = None) -> None:
     """이력·선례에서 그 주총의 그 안건으로 이동 (버튼 콜백)."""
-    if _open_run(graph, record):
-        st.session_state.focus_agenda = agenda_id
+    try:
+        if _open_run(graph, record):
+            st.session_state.focus_agenda = agenda_id
+    except Exception as exc:  # noqa: BLE001  콜백 오류는 화면 위 안내로 보인다
+        st.session_state.open_error = f"이 주총을 열지 못했습니다. {friendly_error(exc)}"
 
 
 def _page_head(title: str, text: str) -> None:
@@ -1045,7 +1056,7 @@ def _render_inbox(graph) -> None:
     if failed:
         with st.expander(f"분석 실패 {len(failed)}건"):
             for r in failed:
-                st.text(f"{r.company_name or r.meeting_ref}: {r.error}")
+                st.text(f"{r.company_name or r.meeting_ref}: {friendly_stored(r.error)}")
 
 
 def _sample_sidebar(graph) -> None:
@@ -1151,7 +1162,7 @@ def _save_decision(graph, cfg, shown: HumanDecision | None, decision: HumanDecis
         else:
             out = graph.invoke(Command(resume=[decision.model_dump()]), config=cfg)
     except Exception as exc:  # noqa: BLE001  저장소 오류 등을 숨기지 않고 알린다
-        return f"결정을 저장하지 못했습니다. 다시 시도해 주세요. ({type(exc).__name__}: {exc})"
+        return f"결정을 저장하지 못했습니다. {friendly_error(exc)}"
     st.session_state.state = out
     if (out.get("human_decisions") or {}).get(aid) != decision:
         return "결정이 저장되지 않았습니다. 목록에서 주총을 다시 열어 확인해 주세요."
@@ -1370,7 +1381,13 @@ def _render_decision(graph, cfg, state, res, wid: str) -> None:
                 action=HumanAction.REQUEST_REINVESTIGATION,
                 follow_up_instruction=follow_up or "추가 근거 확인",
             )
-            st.session_state.state = graph.invoke(Command(resume=[again.model_dump()]), config=cfg)
+            try:
+                with st.spinner("이 안건을 다시 조사하고 있습니다. 몇 분 걸릴 수 있습니다."):
+                    st.session_state.state = graph.invoke(
+                        Command(resume=[again.model_dump()]), config=cfg
+                    )
+            except Exception as exc:  # noqa: BLE001  AI·저장소 오류를 한국어로 알린다
+                st.session_state.save_error = f"재조사하지 못했습니다. {friendly_error(exc)}"
             st.rerun()
 
     with action_area:

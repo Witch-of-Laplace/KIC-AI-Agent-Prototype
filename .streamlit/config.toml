@@ -30,3 +30,5 @@ primaryColor = "#8FB0FF"
 [client]
 # viewer: 개발자 메뉴를 숨긴다 (#35). Community Cloud가 붙이는 Fork·GitHub 버튼은 앱 설정이 아니라 저장소 공개 여부·권한을 따른다
 toolbarMode = "viewer"
+# 심사·담당자 화면에 오류 원문(트레이스백)을 보이지 않는다. 원문은 서버 로그에만 남는다 (#35)
+showErrorDetails = "none"

@@ -55,7 +55,9 @@ def validate_user_agent(user_agent: str | None) -> str:
             'SEC_USER_AGENT가 없거나 형식이 틀렸습니다. 예: SEC_USER_AGENT="Dokseo Team you@school.ac.kr"'
         )
     if "example.com" in user_agent:
-        raise EdgarError("SEC_USER_AGENT에 실제 연락 가능한 이메일을 넣어 주세요 (.env)")
+        raise EdgarError(
+            "환경 변수 또는 Streamlit Secrets의 SEC_USER_AGENT에 실제 연락 가능한 이메일을 넣어 주세요"
+        )
     return user_agent.strip()
 
 
