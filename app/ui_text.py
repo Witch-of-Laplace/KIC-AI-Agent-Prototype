@@ -222,6 +222,12 @@ def hide_rule_codes(text: str) -> str:
     return re.sub(_CODE, lambda m: RULE_WORDS[m.group()], out)
 
 
+def rule_label(rule_id: str, titles: dict[str, str]) -> str:
+    """'규칙 이름 (ID)'. rules.yaml에 이름이 없는 ID(GATE-001 등)는 RULE_WORDS의 한국어 이름을 쓴다."""
+    name = titles.get(rule_id) or RULE_WORDS.get(rule_id)
+    return f"{name} ({rule_id})" if name else rule_id
+
+
 def short_title(title: str) -> str:
     """끝의 괄호 설명을 뺀 짧은 제목: '임원 보수 승인 (Say-on-Pay)' → '임원 보수 승인'."""
     short = re.sub(r"\s*\([^()]*\)\s*$", "", title).strip()
@@ -229,6 +235,7 @@ def short_title(title: str) -> str:
 
 
 _KEEP_UPPER = {"LLP", "CEO", "CFO", "ESG", "DEI", "AI", "PLC", "LLC", "SEC", "US", "U.S"}
+_KNOWN_CASE = {"Pricewaterhousecoopers": "PricewaterhouseCoopers"}
 _SMALL = {"of", "the", "to", "and", "on", "in", "as", "a", "an", "for", "by", "our"}
 
 
@@ -244,7 +251,11 @@ def display_title(title: str) -> str:
         elif i and w.lower() in _SMALL:
             words.append(w.lower())
         else:
-            words.append(re.sub(r"[A-Z]+", lambda m: m.group().capitalize(), w))
+            # 'COMPANY’S'는 한 낱말로 보아 'Company’s' (아포스트로피 뒤를 대문자로 두지 않는다)
+            word = re.sub(r"[A-Z]+(?:['’][A-Z]+)*", lambda m: m.group().capitalize(), w)
+            for wrong, right in _KNOWN_CASE.items():
+                word = word.replace(wrong, right)
+            words.append(word)
     return " ".join(words)
 
 
