@@ -78,6 +78,7 @@ export KIC_APP_LLM=real
 export SEC_USER_AGENT="이름 이메일"     # SEC가 요구하는 연락처
 export ANTHROPIC_API_KEY=... OPENAI_API_KEY=...   # 또는 LLM_BACKEND=gemini, GEMINI_API_KEY=...
 export KIC_AUTO_ANALYZE_LIMIT=1         # 시험할 때는 1건
+export KIC_ANALYZE_WORKERS=3            # 대기열을 동시에 분석할 건수 (기본 3, 1이면 차례로)
 uv run streamlit run app/streamlit_app.py
 ```
 

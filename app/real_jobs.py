@@ -6,9 +6,11 @@
 
 from __future__ import annotations
 
+import os
 import threading
 import uuid
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -251,36 +253,73 @@ def run_queue_item(job: Job, queue: ProxyQueue, **deps) -> None:
         queue.update(job.accession, status=FAILED, thread_id=job.thread_id, error=job.error)
 
 
-def run_queue(jobs: list[Job], queue: ProxyQueue, *, lock: QueueLock | None = None, **deps) -> None:
-    """여러 건을 차례로 (SEC 접속 한도·LLM 사용량 때문에 동시에 돌리지 않는다).
+ANALYZE_WORKERS_ENV = "KIC_ANALYZE_WORKERS"
+DEFAULT_ANALYZE_WORKERS = 3
 
-    한 건에서 대기열 파일 쓰기 등 예외가 나도 그 건만 실패로 남기고 다음 건으로 넘어간다.
-    `lock`을 주면 끝날 때 푼다 (화면 버튼이 잡은 잠금).
-    """
+
+def analyze_workers() -> int:
+    """대기열을 동시에 몇 건씩 분석할지 (KIC_ANALYZE_WORKERS, 기본 3, 1이면 차례로)."""
+    raw = (os.environ.get(ANALYZE_WORKERS_ENV) or "").strip()
     try:
-        for job in jobs:
-            if lock is not None:
-                lock.refresh()
-            try:
-                run_queue_item(job, queue, **deps)
-            except Exception as exc:  # noqa: BLE001
-                job.error, job.status = f"{type(exc).__name__}: {exc}", "실패"
-                try:  # 분석이 끝났다면 실행 기록·지문을 잃지 않게 (다시 돌려 이중 분석하지 않도록)
-                    first = next(
-                        (i for i in queue.items() if i.accession_number == job.accession), None
-                    )
-                    extra = (
-                        {"filing_hash": job.filing_hash} if first and not first.filing_hash else {}
-                    )
-                    queue.update(
-                        job.accession,
-                        status=FAILED,
-                        error=job.error,
-                        thread_id=job.thread_id,
-                        **extra,
-                    )
-                except Exception:  # noqa: BLE001, S110  대기열 파일 자체를 못 쓰면 작업 목록에만 남는다
-                    pass
+        return max(1, int(raw)) if raw else DEFAULT_ANALYZE_WORKERS
+    except ValueError:
+        return DEFAULT_ANALYZE_WORKERS
+
+
+def _run_queue_one(job: Job, queue: ProxyQueue, lock: QueueLock | None, deps: dict) -> None:
+    """한 건에서 대기열 파일 쓰기 등 예외가 나도 그 건만 실패로 남긴다."""
+    if lock is not None:
+        lock.refresh()
+    try:
+        run_queue_item(job, queue, **deps)
+    except Exception as exc:  # noqa: BLE001
+        job.error, job.status = f"{type(exc).__name__}: {exc}", "실패"
+        try:  # 분석이 끝났다면 실행 기록·지문을 잃지 않게 (다시 돌려 이중 분석하지 않도록)
+            first = next((i for i in queue.items() if i.accession_number == job.accession), None)
+            extra = {"filing_hash": job.filing_hash} if first and not first.filing_hash else {}
+            queue.update(
+                job.accession,
+                status=FAILED,
+                error=job.error,
+                thread_id=job.thread_id,
+                **extra,
+            )
+        except Exception:  # noqa: BLE001, S110  대기열 파일 자체를 못 쓰면 작업 목록에만 남는다
+            pass
+
+
+def run_queue(
+    jobs: list[Job],
+    queue: ProxyQueue,
+    *,
+    lock: QueueLock | None = None,
+    workers: int | None = None,
+    **deps,
+) -> None:
+    """여러 건을 `workers`건씩 동시에 분석한다 (기본 `analyze_workers()`).
+
+    대기열·실행 기록·체크포인트 저장소는 스레드 잠금을 쓰므로 같은 프로세스에서 함께 써도 된다.
+    `lock`을 주면 건마다 갱신하고 모두 끝나면 푼다 (화면 버튼·워커가 잡은 잠금).
+    같은 회사(CIK) 공시는 한 줄에서 차례로 돈다: 앞 건이 끝나야 같은 원문 중복 검사가 그 결과를 본다.
+    """
+    n = max(1, workers or analyze_workers())
+    groups: dict[str, list[Job]] = {}
+    for job in jobs:
+        groups.setdefault(job.query, []).append(job)
+
+    def run_group(group: list[Job]) -> None:
+        for job in group:
+            _run_queue_one(job, queue, lock, deps)
+
+    try:
+        if n == 1 or len(groups) <= 1:
+            run_group(jobs)
+            return
+        with ThreadPoolExecutor(
+            max_workers=min(n, len(groups)), thread_name_prefix="analyze"
+        ) as pool:
+            for _ in pool.map(run_group, groups.values()):
+                pass
     finally:
         if lock is not None:
             lock.release()
