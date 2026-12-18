@@ -262,12 +262,19 @@ def test_run_queue_analyzes_several_at_once(tmp_path, monkeypatch):
 
     monkeypatch.setattr(real_jobs, "run_queue_item", fake_item)
     q = ProxyQueue(tmp_path / "q.json")
-    items = [_item(f"0000000000-26-00000{i}") for i in range(1, 5)]
+    items = [_item(f"0000000000-26-00000{i}", cik=str(1000 + i)) for i in range(1, 5)]
     q.add(items)
     jobs = [queue_job(i, offline=True, llm="mock") for i in items]
     run_queue(jobs, q, workers=3)
     assert peak[0] == 3
     assert [j.status for j in jobs] == ["완료", "실패", "완료", "완료"]
+
+    # 같은 회사 공시는 겹치지 않는다 (같은 원문 중복 검사가 앞 건 결과를 보도록)
+    peak[0] = 0
+    same = [_item(f"0000000000-26-00001{i}") for i in range(1, 4)]
+    q.add(same)
+    run_queue([queue_job(i, offline=True, llm="mock") for i in same], q, workers=3)
+    assert peak[0] == 1
     monkeypatch.setenv("KIC_ANALYZE_WORKERS", "1")
     assert real_jobs.analyze_workers() == 1
     monkeypatch.setenv("KIC_ANALYZE_WORKERS", "x")

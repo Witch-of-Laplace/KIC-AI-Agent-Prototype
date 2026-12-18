@@ -227,12 +227,15 @@ class ProxyQueue:
 
     def __init__(self, path: Path) -> None:
         self.path = path
-        self._lock = threading.Lock()
+        self._lock = (
+            threading.RLock()
+        )  # 읽기도 잠근다: Windows는 읽는 중인 파일을 os.replace하지 못한다
 
     def items(self) -> list[QueueItem]:
-        if not self.path.exists():
-            return []
-        raw = json.loads(self.path.read_text(encoding="utf-8"))
+        with self._lock:
+            if not self.path.exists():
+                return []
+            raw = json.loads(self.path.read_text(encoding="utf-8"))
         return [QueueItem(**{k: v for k, v in r.items() if k in _ITEM_FIELDS}) for r in raw]
 
     def seen(self) -> set[str]:

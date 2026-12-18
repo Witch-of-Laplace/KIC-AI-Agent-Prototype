@@ -300,17 +300,25 @@ def run_queue(
 
     대기열·실행 기록·체크포인트 저장소는 스레드 잠금을 쓰므로 같은 프로세스에서 함께 써도 된다.
     `lock`을 주면 건마다 갱신하고 모두 끝나면 푼다 (화면 버튼·워커가 잡은 잠금).
+    같은 회사(CIK) 공시는 한 줄에서 차례로 돈다: 앞 건이 끝나야 같은 원문 중복 검사가 그 결과를 본다.
     """
     n = max(1, workers or analyze_workers())
+    groups: dict[str, list[Job]] = {}
+    for job in jobs:
+        groups.setdefault(job.query, []).append(job)
+
+    def run_group(group: list[Job]) -> None:
+        for job in group:
+            _run_queue_one(job, queue, lock, deps)
+
     try:
-        if n == 1 or len(jobs) <= 1:
-            for job in jobs:
-                _run_queue_one(job, queue, lock, deps)
+        if n == 1 or len(groups) <= 1:
+            run_group(jobs)
             return
         with ThreadPoolExecutor(
-            max_workers=min(n, len(jobs)), thread_name_prefix="analyze"
+            max_workers=min(n, len(groups)), thread_name_prefix="analyze"
         ) as pool:
-            for _ in pool.map(lambda j: _run_queue_one(j, queue, lock, deps), jobs):
+            for _ in pool.map(run_group, groups.values()):
                 pass
     finally:
         if lock is not None:
