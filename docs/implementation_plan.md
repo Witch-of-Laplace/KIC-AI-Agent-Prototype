@@ -1,5 +1,7 @@
 # KIC 의결권 직접 행사 지원 Agent — Top-Down MVP 구현 계획
 
+※ 기획 당시 계획입니다. 지금 공개 배포판은 Gemini로 돌립니다(README의 '사용 기술').
+
 ## Goal Description
 
 현재 저장소에는 예선 AI Agent 기획서(**KIC 의결권 직접 행사 지원 Agent**)의 13개 블록 전 구간을 Mock LLM·샘플 주총·로컬 JSON 메모리로 관통하는 기본 골자(Walking Skeleton)가 구축되어 있습니다.
