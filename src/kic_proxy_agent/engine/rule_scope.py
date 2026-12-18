@@ -13,14 +13,19 @@ from kic_proxy_agent.schemas import AgendaItem, AgendaType
 
 _TOPIC = {
     "L1-GOV-01": re.compile(
-        r"classif|stagger|annual(ly)?\s+elect|directors?\s+annually|시차\s*임기", re.IGNORECASE
+        r"(de)?classif(y|ied|ication)\s+(of\s+)?(the\s+)?board|classified\s+board|stagger|annual(ly)?\s+elect"
+        r"|directors?\s+annually|시차\s*임기",
+        re.IGNORECASE,
     ),
     "L1-GOV-02": re.compile(r"majority|과반|초다수", re.IGNORECASE),
 }
 _CONTEST = {"RISK-001", "L1-CONTEST-01"}
 _TRIGGER_ONLY = ("GATE-", "RISK-")
 # 주식보상안·CEO 성과보상안은 '기타'로 분류되므로 보수 규칙을 함께 볼 수 있다
-_PAY_TITLE = re.compile(r"compensat|incentive|equity|stock|award|보수|성과", re.IGNORECASE)
+_PAY_TITLE = re.compile(
+    r"compensat|incentive|equity\s+(incentive|plan)|stock\s+(plan|incentive|option|purchase|award)|award|보수|성과",
+    re.IGNORECASE,
+)
 
 
 def _type_fits(rule_type: str, agenda: AgendaItem) -> bool:

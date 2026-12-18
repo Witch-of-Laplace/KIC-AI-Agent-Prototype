@@ -92,3 +92,18 @@ def test_engine_attaches_gov_rules_only_when_topic_matches() -> None:
 def test_display_title_after_curly_apostrophe_and_known_names() -> None:
     assert display_title("RATIFY THE COMPANY’S AUDITOR") == "Ratify the Company’s Auditor"
     assert display_title("RATIFY PRICEWATERHOUSECOOPERS LLP") == "Ratify PricewaterhouseCoopers LLP"
+
+
+def test_topic_patterns_skip_share_reclassification_and_authorized_stock():
+
+    from kic_proxy_agent.engine import rule_scope
+
+    gov = rule_scope._TOPIC["L1-GOV-01"]
+    assert gov.search("Declassification of the Board of Directors")
+    assert gov.search("Proposal to Declassify the Board")
+    assert not gov.search("Reclassification of Shares")
+    pay = rule_scope._PAY_TITLE
+    assert pay.search("Approve the 2026 Stock Incentive Plan")
+    assert pay.search("Amended Employee Stock Purchase Plan")
+    assert not pay.search("Increase Authorized Common Stock")
+    assert not pay.search("Approve Stock Split")
