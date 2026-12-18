@@ -324,6 +324,41 @@ class ProxyQueue:
                 self._write(items)
             return changed
 
+    def mark_analyzed(self, runs: Iterable) -> list[QueueItem]:
+        """실행 기록(RunStore.list_runs)에 분석을 마친 공시가 있으면 '대기' 항목을 '분석 완료'로 적는다.
+
+        서버를 다시 켜면 대기열 파일이 지워져 같은 공시가 '대기'로 다시 들어오므로, DB에 남은 실행 기록으로
+        다시 분석하지 않게 한다. 접수번호가 meeting_id 끝과 같고, 실패하지 않고 안건까지 만든 실행만 센다.
+        시각은 그 실행을 시작한 때로 적는다: 오늘 이미 쓴 자동 분석 한도가 다시 켜도 그대로 남는다.
+        """
+        done: dict[
+            str, tuple[str, str]
+        ] = {}  # 접수번호 끝 → (thread_id, 시작 시각), 최근 실행 우선
+        for r in sorted(runs, key=lambda r: r.started_at):
+            if r.error or not r.agenda_total or not r.meeting_id:
+                continue
+            done[r.meeting_id] = (r.thread_id, r.started_at.isoformat(timespec="seconds"))
+        if not done:
+            return []
+        with self._lock:
+            items = self.items()
+            changed: list[QueueItem] = []
+            for n, item in enumerate(items):
+                if item.status != PENDING:
+                    continue
+                hit = next(
+                    (v for mid, v in done.items() if mid.endswith(item.accession_number)), None
+                )
+                if hit is None:
+                    continue
+                items[n] = QueueItem(
+                    **{**asdict(item), "status": DONE, "thread_id": hit[0], "updated_at": hit[1]}
+                )
+                changed.append(items[n])
+            if changed:
+                self._write(items)
+            return changed
+
     def accept_new_source(self, accession_number: str) -> QueueItem:
         """담당자가 바뀐 원문을 확인했다: 처음 지문을 지우고 다시 '대기'로 (다음 분석의 지문을 새로 기록)."""
         return self.update(accession_number, status=PENDING, error=None, filing_hash=None)

@@ -127,6 +127,8 @@ def fetch_and_analyze(
         if found.checked and len(found.errors) == found.checked:
             raise RuntimeError(f"모든 회사의 공시 조회에 실패했습니다: {found.errors[0]}")
         queue.reset_stale()
+        # 서버를 다시 켜 대기열 파일이 지워졌어도 이미 분석한 공시는 다시 분석하지 않는다
+        known = queue.mark_analyzed(deps["runs"].list_runs()) if "runs" in deps else []
         pending = queue.pending()
         ready = pending
         if job.offline:  # 원문을 받아 두지 않은 건을 돌리면 '실패'로 굳으므로 '대기'로 남긴다
@@ -137,7 +139,8 @@ def fetch_and_analyze(
             sub.label = item.issuer_name
         job.note = (
             f"{found.checked - len(found.errors)}곳 확인 · 새 공시 {len(found.added)}건"
-            f" · 자동 분석 시작 {len(jobs)}건"
+            + (f" · 이미 분석 {len(known)}건" if known else "")
+            + f" · 자동 분석 시작 {len(jobs)}건"
             + (
                 f" · 하루 한도({limit}건)로 대기 {over}건"
                 if (over := len(ready) - len(jobs))

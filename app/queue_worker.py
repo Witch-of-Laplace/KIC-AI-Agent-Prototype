@@ -103,6 +103,8 @@ def _run(args, base: Path, queue: ProxyQueue, lock: QueueLock | None = None) -> 
 
     # 지난 실행이 중간에 죽어 오래 '분석 중'으로 남은 건은 다시 대기로
     queue.reset_stale(retry_failed=args.retry_failed)
+    runs = make_run_store(base_dir=base)
+    queue.mark_analyzed(runs.list_runs())  # 대기열 파일이 지워져도 분석한 공시는 다시 돌리지 않게
     for acc in args.accept_new_source:
         queue.accept_new_source(acc)
     limit = args.limit
@@ -119,7 +121,6 @@ def _run(args, base: Path, queue: ProxyQueue, lock: QueueLock | None = None) -> 
         print(f"[실패] {exc}", file=sys.stderr)
         return 1
     jobs = [queue_job(i, offline=args.offline, llm=llm_name) for i in items]
-    runs = make_run_store(base_dir=base)
     run_queue(
         jobs,
         queue,
