@@ -142,7 +142,7 @@ def test_postgres_run_store_matches_local(tmp_path: Path) -> None:
             assert store.next_run_seq("acorp") == 2
             assert len(store.list_runs()) == 1
     finally:
-        pg._conn.execute(f'DROP SCHEMA "{schema}" CASCADE')
+        pg._exec(f'DROP SCHEMA "{schema}" CASCADE')
         pg.close()
 
 

@@ -101,7 +101,7 @@ def test_postgres_history_matches_local(tmp_path: Path) -> None:
             p.precedent_id for p in all_precedents(local)
         ]
     finally:
-        pg._conn.execute(f'DROP SCHEMA "{schema}" CASCADE')
+        pg._exec(f'DROP SCHEMA "{schema}" CASCADE')
         pg.close()
 
 
