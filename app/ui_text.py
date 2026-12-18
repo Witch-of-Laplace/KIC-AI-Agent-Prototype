@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable
+from datetime import date
 
 from kic_proxy_agent.engine.tier_engine import RuleThresholds
 from kic_proxy_agent.schemas import AgendaAnalysisResult, AgendaItem, AgendaType
@@ -158,9 +159,9 @@ _INTERNAL = (
     (re.compile(r"\bcontradiction\b"), "모순"),
     (re.compile(r"\blow_confidence\b"), "확신도 낮음"),
     (re.compile(r"Block\s*9\s*재검증"), "근거 재검증"),
-    (re.compile(r"Block\s*11\s*Synthesis"), "주총 전체 점검"),
+    (re.compile(r"Block\s*11\s*Synthesis"), "종합 점검"),
     (re.compile(r"Block\s*6\s*재계획"), "조사 계획 다시 세우기"),
-    (re.compile(r"\bSynthesis\b"), "주총 전체 점검"),
+    (re.compile(r"\bSynthesis\b"), "종합 점검"),
     (re.compile(r"\bAuditor\b"), "검증 단계"),
     (re.compile(r"KIC Agent 초안"), "Agent 초안"),
     (re.compile(r"관여\s*플래그\s*=\s*True"), "관여 표시 있음"),
@@ -268,7 +269,7 @@ def plain_text(text: str, agendas: dict[str, AgendaItem]) -> str:
     """안건 ID(AG-03)를 '안건 2'로, 블록·에이전트 내부 이름을 담당자 말로 바꾼다. 값은 바꾸지 않는다."""
     out = str(text)
     for aid in sorted(agendas, key=len, reverse=True):
-        pattern = rf"(?<![\w-]){re.escape(aid)}(?![\w-])"
+        pattern = rf"(?<![A-Za-z0-9_-]){re.escape(aid)}(?![A-Za-z0-9_-])"  # 한글 조사가 붙어도
         out = re.sub(pattern, f"안건 {agendas[aid].proposal_number}", out)
     for pattern, repl in _INTERNAL:
         out = pattern.sub(repl, out)
@@ -286,3 +287,27 @@ def link_sentence(related_ids: list[str], agendas: dict[str, AgendaItem]) -> str
     if items:
         return ", ".join(agenda_label(a) for a in items) + " 연계 검토 필요"
     return "안건 사이 연계 검토 필요"
+
+
+_VOTE = {"for": "찬성", "against": "반대", "abstain": "기권"}
+
+
+def draft_headline(res: AgendaAnalysisResult) -> str:
+    """카드 머리의 Agent 초안. 판단을 보류했으면 초안 표를 결론처럼 쓰지 않고 기울기로만 보인다."""
+    d = res.selected_draft
+    vote = _VOTE.get(getattr(d.recommended_vote, "value", d.recommended_vote), "?")
+    if res.judgment_deferred:
+        return f"Agent **판단 보류** (기울기: {vote}, 확신도 {d.confidence:.2f})"
+    return f"Agent 초안 **{vote}** (확신도 {d.confidence:.2f})"
+
+
+def badge_html(meeting_date: str | None, today: date) -> str:
+    """미열람 목록 주총일 옆 배지: 지난 주총은 회색 '지난 주총', 다가오면 'D-n' (오늘은 D-day)."""
+    try:
+        day = date.fromisoformat(str(meeting_date))
+    except ValueError:
+        return ""
+    left = (day - today).days
+    if left < 0:
+        return '<span class="dday past">지난 주총</span>'
+    return f'<span class="dday">{"D-day" if left == 0 else f"D-{left}"}</span>'

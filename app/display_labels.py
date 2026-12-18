@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 from datetime import UTC, datetime, timedelta, timezone
+from urllib.parse import quote
 
 KST = timezone(timedelta(hours=9), "KST")
 
@@ -87,6 +88,37 @@ def location_label(loc: dict) -> str:
     label = " · ".join(p for p in parts if p)
     page = loc.get("page")
     return f"{label} p.{page}" if page not in (None, 0, "0", "") else label
+
+
+LINK_CHARS = 30
+FRAGMENT_WORDS = 6
+
+
+def text_fragment(snippet: str | None) -> str:
+    """발췌 앞 6낱말로 만든 '#:~:text=' 조각 (브라우저가 그 문장으로 이동해 표시한다). 낱말이 없으면 ''."""
+    words = [w for w in re.split(r"[\s\u200b\u00a0|]+", snippet or "") if re.search(r"\w", w)]
+    if not words:
+        return ""
+    # '-'·'&'·','는 조각 문법 기호라 따로 인코딩한다
+    return ":~:text=" + quote(" ".join(words[:FRAGMENT_WORDS]), safe="").replace("-", "%2D")
+
+
+def citation_link(loc: dict) -> tuple[str, str | None]:
+    """인용 링크 (글자, 주소). 글자는 원문 ID 대신 짧은 구역 이름, 주소에는 발췌 문장으로 가는 조각을 붙인다.
+
+    원문 ID는 링크 풍선 도움말로 남긴다 (화면 쪽에서). 구역이 없으면 원문 ID를 그대로 쓴다.
+    """
+    name = section_label(loc.get("section")) or str(loc.get("doc_id") or "")
+    if len(name) > LINK_CHARS:
+        name = name[:LINK_CHARS].rstrip() + "…"
+    page = loc.get("page")
+    if page not in (None, 0, "0", ""):
+        name = f"{name} p.{page}"
+    url = loc.get("url") or None
+    frag = text_fragment(loc.get("snippet"))
+    if url and frag:
+        url += frag if "#" in url else "#" + frag
+    return name, url
 
 
 def kst(value: str | datetime | None) -> str:

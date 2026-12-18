@@ -31,7 +31,8 @@ h3 { font-size: 1.12rem !important; }
 /* 사이드바 */
 [data-testid="stSidebar"] { background: var(--navy); border-right: 0; }
 [data-testid="stSidebarHeader"] { padding: 1.6rem 1.25rem 1rem; height: auto; }
-[data-testid="stSidebarHeader"] img { height: 25px; max-width: 180px; }
+/* 접기 단추(오른쪽 32px)가 로고 글자에 겹치지 않게 로고를 조금 줄인다 (#35) */
+[data-testid="stSidebarHeader"] img { height: 22px; max-width: 158px; }
 [data-testid="stSidebar"] [data-testid="stCaptionContainer"], [data-testid="stSidebar"] [data-testid="stCaptionContainer"] p {
   color: #A9B6DA; }
 [data-testid="stSidebar"] [data-testid="stRadio"], [data-testid="stSidebar"] [data-testid="stElementContainer"]:has([data-testid="stRadio"]) {
@@ -81,6 +82,10 @@ h3 { font-size: 1.12rem !important; }
 .co { font-size: 1.08rem; font-weight: 650; color: var(--ink); line-height: 1.35; }
 .sub { font-size: .86rem; color: var(--muted); }
 .val { font-size: .98rem; color: var(--ink); font-variant-numeric: tabular-nums; }
+[class*="st-key-row_"] .val { white-space: nowrap; }  /* 주총일 '2025-11-06'이 줄바꿈되지 않게 (#35) */
+.dday { display: inline-block; margin-top: 3px; font-size: .74rem; font-weight: 600; padding: 1px 7px;
+  border-radius: 4px; background: var(--tint); color: var(--accent-dark); white-space: nowrap; }
+.dday.past { background: #E8EBF0; color: #5A6478; }
 .tiers { display: flex; gap: 6px; flex-wrap: wrap; }
 .tier { font-size: .84rem; font-weight: 600; padding: 3px 9px; border-radius: 5px; white-space: nowrap; }
 .tier.t1 { background: #FFE3CF; color: #8A3800; } .tier.t2 { background: #DCE7FF; color: #10349A; }

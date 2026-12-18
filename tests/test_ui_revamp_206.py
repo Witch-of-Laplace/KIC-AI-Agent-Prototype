@@ -162,7 +162,7 @@ def test_card_shows_numbers_and_hides_uncited_claims(tmp_path):
 
     at, _ = _injected_app(tmp_path, mutate)
     text = " ".join(m.value for m in at.markdown)
-    assert "다른 상장사 이사 겸직 **5곳** · 기준 4곳 이하 :red[기준 밖]" in text
+    assert "다른 상장사 이사 겸직 **5곳** · 기준 4곳 이하 :red[기준 미충족]" in text
     assert "8.4% vs 14.2%" in text and "비감사 보수 비율 **10.9%**" in text
     assert "인용 없는 가짜 주장" not in text
     assert [w.value for w in at.warning if "원문 인용이 없는 주장 1건" in w.value]
@@ -180,7 +180,9 @@ def test_card_head_flags_only_real_agency_difference_and_deferral(tmp_path):
     assert any(r.agency_rec_diff and not r.differs_from_agency for r in results)
     deferred = [w for w in at.warning if "판단을 보류했습니다" in w.value]
     assert len(deferred) == sum(1 for r in results if r.judgment_deferred) >= 1
-    heads = [m.value for m in at.markdown if m.value.startswith("Agent 초안")]
+    heads = [
+        m.value for m in at.markdown if m.value.startswith(("Agent 초안", "Agent **판단 보류**"))
+    ]
     assert len(heads) == len(state["agenda_results"])
 
 
