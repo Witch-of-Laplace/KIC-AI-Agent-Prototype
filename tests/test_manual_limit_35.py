@@ -13,7 +13,7 @@ NOW = datetime(2026, 12, 18, 14, 0, tzinfo=UTC)  # 한국 시간 12-18 23:00
 
 
 def _run(when: datetime, llm: str = "real"):
-    return SimpleNamespace(llm=llm, started_at=when)
+    return SimpleNamespace(llm=llm, source="edgar", started_at=when)
 
 
 def test_counts_only_real_runs_started_today_in_kst():
@@ -38,3 +38,22 @@ def test_limit_from_env(monkeypatch):
     assert manual_limit() == 2
     monkeypatch.setenv(MANUAL_LIMIT_ENV, "많이")  # 틀린 값은 비용이 드는 쪽으로 틀리지 않게 0
     assert manual_limit() == 0
+
+
+def test_opening_saved_analysis_does_not_use_limit():
+    runs = [SimpleNamespace(llm="real", source="saved", started_at=NOW) for _ in range(3)]
+    assert manual_left(runs, 5, now=NOW) == 5
+
+
+def test_stale_adoption_is_skipped_when_bundle_is_newer():
+    from saved_results import is_stale_adoption
+
+    old = datetime(2026, 12, 18, 1, 0, tzinfo=UTC)
+    bundle = SimpleNamespace(record=SimpleNamespace(meeting_id="M-TSLA", started_at=NOW))
+    run = SimpleNamespace(source="saved", decided=0, meeting_id="M-TSLA", started_at=old)
+    assert is_stale_adoption(run, [bundle])
+    # 담당자가 결정한 실행·직접 분석한 실행·번들보다 나중에 연 실행은 그대로 쓴다
+    assert not is_stale_adoption(SimpleNamespace(**{**vars(run), "decided": 1}), [bundle])
+    assert not is_stale_adoption(SimpleNamespace(**{**vars(run), "source": "edgar"}), [bundle])
+    later = datetime(2026, 12, 18, 15, 0, tzinfo=UTC)
+    assert not is_stale_adoption(SimpleNamespace(**{**vars(run), "started_at": later}), [bundle])

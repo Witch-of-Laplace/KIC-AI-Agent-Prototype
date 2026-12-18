@@ -79,7 +79,13 @@ def manual_left(runs: Iterable, limit: int, *, now: datetime | None = None) -> i
     실행 기록(DB)으로 세므로 서버를 다시 켜도 줄지 않는다. 자동 분석 실행도 함께 센다.
     """
     today = (now or datetime.now(UTC)).astimezone(KST).date()
-    used = sum(1 for r in runs if r.llm == "real" and r.started_at.astimezone(KST).date() == today)
+    used = sum(
+        1
+        for r in runs
+        if r.llm == "real"
+        and r.source != "saved"  # 저장된 분석을 연 것은 AI를 쓰지 않는다
+        and r.started_at.astimezone(KST).date() == today
+    )
     return max(0, limit - used)
 
 
