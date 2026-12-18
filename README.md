@@ -1,62 +1,78 @@
-# KIC 의결권 직접 행사 지원 Agent (Prototype)
+# KIC 의결권 직접 행사 지원 Agent
 
-> **등급은 조사 결과로 코드가 정하고, 결정은 사람이** — 미국 회사의 주총 안내서(위임장 설명서, DEF 14A)를 읽고 담당자가 깊게 볼 안건만 골라 주는 AI Agent
+> **AI는 조사하고, 등급은 코드가 정하고, 결정은 사람이 합니다.**
+> 미국 회사의 주총 안내서(위임장 설명서, DEF 14A)를 읽고, KIC 담당자가 깊게 봐야 할 안건만 골라 근거와 함께 올려 주는 AI Agent입니다.
 
-DACON 국부펀드 KIC AI 에이전트 공모전 · 팀 독서삼매경 (김영건, 박승호)
+DACON 국부펀드 KIC AI 에이전트 공모전 본선 · 팀 독서삼매경 (김영건, 박승호)
 
 | 바로 가기 | |
 |---|---|
-| **프로토타입** | https://kic-ai-agent-voting-prototype.streamlit.app/ (로그인 없이 열립니다. 잠든 상태면 "Yes, get this app back up!"을 누르세요) |
-| **실행 방법** | [아래 3장](#3-실행-방법) · 자세한 것은 [데모 런북](docs/demo_runbook.md) |
+| **웹 데모** | https://kic-ai-agent-voting-prototype.streamlit.app/ (로그인 없이 열립니다. 잠든 상태면 "Yes, get this app back up!"을 누르고 1분쯤 기다립니다) |
+| **3분 체험 순서** | [바로 아래](#심사위원을-위한-3분-체험) |
+| **실행 방법** | [4장](#4-실행-방법) · 자세한 것은 [데모 런북](docs/demo_runbook.md) |
+| **구조 한눈에** | [2장 그림](#2-agent-구조) · [시스템 아키텍처](docs/architecture.md) |
 | **5분 요약** | [docs/guide/00-summary.md](docs/guide/00-summary.md) |
 
-## 0. 한눈에 보기
+## 심사위원을 위한 3분 체험
+
+1. **웹 데모를 엽니다.** 첫 화면은 '미열람 주총 목록'입니다. 실제 AI로 분석을 마친 미국 회사의 주총이 위험한 안건 수 순서로 놓여 있습니다.
+2. **회사 한 줄을 누릅니다** (예: 마이크론 `MU`, 테슬라 `TSLA`). 안건마다 Tier 1·2·3 등급, 찬반 의견 초안, 그렇게 판단한 근거와 원문 위치(`doc_id`)가 나옵니다. Tier 1 안건이 맨 위에 있습니다.
+3. **안건을 승인하거나 수정합니다.** 찬반을 바꾸면 사유를 적어야 저장됩니다. 저장한 결정은 '결정 이력'에 남고, 결재 요약·투표 지시 파일을 받을 수 있습니다. 실제 투표를 제출하는 기능은 없습니다.
+4. **새 분석을 직접 돌려 봅니다.** 위쪽 '새 주총 분석'에서 티커(예: `V`)를 넣고 '분석 시작'을 누르면 SEC에서 최신 공시를 받아 실제 AI(Gemini)가 분석합니다. 한 곳에 2~4분 걸리고, 끝나면 목록에 새 줄이 생깁니다. '새 공시 가져오기'는 KIC가 가진 982개 종목에서 새로 나온 공시를 찾아 차례를 세웁니다.
+
+## 1. 왜 필요한가
+
+- KIC는 미국 주식을 수백 종목 가지고 있고, 주총마다 의결권을 직접 행사합니다.
+- 위임장 설명서는 한 건에 수십~수백 쪽입니다. 주총 시즌에는 같은 몇 주에 수백 건이 몰립니다.
+- 모든 안건을 똑같이 깊게 볼 수 없습니다. 그래서 이 Agent는 **"어떻게 투표할까"보다 "어디를 먼저 봐야 할까"** 를 풉니다.
 
 ![미열람 주총 목록 화면](docs/images/inbox.png)
 
-1. **새 주총 공시를 가져오면 AI가 바로 분석합니다.** KIC가 가진 종목의 공시를 SEC EDGAR에서 찾고, 안건마다 원문을 조사해 찬반 의견 초안을 씁니다.
-2. **안건을 세 단계로 나눕니다.** 위험하거나 확실하지 않은 안건은 Tier 1(직접 검토), 살펴볼 점이 있으면 Tier 2(요약 검토), 신호가 없으면 Tier 3(정책 확인)입니다. 등급은 AI가 아니라 코드가 조사 결과로 정합니다.
-3. **결정은 사람이 합니다.** 모든 주장에는 원문 위치가 붙고, 담당자가 사유를 적고 승인해야 확정됩니다. 투표를 실제로 제출하는 기능은 없습니다.
+| 등급 | 뜻 | 담당자가 하는 일 |
+|---|---|---|
+| **Tier 1** | 위험하거나 확실하지 않음 (게이트 실패·위임장 경쟁 포함) | 원문까지 깊게 확인 |
+| **Tier 2** | 살펴볼 점이 있음 | 요약 카드로 짧게 확인 |
+| **Tier 3** | 특별한 신호 없음 | 가볍게 확인. 약 10%는 표본으로 다시 검사 |
 
-배포판은 비용 때문에 새 분석을 꺼 두고, 실제 AI로 미리 분석한 9곳(`AMZN·LLY·MRVL·MU·NVDA·ORCL·PANW·TSLA·WFC`)을 보여 줍니다. 승인·수정·결과 파일 받기는 모두 써 볼 수 있습니다.
+AI가 위험한 안건을 "괜찮다"고 넘기면 아무도 모릅니다. 반대로 괜찮은 안건을 위험하다고 올리면 사람이 한 번 더 볼 뿐입니다. 그래서 등급은 **덜 위험한 실수 쪽으로** 기울게 설계했습니다.
+
+## 2. Agent 구조
+
+```mermaid
+flowchart LR
+    A["SEC EDGAR<br/>KIC 13F·N-PX로<br/>보유 종목 공시 감지"] --> B["파싱·추출 (코드)<br/>보수표·이사·XBRL"]
+    B --> C{"품질 게이트<br/>원문 숫자 대조"}
+    C -- 실패 --> T1["Tier 1 하한"]
+    C --> D["사전 Tier (규칙)<br/>조사 예산 결정"]
+    D --> P["계획<br/>Planner"]
+    P --> I["조사<br/>읽기 전용 검색"]
+    I --> W["초안<br/>찬반 + 인용"]
+    W --> U["감사<br/>Auditor"]
+    U -- "근거 부족: 재계획 (최대 2회)" --> P
+    U --> F["최종 Tier (코드)<br/>조사 신호 + 하한"]
+    T1 --> F
+    F --> S["종합<br/>안건 간 모순 점검"]
+    S --> H["담당자 승인<br/>사유 필수"]
+    H --> O["결재 요약·투표 지시<br/>(제출은 사람이)"]
+```
+
+- **AI가 하는 일:** 무엇을 더 찾아볼지 계획하고, 원문을 검색해 찬반 초안을 쓰고, 다른 모델이 그 초안을 감사합니다.
+- **코드가 하는 일:** 원문 파싱과 숫자 추출, 원문 숫자 대조, 등급 계산, 인용한 원문이 실제로 있는지 검사합니다. 같은 입력이면 항상 같은 결과가 나옵니다.
+- **사람이 하는 일:** 최종 찬반과 등급을 확정합니다. 하한 아래로 내리는 권한도 사람에게만 있습니다.
+
+## 3. 심사 기준별로 보기
+
+| 심사 기준 | 이 프로젝트에서 볼 곳 |
+|---|---|
+| **문제 해결·활용 가치** | KIC가 실제로 가진 종목(13F 4분기 + N-PX)의 공시만 감지합니다. 작년 KIC 투표(N-PX)를 선례 후보로 보여 주고, 결과는 결재 요약·투표 지시 파일로 받습니다. → 1장, [5분 요약](docs/guide/00-summary.md) |
+| **AI Agent 구현 완성도** | 공시 감지 → 수집 → 분석 → 승인 → 산출물이 웹 데모에서 끝까지 돕니다. 새 공시를 찾으면 사람이 누르지 않아도 하루 한도까지 바로 분석합니다(여러 건 동시 처리). 파일럿 15곳 실제 AI 완주. → 체험 순서, 7장 |
+| **AI Agent 기술성** | LangGraph로 계획·조사·초안·감사를 돌리고, 근거가 부족하면 다시 계획합니다(최대 2회). 다른 모델이 감사하고, 안건끼리 모순이 있으면 다시 감사합니다. 담당자 승인은 `interrupt`로 기다렸다가 이어 갑니다. → 2장, [아키텍처](docs/architecture.md) |
+| **결과의 신뢰성** | 인용 없는 주장은 코드가 막습니다. 원문에 없는 숫자는 만들지 않고 비웁니다. 보수표를 XBRL과 대조하고, 어긋나면 Tier 1로 올립니다. 정답 라벨로 추출 정확도를 측정했습니다(보수표 15/15, 각주 검색 32/32). → 7장, 8장 |
+| **사용성·실용성** | 화면은 모두 한국어이고, 위험한 안건부터 보입니다. 결정 수정에는 사유가 필수이고, 해시 체인 감사 로그·역할 분리·Tier 1 2인 결재를 지원합니다. → 체험 순서, [데모 런북](docs/demo_runbook.md) |
 
 ---
 
-## 1. 폴더 구조와 주요 파일
-
-| 위치 | 내용 | 먼저 볼 파일 |
-|---|---|---|
-| `app/` | 담당자 화면(Streamlit)과 새 공시 자동 분석 | `streamlit_app.py`(화면), `auto_analyze.py`(공시 찾기→바로 분석), `real_jobs.py`(분석 작업), `queue_worker.py`(하루 한 번 도는 워커), `llm_mode.py`(AI 켜기·끄기) |
-| `src/kic_proxy_agent/graph/` | Agent의 흐름(LangGraph) | `meeting_graph.py`(주총 전체), `agenda_graph.py`(안건 하나: 계획→조사→초안→감사) |
-| `src/kic_proxy_agent/ingest/` | SEC 공시 수집·파싱·추출 | `edgar_client.py`, `def14a_parser.py`, `comp_extract.py`, `director_extract.py`, `proxy_queue.py` |
-| `src/kic_proxy_agent/engine/` | 규칙으로 정하는 부분(AI 아님) | `tier_engine.py`(등급), `quality_gate.py`, `red_flags.py`, `approval.py`, `audit_chain.py` |
-| `src/kic_proxy_agent/llm/` | AI 호출 | `real_client.py`(Claude·GPT·Gemini), `claude_cli.py`(구독 CLI), `prompts.py`, `metering.py`(토큰·비용 기록) |
-| `src/kic_proxy_agent/db/`, `tools/` | 저장소와 읽기 전용 도구 | `postgres_store.py`, `tools/retrieval.py`(원문 검색), `tools/memory.py`(선례) |
-| `src/kic_proxy_agent/schemas.py` | 모든 데이터 형식(Pydantic) | — |
-| `config/rules.yaml` | 등급 규칙과 임계값 | — |
-| `data/demo_cache/` | 배포판이 보여 주는 실제 분석 결과 9곳 | — |
-| `data/targets/`, `data/labels/` | 평가 표본(15곳·106곳)과 사람이 검수한 정답 라벨 | — |
-| `eval/` | 평가 도구(기준선 비교·라벨 채점·임계값 보정) | `benchmark.py`, `report.py` |
-| `tests/` | 단위·통합 테스트(AI·SEC는 가짜나 캐시로 대체) | — |
-| `scripts/` | 데모·실측 실행 스크립트 | `run_demo.py`(가상 A·B사), `run_real_meeting.py`(실제 회사 1곳), `measure_*.py`(추출 정확도 측정) |
-| `docs/` | 설계 문서·안내서·작업 일지 | `architecture.md`, `decisions.md`, `guide/` |
-| `Dockerfile`, `docker-compose.yml` | 운영형 실행(앱+Postgres) | — |
-
-## 2. 사용 기술
-
-| 분야 | 기술 |
-|---|---|
-| 언어·데이터 형식 | Python 3.12, Pydantic 2 |
-| Agent 흐름 | LangGraph(분기·재계획 상한·사람 승인 대기 `interrupt`) |
-| AI 모델 | Claude(계획·초안·종합), GPT 또는 Claude Opus(교차 감사), 작은 모델(추출 보조). Gemini 한 회사 키로도 돌릴 수 있음. 구독 CLI(`claude_cli`)로 실험 |
-| 공시 데이터 | SEC EDGAR(DEF 14A·8-K·13F·N-PX), Inline XBRL, OpenFIGI. httpx·BeautifulSoup·lxml |
-| 검색 | BM25 + 3-gram을 RRF로 합친 읽기 전용 원문 검색 |
-| 화면 | Streamlit(선택적 OIDC 로그인) |
-| 저장 | 로컬 JSON(기본), Postgres + pgvector · `PostgresSaver`(운영형) |
-| 배포·운영 | Streamlit Community Cloud(시연판), Docker Compose(앱+DB) |
-| 품질 | pytest, ruff, GitHub Actions CI, gitleaks |
-
-## 3. 실행 방법
+## 4. 실행 방법
 
 설치 (Python 3.12, [uv](https://docs.astral.sh/uv/) 사용):
 
@@ -65,7 +81,7 @@ uv venv --python 3.12
 uv pip install -e ".[dev,ui,llm,sec,db]"
 ```
 
-**① 화면 실행 (API 키 없이)**: 배포판과 같이 실제 AI로 분석해 둔 9곳을 승인·수정합니다.
+**① 화면 실행 (API 키 없이)**: 실제 AI로 미리 분석해 둔 9곳(`AMZN·LLY·MRVL·MU·NVDA·ORCL·PANW·TSLA·WFC`)을 열어 승인·수정합니다.
 
 ```bash
 uv run streamlit run app/streamlit_app.py
@@ -113,7 +129,76 @@ Docker로 앱과 Postgres를 함께 띄우는 방법, Streamlit Cloud 배포, �
 
 ---
 
-## 4. 기획서 13개 블록 ↔ 코드 매핑 (2026-12-17 기준)
+## 5. 폴더 구조와 주요 파일
+
+| 위치 | 내용 | 먼저 볼 파일 |
+|---|---|---|
+| `app/` | 담당자 화면(Streamlit)과 새 공시 자동 분석 | `streamlit_app.py`(화면), `auto_analyze.py`(공시 찾기→바로 분석), `real_jobs.py`(분석 작업), `queue_worker.py`(하루 한 번 도는 워커), `llm_mode.py`(AI 켜기·끄기) |
+| `src/kic_proxy_agent/graph/` | Agent의 흐름(LangGraph) | `meeting_graph.py`(주총 전체), `agenda_graph.py`(안건 하나: 계획→조사→초안→감사) |
+| `src/kic_proxy_agent/ingest/` | SEC 공시 수집·파싱·추출 | `edgar_client.py`, `def14a_parser.py`, `comp_extract.py`, `director_extract.py`, `proxy_queue.py` |
+| `src/kic_proxy_agent/engine/` | 규칙으로 정하는 부분(AI 아님) | `tier_engine.py`(등급), `quality_gate.py`, `red_flags.py`, `approval.py`, `audit_chain.py` |
+| `src/kic_proxy_agent/llm/` | AI 호출 | `real_client.py`(Claude·GPT·Gemini), `claude_cli.py`(구독 CLI), `prompts.py`, `metering.py`(토큰·비용 기록) |
+| `src/kic_proxy_agent/db/`, `tools/` | 저장소와 읽기 전용 도구 | `postgres_store.py`, `tools/retrieval.py`(원문 검색), `tools/memory.py`(선례) |
+| `src/kic_proxy_agent/schemas.py` | 모든 데이터 형식(Pydantic) | — |
+| `config/rules.yaml` | 등급 규칙과 임계값 | — |
+| `data/demo_cache/` | 배포판이 처음부터 보여 주는 실제 분석 결과 9곳 | — |
+| `data/kic/` | 새 공시를 찾을 때 쓰는 KIC 13F·N-PX·투표 결과 사본(SEC 공개 공시) | — |
+| `data/targets/`, `data/labels/` | 평가 표본(15곳·106곳)과 사람이 검수한 정답 라벨 | — |
+| `eval/` | 평가 도구(기준선 비교·라벨 채점·임계값 보정) | `benchmark.py`, `report.py` |
+| `tests/` | 단위·통합 테스트(AI·SEC는 가짜나 캐시로 대체) | — |
+| `scripts/` | 데모·실측 실행 스크립트 | `run_demo.py`(가상 A·B사), `run_real_meeting.py`(실제 회사 1곳), `measure_*.py`(추출 정확도 측정) |
+| `docs/` | 설계 문서·안내서·작업 일지 | `architecture.md`, `decisions.md`, `guide/` |
+| `Dockerfile`, `docker-compose.yml` | 운영형 실행(앱+Postgres) | — |
+
+---
+
+## 6. 사용 기술
+
+| 분야 | 기술 |
+|---|---|
+| 언어·데이터 형식 | Python 3.12, Pydantic 2 |
+| Agent 흐름 | LangGraph(분기·재계획 상한·사람 승인 대기 `interrupt`) |
+| AI 모델 | 역할 3개(계획·초안·종합 / 교차 감사 / 추출 보조)를 설정으로 바꿔 끼움. API 기본: Claude `claude-sonnet-5-5` · GPT `gpt-4o` · `gpt-4o-mini`. **공개 배포판: Gemini** `gemini-4-neon` · `gemini-4-carbon` · `gemini-3.5-flash-lite`. 실험: 구독 CLI `claude_cli`(Sonnet·Opus·Haiku) |
+| 공시 데이터 | SEC EDGAR(DEF 14A·8-K·13F·N-PX), Inline XBRL, OpenFIGI. httpx·BeautifulSoup·lxml |
+| 검색 | BM25 + 3-gram을 RRF로 합친 읽기 전용 원문 검색 |
+| 화면 | Streamlit(선택적 OIDC 로그인) |
+| 저장 | 로컬 JSON(기본), Postgres + pgvector · `PostgresSaver`(운영형) |
+| 배포·운영 | Streamlit Community Cloud(시연판), Docker Compose(앱+DB) |
+| 품질 | pytest, ruff, GitHub Actions CI, gitleaks |
+
+---
+
+## 7. 지금까지 측정한 결과
+
+표본: 파일럿 15곳(`data/targets/pilot_15_2026.csv`), 평가 106곳(`data/targets/eval_2026.csv`), 정답 라벨 `data/labels/extraction_labels_15_2026.json`(15곳 원문 HTML·Inline XBRL 사람 검수, 이사 123명·각주 질의 32건).
+
+| 항목 | 결과 | 날짜 · 출처 |
+|---|---|---|
+| #7 미국 N-PX 재집계 (2024~26) | 전체 3,889건(13F 12분기 8,510행) → 비-DEF 14A 175개 CIK 제외 미국 DEF 14A **1,873건**(`say_on_pay` **1,872건** 중 반대 **213건·11.38%**; 2024 11.16% · 2025 13.39% · 2026 9.69%) | `data/targets/us_npx_summary.json` (#7) |
+| #7 N-PX 안건 매칭 검수 (표본 100건) | **97/100 = 97.00%** 통과 (목표 ≥95%, 매칭 정밀도 97/97, 평가 106곳 `SAY_ON_PAY` 106/106; 미매칭 3건 전부 `false`) | 12-02 PR #139·#141, `data/targets/npx_audit_100.csv` |
+| #13 SCT 보수 표 추출 | **15/15 = 100%** (목표 ≥95%) | 11-29 PR #125, 11-30 재채점 #14 코멘트 |
+| #18 각주 검색 Recall@5 | **32/32 = 100%** (목표 ≥90%) | 11-29 PR #125 |
+| #14·#243 이사 추출(겸직·출석 / 3속성 합산) | 겸직·출석 **123/123(100%)**, 독립성·보수위원장·출석 합산 **347/369(94.0%)** | 12-02 PR #136·#143, 12-15 PR #243 |
+| 106곳 오프라인 일괄 수집(블록 1~4) | **ok 98 / partial 8 / failed 0** (partial은 원문 자체 불일치·XBRL 없음 등 의도된 보류) | 11-28 PR #122, 12-02 PR #136 |
+| 파일럿 15곳 실 LLM 완주 및 배포 번들 | **15/15 완주**(12-16 `AMZN·MRVL·MU` 보수안 3/3 일치), 배포 웹 실제 번들 **9곳**(`AMZN·LLY·MRVL·MU·NVDA·ORCL·PANW·TSLA·WFC`, `1.63 MB`, 한국어 100%) | 12-16 PR #258·#259, 12-17 PR #271 |
+| 누수 방지·수치 교란 검증 | 파일럿 누수 **0/15**(임원 단독 성·대칭 감사 포함), 품질 게이트 15/15 보존, 교란 13/13 원문·사실 동기화 | 11-29 PR #127, 12-15 PR #247 |
+| L2-COMP-01 실데이터 발동 | PvP TSR 추출 65/67 보수 안건(구 30% 기준 **11/106곳**·파일럿 2/15; 20% 보정 후 파일럿 **3/15**) | 12-02 PR #135·#143 |
+| #17 L2 임계값 역추정 (2024~25) | 결합 278건(반대 40) · 최고 F1 YoY **≥20.0%** (F1 24.39%, Recall 25.0%, 표시 15.11%) `config/rules.yaml` v0.3.0 반영 | 12-02 PR #143, #17 코멘트 |
+| B0~B3·B2′ 포착률·검토량·근거 지지율 | **미측정 — 실 LLM 본실험(#31·#32·#33) 대기** | — |
+
+---
+
+## 8. 코드로 강제되는 불변식 (Invariants)
+
+1. **조사 결과로 Tier 재판정**: 사전 Tier는 탐색 예산만 정하고, 최종 Tier는 조사 신호(반대 초안·찬반 불일치·감사 실패·선례 상충 등)로 다시 정합니다. 신호가 없으면 사전 Tier보다 낮아질 수 있고 하향 사유를 남깁니다. 하한은 품질 게이트 실패·위임장 경쟁 Tier 1, 범위 밖 안건·표본 오류 유형 Tier 2입니다.
+2. **인용 없는 주장 불가**: `validate_citations_deterministic()`가 원문 `doc_id`·규칙 `rule_id` 존재를 코드로 검증합니다. 원문에 없는 수치는 만들지 않고 비워 둡니다(예: 평균 출석률을 이사별 값으로 쓰지 않음, 겸직 항목이 없으면 0이 아니라 모름).
+3. **폭주 방지·격리**: 재계획 2회 상한(초과 시 판단 보류 + Tier 1), API 3회 재시도, 외부 문서는 데이터 칸으로 격리, 모든 도구는 읽기 전용이며 **투표 제출 기능은 없습니다**.
+4. **사유 없는 선례 미확정**: 승인 사유가 있어야 `confirmed`. 작년 N-PX 선례는 사유가 없으므로 항상 `candidate`입니다.
+5. **조용한 오류 대응**: 품질 게이트 실패·추출 불확실은 Tier 1, Tier 3 표본 10% 검사에서 오류가 나오면 해당 유형을 Tier 2로 격상합니다.
+
+---
+
+## 9. 기획서 13개 블록 ↔ 코드 매핑 (2026-12-17 기준)
 
 | 블록 | 책임 | 코드 위치 | 현재 상태 |
 |---|---|---|---|
@@ -130,47 +215,17 @@ Docker로 앱과 Postgres를 함께 띄우는 방법, Streamlit Cloud 배포, �
 | 메모리 | 선례·교훈·해시 체인 감사 로그(`pg_advisory_xact_lock`), 작년 KIC N-PX 선례(candidate) | `tools/memory.py`, `engine/audit_chain.py`, `db/postgres_store.py`, `engine/precedent_lookup.py` | `DATABASE_URL` 있으면 Postgres+pgvector/`PostgresSaver`, 없으면 로컬 JSON (#19·#24·#190) |
 | 평가 | B0~B3·B2′, 소거 4종, 누수 방지(임원 단독 성 마스킹·수치 교란), L2 보정, 라벨 채점, 근거 지지율 | `eval/benchmark.py`, `eval/report.py`, `eval/l2_calibrator.py`, `eval/evaluate_labels.py`, `eval/support_eval.py` | CLI 구현 완료, **실 LLM 본실험 대기** (#31·#32·#33·#247) |
 
-경로는 `src/kic_proxy_agent/` 기준입니다. 실제 LLM 실험은 구독 CLI(`LLM_BACKEND=claude_cli`, Sonnet·Opus·Haiku) 또는 API 키 경로(기본 Claude `claude-sonnet-5-5`·GPT `gpt-4o`·`gpt-4o-mini`, `KIC_CLAUDE_MODEL`·`KIC_GPT_MODEL`·`KIC_MINI_MODEL`로 변경, `python app/llm_mode.py`로 0원 사전 점검, `#270`)를 씁니다. 앱은 `KIC_APP_LLM`을 비우면 저장된 실제 LLM 결과 9곳만 승인·수정하고, `real`은 실제 분석, `mock`은 개발용입니다. 모든 호출은 `CostTracker`·`LLMMeter`에 기록되고 응답은 `data/cache/llm/`에 캐시됩니다.
+경로는 `src/kic_proxy_agent/` 기준입니다. 실제 LLM 실험은 구독 CLI(`LLM_BACKEND=claude_cli`, Sonnet·Opus·Haiku) 또는 API 키 경로(기본 Claude `claude-sonnet-5-5`·GPT `gpt-4o`·`gpt-4o-mini`, `KIC_CLAUDE_MODEL`·`KIC_GPT_MODEL`·`KIC_MINI_MODEL`로 변경, `python app/llm_mode.py`로 0원 사전 점검, `#270`)를 씁니다. 앱은 `KIC_APP_LLM`을 비우면 저장된 실제 LLM 결과 9곳만 승인·수정하고, `real`은 실제 분석, `mock`은 개발용입니다. 공개 배포판은 `KIC_APP_LLM=real`·`LLM_BACKEND=gemini`로 실제 분석을 켜 두었습니다. 모든 호출은 `CostTracker`·`LLMMeter`에 기록되고 응답은 `data/cache/llm/`에 캐시됩니다.
 
 ---
 
-## 5. 코드로 강제되는 불변식 (Invariants)
-
-1. **조사 결과로 Tier 재판정**: 사전 Tier는 탐색 예산만 정하고, 최종 Tier는 조사 신호(반대 초안·찬반 불일치·감사 실패·선례 상충 등)로 다시 정합니다. 신호가 없으면 사전 Tier보다 낮아질 수 있고 하향 사유를 남깁니다. 하한은 품질 게이트 실패·위임장 경쟁 Tier 1, 범위 밖 안건·표본 오류 유형 Tier 2입니다.
-2. **인용 없는 주장 불가**: `validate_citations_deterministic()`가 원문 `doc_id`·규칙 `rule_id` 존재를 코드로 검증합니다. 원문에 없는 수치는 만들지 않고 비워 둡니다(예: 평균 출석률을 이사별 값으로 쓰지 않음, 겸직 항목이 없으면 0이 아니라 모름).
-3. **폭주 방지·격리**: 재계획 2회 상한(초과 시 판단 보류 + Tier 1), API 3회 재시도, 외부 문서는 데이터 칸으로 격리, 모든 도구는 읽기 전용이며 **투표 제출 기능은 없습니다**.
-4. **사유 없는 선례 미확정**: 승인 사유가 있어야 `confirmed`. 작년 N-PX 선례는 사유가 없으므로 항상 `candidate`입니다.
-5. **조용한 오류 대응**: 품질 게이트 실패·추출 불확실은 Tier 1, Tier 3 표본 10% 검사에서 오류가 나오면 해당 유형을 Tier 2로 격상합니다.
-
----
-
-## 6. 지금까지 측정한 결과
-
-표본: 파일럿 15곳(`data/targets/pilot_15_2026.csv`), 평가 106곳(`data/targets/eval_2026.csv`), 정답 라벨 `data/labels/extraction_labels_15_2026.json`(15곳 원문 HTML·Inline XBRL 사람 검수, 이사 123명·각주 질의 32건).
-
-| 항목 | 결과 | 날짜 · 출처 |
-|---|---|---|
-| #7 미국 N-PX 재집계 (2024~26) | 전체 3,889건(13F 12분기 8,510행) → 비-DEF 14A 175개 CIK 제외 미국 DEF 14A **1,873건**(`say_on_pay` **1,872건** 중 반대 **213건·11.38%**; 2024 11.16% · 2025 13.39% · 2026 9.69%) | `data/targets/us_npx_summary.json` (#7) |
-| #7 N-PX 안건 매칭 검수 (표본 100건) | **97/100 = 97.00%** 통과 (목표 ≥95%, 매칭 정밀도 97/97, 평가 106곳 `SAY_ON_PAY` 106/106; 미매칭 3건 전부 `false`) | 12-02 PR #139·#141, `npx_audit_100.csv` |
-| #13 SCT 보수 표 추출 | **15/15 = 100%** (목표 ≥95%) | 11-29 PR #125, 11-30 재채점 #14 코멘트 |
-| #18 각주 검색 Recall@5 | **32/32 = 100%** (목표 ≥90%) | 11-29 PR #125 |
-| #14·#243 이사 추출(겸직·출석 / 3속성 합산) | 겸직·출석 **123/123(100%)**, 독립성·보수위원장·출석 합산 **347/369(94.0%)** | 12-02 PR #136·#143, 12-15 PR #243 |
-| 106곳 오프라인 일괄 수집(블록 1~4) | **ok 98 / partial 8 / failed 0** (partial은 원문 자체 불일치·XBRL 없음 등 의도된 보류) | 11-28 PR #122, 12-02 PR #136 |
-| 파일럿 15곳 실 LLM 완주 및 배포 번들 | **15/15 완주**(12-16 `AMZN·MRVL·MU` 보수안 3/3 일치), 배포 웹 실제 번들 **9곳**(`AMZN·LLY·MRVL·MU·NVDA·ORCL·PANW·TSLA·WFC`, `1.63 MB`, 한국어 100%) | 12-16 PR #258·#259, 12-17 PR #271 |
-| 누수 방지·수치 교란 검증 | 파일럿 누수 **0/15**(임원 단독 성·대칭 감사 포함), 품질 게이트 15/15 보존, 교란 13/13 원문·사실 동기화 | 11-29 PR #127, 12-15 PR #247 |
-| L2-COMP-01 실데이터 발동 | PvP TSR 추출 65/67 보수 안건(구 30% 기준 **11/106곳**·파일럿 2/15; 20% 보정 후 파일럿 **3/15**) | 12-02 PR #135·#143 |
-| #17 L2 임계값 역추정 (2024~25) | 결합 278건(반대 40) · 최고 F1 YoY **≥20.0%** (F1 24.39%, Recall 25.0%, 표시 15.11%) `config/rules.yaml` v0.3.0 반영 | 12-02 PR #143, #17 코멘트 |
-| B0~B3·B2′ 포착률·검토량·근거 지지율 | **미측정 — 실 LLM 본실험(#31·#32·#33) 대기** | — |
-
----
-
-## 7. 생성형 AI · AI 개발 도구 활용 내역 (기획서 p.8, p.10)
+## 10. 생성형 AI · AI 개발 도구 활용 내역 (기획서 p.8, p.10)
 
 **사용 도구**
 - **Claude Code (Anthropic)**: 김영건 주 사용. 이슈 단위 구현·테스트·PR 작성, 실원문 대조 디버깅. 커밋의 `Co-Authored-By: Claude …`·`Claude-Session` 줄로 기록이 남아 있습니다.
 - **Antigravity (agy)**: 박승호 주 사용. 같은 규칙 파일(`AGENTS.md`)을 읽고 구현·리뷰·실데이터 점검에 사용했습니다.
 - **Claude 리뷰봇 (GitHub Action)**: `.github/workflows/claude-review.yml`. PR을 Ready for review로 바꿀 때와 댓글에 `@claude`를 쓸 때만 돌며, 버그·원문에 없는 값·완료 기준 테스트 누락만 지적합니다.
-- **서비스 안의 LLM**: Agent 본체(Block 6~9·11)는 역할별로 Claude를 호출합니다(계획·초안·종합 Sonnet, 감사 Opus, 추출 Haiku. 실험은 구독 CLI `LLM_BACKEND=claude_cli`로 실행, §4). 처음 계획한 GPT 감사는 Claude Opus로 바꿨고 이유는 `docs/decisions.md`에 있습니다. 이는 개발 도구와 별개인 제품 기능입니다.
+- **서비스 안의 LLM**: Agent 본체(Block 6~9·11)는 역할 3개(계획·초안·종합 / 교차 감사 / 추출)로 LLM을 부르고, 백엔드는 설정으로 바꿉니다. 기획서는 Claude 초안 + GPT 감사였고 API 경로의 기본값도 같습니다. 로컬 실험은 구독 CLI(`LLM_BACKEND=claude_cli`: Sonnet·Opus·Haiku, 감사는 GPT 대신 Opus)로 했습니다. 공개 배포판은 OpenAI 결제 문제로 Gemini(`LLM_BACKEND=gemini`) 하나로 세 역할을 돌립니다. 초안과 감사가 같은 회사 모델이라 교차 검토가 약해지는 한계는 `docs/architecture.md`에 적었습니다. 이는 개발 도구와 별개인 제품 기능입니다.
 
 **활용 범위**
 - 13개 블록 Walking Skeleton 초안, EDGAR 수집·DEF 14A 파서·추출기, 평가 CLI 구현과 테스트 작성
@@ -185,10 +240,12 @@ Docker로 앱과 Postgres를 함께 띄우는 방법, Streamlit Cloud 배포, �
 
 **보안**
 - `.env`·API 키는 커밋하지 않고(gitleaks), 에이전트는 `.env`를 읽거나 출력하지 않도록 `AGENTS.md`에 금지했습니다.
-- `main` 직접 push 금지(브랜치 보호, CI 필수). 투표를 실제로 제출하는 기능은 만들지 않습니다.
+- `main` 직접 push 금지(팀 규칙 `AGENTS.md`와 에이전트 권한 설정으로 막고, 모든 변경은 PR + CI 통과 후 머지). 투표를 실제로 제출하는 기능은 만들지 않습니다.
 - 데모 실행 스크립트에서 실명을 제거했고, 외부 공시 원문은 LLM 프롬프트에서 데이터 칸으로 격리합니다.
 
-## 8. 문서 길잡이
+---
+
+## 11. 문서 길잡이
 
 | 목적 | 먼저 읽을 문서 |
 |---|---|
@@ -198,10 +255,12 @@ Docker로 앱과 Postgres를 함께 띄우는 방법, Streamlit Cloud 배포, �
 | 시스템 구조·ERD·핵심 트러블슈팅 한눈에 보기 | [시스템 아키텍처](docs/architecture.md) |
 | 설계·운영 11대 질문의 짧은 답과 기술 근거 | [아키텍처·운영 Q&A](docs/technical_qa.md) |
 | 로컬·Streamlit Cloud·Docker 실행, OIDC 로그인, 실제 LLM 켜기·끄기 | [데모 런북](docs/demo_runbook.md) |
-| 주요 설계 결정·기획서 대비 변경 이력 | [설계 결정](docs/decisions.md) · [구현 계획](docs/implementation_plan.md) · [기획서 검증](docs/proposal_gap_audit.md) |
+| 주요 설계 결정·기획서 대비 변경 이력 | [설계 결정](docs/decisions.md) · [구현 계획](docs/implementation_plan.md) |
 | 일자별 작업 기록 및 발표 초안 | [작업 로그](docs/log/) · [발표 초안](docs/presentation/outline.md) |
 
-## 9. 외부 자료·이미지 출처
+---
+
+## 12. 외부 자료·이미지 출처
 
 | 자료 | 출처 | 쓰는 곳 |
 |---|---|---|
