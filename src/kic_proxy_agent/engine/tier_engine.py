@@ -16,6 +16,7 @@ from typing import Any
 
 import yaml
 
+from kic_proxy_agent.engine.rule_scope import rule_fits_topic
 from kic_proxy_agent.schemas import (
     AgendaItem,
     AgendaType,
@@ -277,11 +278,13 @@ class RuleEngine:
             floor = escalate_tier(floor, Tier.TIER_2)
         if agenda.agenda_type == AgendaType.SHAREHOLDER_PROPOSAL:
             tier = escalate_tier(tier, Tier.TIER_2)
-            rule_ids.append("L1-GOV-01")
+            if rule_fits_topic("L1-GOV-01", agenda.title):  # 시차임기제 안건에만 (#35)
+                rule_ids.append("L1-GOV-01")
             reasons.append("주주제안 안건 — MVP 분류 대상(최소 Tier 2)")
         elif agenda.agenda_type == AgendaType.CHARTER_AMENDMENT:
             tier = escalate_tier(tier, Tier.TIER_2)
-            rule_ids.append("L1-GOV-02")
+            if rule_fits_topic("L1-GOV-02", agenda.title):
+                rule_ids.append("L1-GOV-02")
             reasons.append("정관 변경 안건 — MVP 분류 대상(최소 Tier 2)")
         elif agenda.agenda_type == AgendaType.OTHER:
             # 주식보상안·CEO 성과보상안·분류 실패 안건이 조사 없이 Tier 3로 지나가지 않게 (#150)

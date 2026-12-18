@@ -53,6 +53,7 @@ from ui_text import (
     order_results,
     plain_text,
     proposal_key,
+    rule_label,
     visible,
 )
 
@@ -97,6 +98,7 @@ from kic_proxy_agent.engine.history import (
     decided_agendas,
     precedent_citations,
 )
+from kic_proxy_agent.engine.rule_scope import applicable_rule_ids
 from kic_proxy_agent.engine.tier_engine import RuleEngine
 from kic_proxy_agent.graph.meeting_graph import build_meeting_graph
 from kic_proxy_agent.ingest.edgar_client import DEFAULT_CACHE_DIR
@@ -631,6 +633,12 @@ def _rule_titles() -> dict[str, str]:
     return {k: v for k, v in titles.items() if v}
 
 
+@st.cache_resource
+def _rule_types() -> dict[str, str]:
+    """규칙 ID → rules.yaml의 안건 유형 (다른 유형 안건에 인용된 규칙을 걸러 낸다)."""
+    return {r["rule_id"]: r["agenda_type"] for r in RuleEngine().config.get("rules", [])}
+
+
 def _render_arguments(meeting, res) -> None:
     """③ 찬반 근거·선례·원문 위치. 인용 없는 주장은 보여 주지 않고, 긴 원문 발췌는 접어 둔다."""
     d = res.selected_draft
@@ -651,11 +659,19 @@ def _render_arguments(meeting, res) -> None:
     if d.cited_precedent_ids:
         st.markdown(f"**참고한 선례** `{', '.join(d.cited_precedent_ids)}`")
     with st.popover(f"원문 발췌 {len(locs)}건 보기", icon=":material/article:", width="stretch"):
-        rules = sorted({r for c in d.claims for r in c.rule_ids})
+        cited_rules = sorted({r for c in d.claims for r in c.rule_ids})
+        rules = applicable_rule_ids(  # 안건에 맞지 않게 인용된 규칙은 저장된 결과에서도 뺀다 (#35)
+            cited_rules,
+            agenda=res.agenda,
+            is_proxy_contest=meeting.is_proxy_contest,
+            triggered=res.pre_tier.triggered_rule_ids,
+            rule_types=_rule_types(),
+        )
         if rules:
             titles = _rule_titles()
-            names = [f"{titles.get(r, r)} ({r})" for r in rules]
-            st.caption("적용한 기준: " + "; ".join(_md(n) for n in names))
+            st.caption("적용한 기준: " + "; ".join(_md(rule_label(r, titles)) for r in rules))
+        elif cited_rules:
+            st.caption("적용한 기준: 이 안건에 해당하는 규칙집 기준 없음")
         st.markdown("**원문 위치 (직접 확인 필수)**")
         for loc in locs.values():
             st.markdown(f"- {_loc_link(loc)}")
