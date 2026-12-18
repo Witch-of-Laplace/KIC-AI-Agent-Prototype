@@ -71,13 +71,14 @@ uv pip install -e ".[dev,ui,llm,sec,db]"
 uv run streamlit run app/streamlit_app.py
 ```
 
-**② 실제 AI로 새 공시 분석**: `.env`(예시는 `.env.example`)에 아래를 넣고 같은 명령으로 실행합니다. 화면의 '새 주총 분석'에서 '새 공시 가져오기'를 누르면 KIC 보유 종목의 새 공시를 찾아 하루 한도(`KIC_AUTO_ANALYZE_LIMIT`, 기본 5건)까지 바로 분석합니다. 티커를 넣어 한 곳만 분석할 수도 있습니다.
+**② 실제 AI로 새 공시 분석**: 아래 값을 **환경 변수**로 주고 실행합니다(앱은 `.env`를 읽지 않습니다. 배포판은 Streamlit Secrets에 같은 이름으로 넣습니다). 화면의 '새 주총 분석'에서 '새 공시 가져오기'를 누르면 KIC 보유 종목의 새 공시를 찾아 하루 한도(`KIC_AUTO_ANALYZE_LIMIT`, 기본 5건)까지 바로 분석합니다. 티커를 넣어 한 곳만 분석할 수도 있습니다.
 
 ```bash
-KIC_APP_LLM=real
-SEC_USER_AGENT="이름 이메일"          # SEC가 요구하는 연락처
-ANTHROPIC_API_KEY=...                 # 그리고 OPENAI_API_KEY, 또는 LLM_BACKEND=gemini + GEMINI_API_KEY
-KIC_AUTO_ANALYZE_LIMIT=1              # 시험할 때는 1건
+export KIC_APP_LLM=real
+export SEC_USER_AGENT="이름 이메일"     # SEC가 요구하는 연락처
+export ANTHROPIC_API_KEY=... OPENAI_API_KEY=...   # 또는 LLM_BACKEND=gemini, GEMINI_API_KEY=...
+export KIC_AUTO_ANALYZE_LIMIT=1         # 시험할 때는 1건
+uv run streamlit run app/streamlit_app.py
 ```
 
 `python app/llm_mode.py`로 돈을 쓰지 않고 설정을 먼저 점검할 수 있습니다. 회사 한 곳 분석은 정가 기준 1~2달러 정도입니다(실측: 마이크론 14개 안건 $1.57).
