@@ -17,7 +17,7 @@ import importlib.util
 import os
 import re
 import sys
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -34,6 +34,7 @@ from auto_analyze import (
     kic_data_dir,
 )
 from demo_cache import BUNDLED_CACHE_DIR, DemoCacheError, cache_dir, list_caches, load_cache
+from display_labels import audit_event, audit_stage, kst, kst_date, location_label
 from korean import english_original, korean
 from langgraph.types import Command
 from llm_mode import NoLLM, llm_mode, make_llm, runtime_dir
@@ -80,7 +81,6 @@ from kic_proxy_agent.engine.approval import (
     dual_approval_enabled,
     evidence_locations,
     format_holding_weight,
-    format_location_md,
     is_fictional_sample,
     is_finished,
     needs_second_approval,
@@ -311,7 +311,7 @@ def _running_jobs() -> None:
         st.session_state.jobs_seen_done = finished
         st.rerun(scope="app")
     scan = next((j for j in board.jobs() if j.query == SCAN_LABEL), None)  # 가장 최근 공시 찾기
-    if scan and scan.done and scan.started_at.astimezone().date() != datetime.now().date():
+    if scan and scan.done and kst_date(scan.started_at) != kst_date(datetime.now(UTC)):
         scan = None  # 지난 결과를 오늘 것처럼 보이지 않게
     if scan and scan.error:
         st.error(f"새 공시 찾기 실패 ({_when(scan.started_at.isoformat())}): {scan.error}")
@@ -545,11 +545,8 @@ def _css_key(text: str) -> str:
 
 
 def _when(iso: str) -> str:
-    """UTC ISO 시각 → 이 컴퓨터 시간대의 '2026-12-16 14:03'."""
-    try:
-        return datetime.fromisoformat(iso).astimezone().strftime("%Y-%m-%d %H:%M")
-    except ValueError:
-        return ""
+    """UTC ISO 시각 → 한국 시간 '2026-12-16 14:03' (배포 서버 시간대와 상관없이)."""
+    return kst(iso)
 
 
 def _tier_chips(counts: dict[str, int]) -> str:
@@ -568,7 +565,7 @@ def _cell(main: str, sub: str = "", cls: str = "val") -> None:
 
 
 def _loc_link(loc: dict) -> str:
-    label = _md(f"{loc['doc_id']} · {loc['section']} p.{loc['page']}")
+    label = _md(location_label(loc))
     label = label.replace("[", "\\[").replace("]", "\\]")
     return f"[{label}]({loc['url']})" if loc.get("url") else label
 
@@ -648,7 +645,7 @@ def _render_arguments(meeting, res) -> None:
             st.caption("적용한 기준: " + "; ".join(_md(n) for n in names))
         st.markdown("**원문 위치 (직접 확인 필수)**")
         for loc in locs.values():
-            st.markdown(f"- {format_location_md(loc)}")
+            st.markdown(f"- {_loc_link(loc)}")
             st.caption(_md(_clean_snippet(loc["snippet"])))
         originals = english_original([d.summary, *(c.statement for c in cited), d.counter_argument])
         if originals:  # 번역해 보여 준 예전 분석은 원래 문장과 대조할 수 있게 둔다
@@ -949,8 +946,8 @@ def _render_audit() -> None:
                 "시각": _when(e.timestamp),
                 "회사": companies[e.meeting_id],
                 "안건": e.agenda_id or "",
-                "단계": e.block,
-                "이벤트": e.event,
+                "단계": audit_stage(e.block),
+                "이벤트": audit_event(e.event),
                 "담당자": str(e.detail.get("reviewer") or ""),
                 "사유": str(e.detail.get("rationale") or ""),
             }

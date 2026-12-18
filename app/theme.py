@@ -16,6 +16,8 @@ CSS = """
 }
 .stApp { background: var(--wash); }
 [data-testid="stHeader"] { background: transparent; }
+/* 배포판 오른쪽 위 Fork·GitHub 버튼(Community Cloud가 붙임)을 숨긴다 (#35) */
+[data-testid="stToolbarActions"], [data-testid="stAppDeployButton"] { display: none; }
 /* 사이드바를 접으면 흰 로고가 밝은 바탕에 놓인다: 로고 색을 바꾸지 않고 남색 바탕을 깐다 */
 [data-testid="stHeader"] [data-testid="stHeaderLogo"], [data-testid="stHeader"] [data-testid="stLogo"] {
   background: var(--navy); border-radius: 6px; padding: 6px 10px; }
