@@ -58,6 +58,8 @@ class Job:
     year: int | None = None  # 접수 연도 (없으면 최신 DEF 14A)
     accession: str | None = None  # 대기열 공시 접수번호 (#207): 그 공시만 분석한다
     filing_hash: str | None = None  # 읽은 원문 sha256
+    meeting_id: str | None = None  # 읽은 공시 (CIK-연도-접수번호)
+    cik: str | None = None
     duplicate_of: str | None = None  # 같은 원문을 이미 분석한 대기열 접수번호 (분석 생략)
     label: str | None = None  # 화면에 보일 이름 (없으면 query)
     note: str = ""  # 새 공시 찾기(#207)의 진행·결과 한 줄
@@ -143,6 +145,7 @@ def _run(
                 f"대기열 공시 {job.accession} 대신 {fetched.bundle.meeting_id}를 읽었습니다"
             )
         job.filing_hash = fetched.bundle.filing_hash
+        job.meeting_id, job.cik = fetched.bundle.meeting_id, fetched.bundle.cik
         same = precheck(job) if precheck else None
     except Exception as exc:  # noqa: BLE001  파서 예외까지 실패로 기록
         error = f"{type(exc).__name__}: {exc}"
@@ -218,6 +221,22 @@ class JobBoard:
 
 
 # --- 대기열 → 분석 (#207) ---------------------------------------------------------
+
+
+def run_direct_job(job: Job, queue: ProxyQueue, **deps) -> None:
+    """티커·CIK로 바로 분석하고, 같은 공시가 대기열에 있으면 '분석 완료'로 적는다 (다시 분석하지 않게)."""
+    run_job(job, **deps)
+    if job.status != "완료" or not (job.meeting_id and job.cik and job.thread_id):
+        return
+    try:
+        queue.record_direct_run(
+            cik=job.cik,
+            meeting_id=job.meeting_id,
+            filing_hash=job.filing_hash,
+            thread_id=job.thread_id,
+        )
+    except Exception:  # noqa: BLE001, S110  대기열 파일을 못 써도 분석 결과는 작업함에 있다
+        pass
 
 
 def queue_job(item: QueueItem, *, offline: bool, llm: str) -> Job:

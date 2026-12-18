@@ -20,6 +20,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field, fields
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import ClassVar
 
 from kic_proxy_agent.ingest.edgar_client import EdgarClient, EdgarError
 from kic_proxy_agent.ingest.edgar_filings import list_filings
@@ -225,11 +226,15 @@ def check_source(
 class ProxyQueue:
     """대기열 JSON 파일 (runtime 폴더). 같은 접수번호는 한 번만 들어간다."""
 
+    _locks: ClassVar[dict[Path, threading.RLock]] = {}
+    _locks_guard = threading.Lock()
+
     def __init__(self, path: Path) -> None:
         self.path = path
-        self._lock = (
-            threading.RLock()
-        )  # 읽기도 잠근다: Windows는 읽는 중인 파일을 os.replace하지 못한다
+        # 읽기도 잠근다: Windows는 읽는 중인 파일을 os.replace하지 못한다.
+        # 같은 파일을 여는 객체끼리 잠금을 나눈다 (화면의 여러 버튼이 따로 만들어도 쓰기가 섞이지 않게).
+        with ProxyQueue._locks_guard:
+            self._lock = ProxyQueue._locks.setdefault(path.resolve(), threading.RLock())
 
     def items(self) -> list[QueueItem]:
         with self._lock:
@@ -272,6 +277,52 @@ class ProxyQueue:
                     self._write(items)
                     return items[i]
         raise KeyError(accession_number)
+
+    def record_direct_run(
+        self,
+        *,
+        cik: str,
+        meeting_id: str,
+        filing_hash: str | None,
+        thread_id: str,
+        now: datetime | None = None,
+    ) -> list[QueueItem]:
+        """대기열 밖(티커로 바로 분석)에서 끝난 분석을 같은 공시의 대기열 항목에 '분석 완료'로 적는다.
+
+        같은 공시로 보는 경우만: 접수번호가 같거나(meeting_id 끝), 같은 회사(CIK)에 원문 지문이 같다.
+        티커 분석은 더 새 공시를 읽었을 수 있으므로 회사만 같다고 맞추지 않는다.
+        '대기'·'실패'만 바꾼다 ('분석 중'은 그 실행이, '분석 완료'는 이미 기록이 있다). 바꾼 항목을 돌려준다.
+        """
+        cik = cik.lstrip("0")
+        stamp = (now or datetime.now(UTC)).isoformat(timespec="seconds")
+        with self._lock:
+            items = self.items()
+            changed: list[QueueItem] = []
+            for n, item in enumerate(items):
+                if item.status not in (PENDING, FAILED):
+                    continue
+                same_filing = meeting_id.endswith(item.accession_number)
+                same_source = bool(
+                    filing_hash and item.filing_hash == filing_hash and item.cik.lstrip("0") == cik
+                )
+                if not (same_filing or same_source):
+                    continue
+                if item.filing_hash and item.filing_hash != filing_hash:
+                    continue  # 원문이 바뀌었거나 확인 못 함: 사람 확인(check_source)을 건너뛰지 않는다
+                items[n] = QueueItem(
+                    **{
+                        **asdict(item),
+                        "status": DONE,
+                        "thread_id": thread_id,
+                        "error": None,
+                        "filing_hash": item.filing_hash or filing_hash,
+                        "updated_at": stamp,
+                    }
+                )
+                changed.append(items[n])
+            if changed:
+                self._write(items)
+            return changed
 
     def accept_new_source(self, accession_number: str) -> QueueItem:
         """담당자가 바뀐 원문을 확인했다: 처음 지문을 지우고 다시 '대기'로 (다음 분석의 지문을 새로 기록)."""

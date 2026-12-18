@@ -38,7 +38,7 @@ from display_labels import audit_event, audit_stage, kst, kst_date, location_lab
 from korean import english_original, korean
 from langgraph.types import Command
 from llm_mode import NoLLM, llm_mode, make_llm, runtime_dir
-from real_jobs import Job, JobBoard, queue_job, run_job, run_queue
+from real_jobs import Job, JobBoard, queue_job, run_direct_job, run_queue
 from saved_results import SavedMeeting, saved_meetings
 from streamlit.errors import StreamlitSecretNotFoundError
 from theme import CSS
@@ -148,6 +148,7 @@ def _job_deps(llm) -> dict:
 
 
 QUEUE_BATCH = 5  # 한 번에 분석할 대기 건 (SEC 접속 한도·LLM 사용량)
+OFFLINE_LABEL = "받아 둔 공시만 사용 (인터넷 연결 없이)"
 QUEUE_STATES = ("대기", "분석 중", "분석 완료", "실패")
 
 
@@ -191,11 +192,18 @@ def _render_queue() -> None:
             st.caption(
                 "지금 공시를 찾거나 분석하는 중입니다. 끝나면 남은 건을 이어서 분석할 수 있습니다."
             )
-        offline = st.checkbox("캐시만 사용 (네트워크 없음)", value=True, key="queue_offline")
+        # 실제 AI 모드(배포판)는 받아 둔 공시 폴더가 비어 있어, 켜 두면 모든 건이 '실패'로 굳는다
+        offline = st.checkbox(
+            OFFLINE_LABEL,
+            value=llm_mode() != "real" or not os.environ.get("SEC_USER_AGENT"),
+            key="queue_offline",
+        )
         n = min(len(pending), QUEUE_BATCH)
         if (
             st.button(
-                f"대기 {n}건 분석 시작",
+                f"대기 {len(pending)}건 중 {n}건 분석 시작"
+                if n < len(pending)
+                else f"대기 {n}건 분석 시작",
                 disabled=n == 0 or busy or llm_mode() == "off" or _cannot_save(),
                 key="queue_start",
             )
@@ -213,6 +221,10 @@ def _render_queue() -> None:
             jobs = [queue_job(i, offline=offline, llm=llm_name) for i in pending[:n]]
             _job_board().submit_sequence(jobs, lambda js: run_queue(js, queue, lock=lock, **deps))
             st.success(f"{n}건 분석을 시작했습니다. 끝나는 대로 아래 목록에 뜹니다.")
+        st.caption(
+            f"이 버튼은 한 번에 최대 {QUEUE_BATCH}건씩 분석합니다. 남은 건은 다시 누르면 이어서 "
+            f"분석합니다. '새 공시 가져오기'의 자동 분석은 하루 {daily_limit()}건까지입니다."
+        )
 
 
 def _new_meeting() -> None:
@@ -227,7 +239,7 @@ def _new_meeting() -> None:
         st.warning("담당자(열람자 제외)를 정해야 새 분석을 시작할 수 있습니다.")
     blocked = off or locked
     offline = off or st.checkbox(
-        "받아 둔 공시만 사용 (네트워크 없음)",
+        OFFLINE_LABEL,
         value=not os.environ.get("SEC_USER_AGENT"),
         key="real_offline",
         disabled=blocked,
@@ -265,9 +277,10 @@ def _new_meeting() -> None:
             st.error(f"실제 LLM을 준비하지 못했습니다: {type(exc).__name__}: {exc}")
             return
         deps = _job_deps(llm)
+        queue = ProxyQueue(_runtime_dir() / QUEUE_FILE)  # 같은 공시가 대기열에 있으면 완료로 적는다
         _job_board().submit(
             Job(query=query.strip(), offline=offline, llm=llm_name),
-            lambda job: run_job(job, **deps),
+            lambda job: run_direct_job(job, queue, **deps),
         )
         st.success(f"{query.strip()} 분석을 시작했습니다. 끝나면 목록에 뜹니다.")
 
