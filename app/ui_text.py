@@ -302,7 +302,7 @@ def draft_headline(res: AgendaAnalysisResult) -> str:
 
 
 def badge_html(meeting_date: str | None, today: date) -> str:
-    """미열람 목록 주총일 옆 배지: 지난 주총은 회색 '지난 주총', 다가오면 'D-n' (오늘은 D-day)."""
+    """처리할 주총 주총일 옆 배지: 지난 주총은 회색 '지난 주총', 다가오면 'D-n' (오늘은 D-day)."""
     try:
         day = date.fromisoformat(str(meeting_date))
     except ValueError:

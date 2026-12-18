@@ -5,7 +5,7 @@ from __future__ import annotations
 import csv
 import io
 import os
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from datetime import date
 
 from kic_proxy_agent.schemas import (
@@ -235,8 +235,12 @@ def render_meeting_summary_md(
     *,
     synthesis: SynthesisReport | None = None,
     rules_version: str | None = None,
+    unsaved: Collection[str] = (),
 ) -> str:
-    """결재 요약 Markdown: 안건 표 + 안건별 원문 위치 근거 + Synthesis + N-PX 사후 비교."""
+    """결재 요약 Markdown: 안건 표 + 안건별 원문 위치 근거 + Synthesis + N-PX 사후 비교.
+
+    unsaved: 아직 저장하지 않은 안건 (미리보기 전용). 그 줄은 AI 초안 값임을 표시한다.
+    """
     lines = [
         f"# KIC 의결권 행사 결재 요약 — {meeting.company_name} ({meeting.ticker})",
         f"- **주총일**: {meeting.meeting_date} | **공시**: {meeting.filing_type} "
@@ -263,18 +267,31 @@ def render_meeting_summary_md(
         ev_ids, _ = cited_ids(res)
         rec = agenda.mock_agency_rec
         agency = f"{rec.value.upper()}{' (차이)' * res.differs_from_agency}" if rec else "-"
-        reason = dec.rationale.strip() or "(사유 미기재 — 후보 보관)"
+        draft_only = agenda.agenda_id in unsaved
+        reason = (
+            "미저장(AI 초안)"
+            if draft_only
+            else dec.rationale.strip() or "(사유 미기재 — 후보 보관)"
+        )
+        mark = " 미저장(AI 초안)" if draft_only else ""
         lines.append(
             f"| {agenda.proposal_number} | {_md_cell(agenda.title)} | Tier {int(tier)} | "
             f"{agency} | {res.selected_draft.recommended_vote.value.upper()} | "
-            f"**{vote.value.upper()}** | {'YES' if final_engagement_flag(res, dec) else '-'} | "
+            f"**{vote.value.upper()}**{mark} | {'YES' if final_engagement_flag(res, dec) else '-'} | "
             f"{', '.join(ev_ids)} | {_md_cell(reason)} |"
         )
         details += [
             "",
             f"### 안건 {agenda.proposal_number}: {agenda.title} (`{agenda.agenda_id}`)",
-            f"- 최종 **{vote.value.upper()}** · Tier {int(tier)} ({dec.action.value}) | 사유: {_md_cell(reason)}",
-            f"- 결재: {_md_cell(dec.reviewer)}" + _second_md(res, dec),
+            f"- 최종 **{vote.value.upper()}** · Tier {int(tier)} "
+            + (
+                "| 미저장(AI 초안)"
+                if draft_only
+                else f"({dec.action.value}) | 사유: {_md_cell(reason)}"
+            ),
+            "- 결재: 아직 없음"
+            if draft_only
+            else f"- 결재: {_md_cell(dec.reviewer)}" + _second_md(res, dec),
         ]
         if res.needs_human_question:
             details.append(

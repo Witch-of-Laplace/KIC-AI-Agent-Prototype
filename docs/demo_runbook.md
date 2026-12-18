@@ -1,6 +1,6 @@
 # 데모 런북 (#34): 녹화·실시간 1건·배포·장애 대응
 
-화면은 2026-12-16에 개편했다(#206·#260, 좌측 메뉴 4개: **미열람 주총 목록 · 결정 이력 · 선례 · 감사 로그**). 아래 2절 캡처 이미지는 12-02 구버전 화면이라 배치가 다르므로 최종 녹화 직전에 새 화면으로 다시 찍는다.
+화면은 2026-12-16에 개편했다(#206·#260, 좌측 메뉴 4개: **처리할 주총 · 결정 이력 · 선례 · 감사 로그**). 아래 2절 캡처 이미지는 12-02 구버전 화면이라 배치가 다르므로 최종 녹화 직전에 새 화면으로 다시 찍는다.
 
 | 실행 방법 | 보이는 것 | 용도 |
 |---|---|---|
@@ -8,7 +8,7 @@
 | `KIC_APP_LLM=real` | 위 + 새 주총 분석·다시 조사. **새 공시 가져오기**를 누르면 KIC 보유 종목의 새 위임장을 찾아 바로 분석한다 (실제 LLM 호출, 사전 점검 `python app/llm_mode.py`) | 운영 |
 | `KIC_APP_LLM=mock` | 가상 A사·B사 + Mock LLM (LLM·SEC·DB 없이 돈다). 실제 결과는 섞지 않는다 | 개발·테스트, 녹화 시나리오 1~5 |
 
-화면 순서: **미열람 주총 목록** → 회사 줄 클릭 → 안건 번호순 4단 카드(한국어 초록·핵심 판단·근거 원문) 확인 후 사유를 쓰고 저장 → 모두 저장하면 결재 요약·투표 지시 CSV·N-PX XML 초안 → **결정 이력**에서 끝난 안건을 눌러 수정(앞 결정은 해시 체인 **감사 로그**에 보존).
+화면 순서: **처리할 주총** → 회사 줄 클릭 → 안건 번호순 4단 카드(한국어 초록·핵심 판단·근거 원문) 확인 후 사유를 쓰고 저장 → 모두 저장하면 결재 요약·투표 지시 CSV·N-PX XML 초안 → **결정 이력**에서 끝난 안건을 눌러 수정(앞 결정은 해시 체인 **감사 로그**에 보존).
 
 ## 1. 준비 (녹화 PC)
 
@@ -34,7 +34,7 @@ KIC_APP_LLM=mock uv run streamlit run app/streamlit_app.py
 | 5b | 4건 모두 저장 | Block 13 결재 요약(대행사 가상 권고 차이·원문 위치·N-PX 사후 비교)과 투표 지시 CSV. **CSV는 대행사 플랫폼 업로드용 파일일 뿐 투표를 제출하지 않는다** | ![결재 요약](demo/03_acorp_deliverable.png) |
 | 5c | 사이드바 'B사 (BetaSemi Inc — 후속 기업)' → **주총 분석 시작** | A사에서 확정한 선례(PREC-2026-ACRP-…)를 B사 초안이 인용하고, 보수안 반대 ↔ 보수위원장 찬성 모순을 Synthesis가 잡는다 | ![B사](demo/04_bcorp_precedent.png) |
 
-이어서 실기업 결과(`KIC_APP_LLM` 없이 다시 실행): **미열람 주총 목록**에서 실제 LLM 결과 **9곳**(`AMZN·LLY·MRVL·MU·NVDA·ORCL·PANW·TSLA·WFC`) 중 1~2곳을 열어 안건 한국어 초록·4단 카드·결정 저장 후 **결정 이력**에서 수정하는 흐름을 시연한다.
+이어서 실기업 결과(`KIC_APP_LLM` 없이 다시 실행): **처리할 주총**에서 실제 LLM 결과 **9곳**(`AMZN·LLY·MRVL·MU·NVDA·ORCL·PANW·TSLA·WFC`) 중 1~2곳을 열어 안건 한국어 초록·4단 카드·결정 저장 후 **결정 이력**에서 수정하는 흐름을 시연한다.
 
 Mock LLM으로 만든 나머지 실기업과 A·B사 결과는 배포에서 뺐고 테스트용으로 `tests/fixtures/demo_cache/`에만 있다.
 
@@ -107,7 +107,7 @@ docker compose exec -T app python -m kic_proxy_agent.ingest kic
 # 하루 한 번 (예: 매일 07:00, 서버 crontab). 보유·투표 980여 곳을 차례로 조회해 몇 분 걸린다 (SEC 초당 10건 제한)
 0 7 * * * cd /srv/kic && docker compose exec -T app python -m kic_proxy_agent.ingest queue --since "$(date -d '-60 days' +\%F)"
 # 수집 + 분석까지 자동으로 (KIC_APP_LLM=real과 LLM 키 필요, 비용이 든다). 위 수집 명령 대신 이것 하나만 건다.
-# 새 공시를 찾고 바로 실제 LLM으로 분석해 '미열람 주총 목록'에 올린다. 하루 최대 5건, 남은 건은 다음 날
+# 새 공시를 찾고 바로 실제 LLM으로 분석해 '처리할 주총'에 올린다. 하루 최대 5건, 남은 건은 다음 날
 0 7 * * * cd /srv/kic && docker compose exec -T app python app/queue_worker.py --scan --since "$(date -d '-60 days' +\%F)" --limit 5
 # 로컬 시험: 비중 상위 20곳만
 SEC_USER_AGENT="이름 이메일" uv run python -m kic_proxy_agent.ingest queue --since 2026-01-01 --top 20

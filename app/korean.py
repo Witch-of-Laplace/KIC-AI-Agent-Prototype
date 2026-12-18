@@ -79,9 +79,17 @@ def screen_text(text: str, agendas: dict | None = None) -> str:
     return re.sub(r"(?<![A-Za-z0-9_-])AG-0*(\d+)(?![A-Za-z0-9_-])", r"안건 \1", out)
 
 
+# "반대(AGAINST)"처럼 한국어 표결 뒤에 붙은 영어 중복을 뺀다. 권고가 없다는 영어 표기는 한국어로
+_VOTE_EN = re.compile(r"(찬성|반대|기권)\s*\((?:FOR|AGAINST|ABSTAIN)\)")
+_NO_REC = re.compile(r"\s*\(no recommendation\)", re.IGNORECASE)
+
+
 def korean(text: str) -> str:
     """번역이 있으면 한국어, 없으면 그대로. 내부 이름은 담당자 말로."""
-    return screen_terms(_NONE_TAG.sub("", _table().get(text, text)))
+    out = _VOTE_EN.sub(r"\1", screen_terms(_NONE_TAG.sub("", _table().get(text, text))))
+    if not re.search("[가-힣]", out):  # 영어 원문은 그대로 둔다
+        return out
+    return _NO_REC.sub(lambda m: "" if "권고 없음" in out else " (이사회 권고 없음)", out)
 
 
 def english_original(texts: list[str]) -> list[str]:

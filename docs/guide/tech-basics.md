@@ -172,7 +172,7 @@
 ### 4-1. Streamlit
 - **뜻**: Python 스크립트 하나로 웹 UI를 구성하고 사용자 상호작용마다 스크립트를 재실행해 화면 상태를 갱신하는 프레임워크.
 - **왜 필요한가**: 2인 팀이 별도 프런트엔드 스택 없이 승인 작업함·결정 이력·선례·감사 로그 화면을 빠르게 구축·유지보수하기 위함.
-- **어떻게 동작하나**: `app/streamlit_app.py`가 `st.session_state`와 저장소/체크포인터를 연결해 4개 메뉴(`미열람 주총 목록`, `결정 이력`, `선례`, `감사 로그`)를 렌더링. `KIC_APP_LLM`이 비어 있으면 저장된 실제 LLM 번들(`data/demo_cache/`)만 승인·수정.
+- **어떻게 동작하나**: `app/streamlit_app.py`가 `st.session_state`와 저장소/체크포인터를 연결해 4개 메뉴(`처리할 주총`, `결정 이력`, `선례`, `감사 로그`)를 렌더링. `KIC_APP_LLM`이 비어 있으면 저장된 실제 LLM 번들(`data/demo_cache/`)만 승인·수정.
 - **우리 코드**: `app/streamlit_app.py`, `app/theme.py`, `app/ui_text.py`, `app/saved_results.py`, `app/abstract.py`.
 - **한계**: 대규모 동시 접속·복잡한 클라이언트 상태 제어에는 전용 웹 프런트엔드보다 제약이 있음.
 

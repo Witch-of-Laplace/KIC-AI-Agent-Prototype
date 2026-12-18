@@ -127,9 +127,9 @@ def queue_digest(records: Iterable[RunRecord], failed: int = 0) -> tuple[str, st
         f" (Tier 1 {tier1}건)" if tier1 else ""
     )
     body = "\n".join(lines) + (
-        f"\n- 분석 실패 {failed}건: 미열람 주총 목록에서 사유 확인" if failed else ""
+        f"\n- 분석 실패 {failed}건: 처리할 주총에서 사유 확인" if failed else ""
     )
-    return subject, body + "\n\n미열람 주총 목록에서 검토·승인하세요. 투표는 제출되지 않았습니다."
+    return subject, body + "\n\n처리할 주총에서 검토·승인하세요. 투표는 제출되지 않았습니다."
 
 
 def notify_all(notifiers: Iterable[Notifier], subject: str, body: str) -> list[str]:
