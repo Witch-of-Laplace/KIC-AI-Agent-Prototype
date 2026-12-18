@@ -33,6 +33,8 @@ from auto_analyze import (
     fetch_and_analyze,
     find_new_filings,
     kic_data_dir,
+    manual_left,
+    manual_limit,
 )
 from demo_cache import BUNDLED_CACHE_DIR, cache_dir, list_caches, load_cache
 from display_labels import KST, audit_event, audit_stage, citation_link, kst, kst_date
@@ -164,6 +166,27 @@ def _job_deps(llm) -> dict:
     }
 
 
+def _manual_left() -> int:
+    """오늘 더 시작할 수 있는 실제 AI 분석 수 (하루 한도, 비용 안전장치). 기록을 못 읽으면 0."""
+    if llm_mode() != "real":
+        return QUEUE_BATCH  # 연습용 AI는 비용이 들지 않는다
+    try:
+        return manual_left(_shared_storage()[2].list_runs(), manual_limit())
+    except Exception:  # noqa: BLE001  기록을 못 읽으면 비용이 드는 쪽으로 틀리지 않게 막는다
+        return 0
+
+
+def _limit_note(left: int) -> None:
+    if llm_mode() != "real":
+        return
+    if left <= 0:
+        st.warning(
+            f"오늘 실제 AI 분석 한도({manual_limit()}건)를 다 썼습니다. 내일 다시 시도해 주세요."
+        )
+    else:
+        st.caption(f"오늘 더 분석할 수 있는 건수: {left}건 (하루 {manual_limit()}건)")
+
+
 QUEUE_BATCH = 5  # 한 번에 분석할 대기 건 (SEC 접속 한도·LLM 사용량)
 OFFLINE_LABEL = "받아 둔 공시만 사용 (인터넷 연결 없이)"
 QUEUE_STATES = ("대기", "분석 중", "분석 완료", "실패")
@@ -215,7 +238,8 @@ def _render_queue() -> None:
             value=llm_mode() != "real" or not os.environ.get("SEC_USER_AGENT"),
             key="queue_offline",
         )
-        n = min(len(pending), QUEUE_BATCH)
+        left = _manual_left()
+        n = min(len(pending), QUEUE_BATCH, left)
         if (
             st.button(
                 f"대기 {len(pending)}건 중 {n}건 분석 시작"
@@ -242,6 +266,7 @@ def _render_queue() -> None:
             f"이 버튼은 한 번에 최대 {QUEUE_BATCH}건씩 분석합니다. 남은 건은 다시 누르면 이어서 "
             f"분석합니다. '새 공시 가져오기'의 자동 분석은 하루 {daily_limit()}건까지입니다."
         )
+        _limit_note(left)
 
 
 def _new_meeting() -> None:
@@ -285,9 +310,12 @@ def _new_meeting() -> None:
         placeholder="예: AAPL",
         disabled=blocked,
     )
+    left = 0 if blocked else _manual_left()
+    _limit_note(left)
     if (
-        st.button("분석 시작", disabled=blocked or not query.strip(), key="real_start")
+        st.button("분석 시작", disabled=blocked or not query.strip() or left <= 0, key="real_start")
         and not blocked
+        and left > 0
     ):
         try:
             llm, llm_name = make_llm()

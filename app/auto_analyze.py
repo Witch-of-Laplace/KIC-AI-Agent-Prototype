@@ -58,6 +58,31 @@ def analyses_left(items: Iterable[QueueItem], limit: int, *, now: datetime | Non
     return max(0, limit - used)
 
 
+MANUAL_LIMIT_ENV = "KIC_MANUAL_ANALYZE_LIMIT"
+DEFAULT_MANUAL_LIMIT = 5
+
+
+def manual_limit() -> int:
+    """하루 실제 AI 분석 전체 한도 (티커 직접 분석·대기열 버튼이 지킨다). 틀린 값이면 0(막음)."""
+    raw = (os.environ.get(MANUAL_LIMIT_ENV) or "").strip()
+    if not raw:
+        return DEFAULT_MANUAL_LIMIT
+    try:
+        return max(0, int(raw))
+    except ValueError:
+        return 0
+
+
+def manual_left(runs: Iterable, limit: int, *, now: datetime | None = None) -> int:
+    """오늘(한국 시간) 더 시작할 수 있는 실제 AI 분석 수. 실패한 실행도 AI를 썼을 수 있어 센다.
+
+    실행 기록(DB)으로 세므로 서버를 다시 켜도 줄지 않는다. 자동 분석 실행도 함께 센다.
+    """
+    today = (now or datetime.now(UTC)).astimezone(KST).date()
+    used = sum(1 for r in runs if r.llm == "real" and r.started_at.astimezone(KST).date() == today)
+    return max(0, limit - used)
+
+
 BUNDLED_KIC_DIR = Path(__file__).resolve().parents[1] / "data" / "kic"
 
 
