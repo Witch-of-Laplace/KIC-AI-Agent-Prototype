@@ -4,7 +4,7 @@
 
 | 실행 방법 | 보이는 것 | 용도 |
 |---|---|---|
-| `streamlit run app/streamlit_app.py` (기본) | 실제 LLM 결과만: `data/demo_cache/*.json.gz` **9곳**(`AMZN·LLY·MRVL·MU·NVDA·ORCL·PANW·TSLA·WFC`, `#259·#271`). 열면 LLM 호출 없이 바로 승인·수정할 수 있고 새 분석 버튼은 안내 문구와 함께 잠긴 채 보인다 | 배포·시연 |
+| `streamlit run app/streamlit_app.py` (기본) | 실제 LLM 결과만: `data/demo_cache/*.json.gz` **9곳**(`AMZN·LLY·MRVL·MU·NVDA·ORCL·PANW·TSLA·WFC`, `#259·#271`). 열면 LLM 호출 없이 바로 승인·수정할 수 있고 새 분석 버튼은 안내 문구와 함께 잠긴 채 보인다(로컬 기본값. 공개 배포판은 Gemini로 실제 분석을 켜 두었다, 4절) | 배포·시연 |
 | `KIC_APP_LLM=real` | 위 + 새 주총 분석·다시 조사. **새 공시 가져오기**를 누르면 KIC 보유 종목의 새 위임장을 찾아 바로 분석한다 (실제 LLM 호출, 사전 점검 `python app/llm_mode.py`) | 운영 |
 | `KIC_APP_LLM=mock` | 가상 A사·B사 + Mock LLM (LLM·SEC·DB 없이 돈다). 실제 결과는 섞지 않는다 | 개발·테스트, 녹화 시나리오 1~5 |
 
@@ -46,11 +46,13 @@ Mock LLM으로 만든 나머지 실기업과 A·B사 결과는 배포에서 뺐�
 
 **배포 주소**: https://kic-ai-agent-voting-prototype.streamlit.app/ (2026-12-17 배포, `main` 기준. 로그인 없이 9곳 목록과 안건 열기 확인)
 
+2026-12-18부터 배포판은 Secrets에 `KIC_APP_LLM=real`, `LLM_BACKEND=gemini`, `GEMINI_API_KEY`, `SEC_USER_AGENT`를 넣어 실제 분석을 한다(OpenAI 결제가 안 돼 Gemini로 세 역할을 모두 돌린다, 4-3절 'Gemini로 켜기'). 같은 날 VISA(V)·MICRON 실시간 분석이 끝까지 돌았다.
+
 - 12시간 동안 접속이 없으면 잠든다. 심사 전에 한 번 열어 깨워 둔다
 - 관리(로그·Reboot·Settings): share.streamlit.io에서 workspace를 `witch-of-laplace`로 바꾼다. 저장소 쓰기 권한이 있는 두 사람 모두 가능하고, 새 배포는 저장소 주인만 한다
 - 저장소 이름·소유자를 바꾸면 앱 관리 권한이 끊기므로 바꾸지 않는다
 - `main`에 머지하면 몇 분 안에 다시 배포되지만, `src/` 코드는 앱이 켜질 때 읽은 것을 계속 쓴다. `src/`가 바뀐 배포 뒤에는 **Reboot**을 한 번 한다(안 하면 `unexpected keyword argument` 같은 오류가 난다)
-- 실제 분석을 켜려면 Secrets에 `KIC_APP_LLM`·키·`SEC_USER_AGENT`를 넣는다(4-3절). Anthropic·OpenAI 모두 구독과 별개로 **API 크레딧을 미리 충전**해야 한다(없으면 `credit balance is too low` 400 오류)
+- 실제 분석을 켜려면 Secrets에 `KIC_APP_LLM`·키·`SEC_USER_AGENT`를 넣는다(4-3절). API 경로(`api`)를 쓸 때는 Anthropic·OpenAI 모두 구독과 별개로 **API 크레딧을 미리 충전**해야 한다(없으면 `credit balance is too low` 400 오류). 지금 배포판은 Gemini를 쓴다
 
 저장소만으로 돈다: `app/requirements.txt`(검증한 버전 고정)와 커밋된 실제 LLM 결과 `data/demo_cache/`를 쓴다.
 환경 변수를 설정하지 않아도 된다. `KIC_DEMO_CACHE_DIR`(기본 `data/cache/demo/`)에 실제 LLM 결과가 더 있으면 함께 보인다.
@@ -59,7 +61,7 @@ Mock LLM으로 만든 나머지 실기업과 A·B사 결과는 배포에서 뺐�
 - [x] 이 PR 머지 후 `main` 기준으로 배포
 - [x] share.streamlit.io에 GitHub로 로그인하고 `Witch-of-Laplace` 조직 저장소 접근을 허용한다 (조직 소유자 승인이 필요할 수 있음)
 - [x] Create app → 저장소 `Witch-of-Laplace/KIC-AI-Agent-Prototype`, 브랜치 `main`, Main file `app/streamlit_app.py`, Advanced settings에서 Python 3.12
-- [x] Secrets는 로그인을 쓰지 않을 때 비워 둔다. `DATABASE_URL`·LLM API 키는 넣지 않는다. 선택적 OIDC 로그인을 켤 때만 아래 4-2절의 `[auth]` 블록을 넣는다(`redirect_uri`는 `https://<앱 주소>/oauth2callback`)
+- [x] Secrets는 로그인을 쓰지 않을 때 비워 둔다. `DATABASE_URL`은 넣지 않는다. LLM 변수는 실제 분석을 켤 때만 넣는다(지금 배포판: Gemini, 4절). 선택적 OIDC 로그인을 켤 때만 아래 4-2절의 `[auth]` 블록을 넣는다(`redirect_uri`는 `https://<앱 주소>/oauth2callback`)
 - [ ] 배포 후 확인: 목록에 번들 회사들이 보이고, 하나를 열어 안건을 저장하면 결정 이력에 뜬다
 - [x] 앱 공개 범위(공개 또는 심사위원 초대)를 정하고 URL을 #34 코멘트에 남긴다
 
@@ -140,7 +142,7 @@ server_metadata_url = "https://accounts.google.com/.well-known/openid-configurat
 
 ## 4-3. 배포 직전 실제 LLM 켜기·끄기·비용 주의 (#270)
 
-기본 배포 상태에서는 `KIC_APP_LLM`을 비워 두어 LLM 호출을 막는다(저장된 실제 분석 승인·수정만 가능). 실시간 분석이 필요할 때만 아래 순서로 켠다.
+로컬 기본값은 `KIC_APP_LLM`을 비워 두어 LLM 호출을 막는다(저장된 실제 분석 승인·수정만 가능). 공개 배포판은 아래 'Gemini로 켜기' 방식으로 켜 두었다. 실시간 분석이 필요할 때만 아래 순서로 켠다.
 
 1. **사전 점검 (LLM 호출 0회)**:
    ```bash
@@ -156,7 +158,7 @@ server_metadata_url = "https://accounts.google.com/.well-known/openid-configurat
    - 팀과 상의한 뒤 회사 **한 곳씩** 시험한다.
 3. **끄는 법**: `KIC_APP_LLM`을 비우거나 삭제하고 앱을 재시작하면 즉시 저장된 결과 열람·승인 전용으로 돌아간다(비용 0원). API 키도 함께 제거해 두면 더 안전하다.
 
-### Gemini로 켜기 (선택, 기본은 꺼짐)
+### Gemini로 켜기 (코드 기본은 꺼짐, 공개 배포판이 쓰는 방식)
 
 Anthropic·OpenAI 키 대신 Gemini 키 하나로 세 역할을 모두 돌린다. 위 켜는 순서에서 키 부분만 아래로 바꾼다.
 

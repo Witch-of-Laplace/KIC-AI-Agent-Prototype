@@ -42,7 +42,7 @@
 | 계층 | 쓰는 것 | 고른 이유 |
 |---|---|---|
 | **Core** | Python 3.12, Pydantic v2, PyYAML, 표준 라이브러리(`html.parser`, `urllib`, `concurrent.futures`) | 모든 블록의 입출력·체크포인트·LLM 응답을 하나의 Pydantic 모델로 검증합니다. 파서와 SEC 클라이언트는 표준 라이브러리로 만들어 설치 문제를 줄였습니다 |
-| **AI** | LangGraph, Anthropic(`claude-sonnet-5-5`)·OpenAI SDK, Claude Code CLI, 자체 하이브리드 검색(BM25 + 문자 3-gram, 선택적 dense) | LangGraph로 "다시 찾기·다시 쓰기" 반복과 사람 승인 대기(`interrupt()`)를 상태 머신으로 표현합니다. LLM은 `AgentLLMClient` 인터페이스 하나로 API·구독 CLI·Mock을 바꿔 끼우며, 한국어 재작성(`korean_text.py`)·실행 관측(`metering.py`)·0원 점검 CLI(`app/llm_mode.py`)를 둡니다 |
+| **AI** | LangGraph, Anthropic(`claude-sonnet-5-5`)·OpenAI SDK, Gemini REST(httpx, 공개 배포판), Claude Code CLI, 자체 하이브리드 검색(BM25 + 문자 3-gram, 선택적 dense) | LangGraph로 "다시 찾기·다시 쓰기" 반복과 사람 승인 대기(`interrupt()`)를 상태 머신으로 표현합니다. LLM은 `AgentLLMClient` 인터페이스 하나로 API·구독 CLI·Mock을 바꿔 끼우며, 한국어 재작성(`korean_text.py`)·실행 관측(`metering.py`)·0원 점검 CLI(`app/llm_mode.py`)를 둡니다 |
 | **저장소** | PostgreSQL 16 + pgvector, `langgraph-checkpoint-postgres`, 로컬 JSON/JSONL | `DATABASE_URL`이 있으면 Postgres, 없으면 로컬 파일을 씁니다. 감사 로그는 SHA-256 해시 체인(`audit_chain.py`)과 Postgres 트랜잭션 잠금(`pg_advisory_xact_lock`)으로 변조·분기를 막습니다 |
 | **UI·인프라** | Streamlit(메뉴 4개·한국어 초록), Authlib(선택적 OIDC 로그인), Docker Compose, uv, pytest, ruff, GitHub Actions(gitleaks·ruff·pytest) | 승인 화면·역할 분리·Tier 1 2인 결재·알림을 Python 하나로 구성하고, 공시 감지 워커(`app/queue_worker.py`)는 cron으로 돌립니다. CI가 비밀값·형식·1,067개 테스트를 매번 검사합니다 |
 
@@ -328,6 +328,7 @@ erDiagram
 | 항목 | 지금 | 이유 |
 |---|---|---|
 | 교차 감사 모델 | 구독 CLI로 돌릴 때는 GPT 감사를 Claude Opus로 대신함 (API 경로에는 GPT 자리 유지) | API 키 없이 실험하기 위해 |
+| 배포판 모델 | 공개 배포판(2026-12-18~)은 `LLM_BACKEND=gemini`로 초안·계획·종합 `gemini-4-neon`, 감사 `gemini-4-carbon`, 추출 `gemini-3.5-flash-lite`를 씀. 코드 기본은 꺼짐 | OpenAI 결제가 안 돼 키 하나로 세 역할을 돌림. 초안과 감사가 같은 회사 모델이라 이종 교차 검토가 약해짐 |
 | 공시 감지 | 13F·N-PX·외부 CSV를 로컬 JSON 대기열과 잠금 파일로 처리 | 대행사 실시간 피드와는 아직 연결하지 않음 |
 | 통이미지 표 | 본문 언급 없이 그림 한 장에만 있는 정보는 `None`으로 보류 | 그림 판독 플러그인 자리만 열어 둠 |
 | 투표 제출 | 하지 않음. CSV와 N-PX XML 초안만 만듦 | 제출 책임은 사람에게 있어야 하고, 대행사 업로드 양식은 공개돼 있지 않음 |

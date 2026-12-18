@@ -21,7 +21,7 @@
 
 ## 왜 필요한가
 
-- **AI가 자기 글을 스스로 검사하면 같은 실수를 반복합니다.** 그래서 초안(Claude Sonnet)과 다른 모델(기본 GPT, 구독 CLI 모드에서는 Claude Opus)이 감사합니다.
+- **AI가 자기 글을 스스로 검사하면 같은 실수를 반복합니다.** 그래서 초안(Claude Sonnet)과 다른 모델(기본 GPT, 구독 CLI 모드에서는 Claude Opus, 공개 배포판(`LLM_BACKEND=gemini`)에서는 `gemini-4-carbon`)이 감사합니다.
 - **무조건 다시 쓰라고 하면 고쳐지지 않습니다.** 숫자 오류는 다시 써도 같은 숫자를 낼 수 있어, 코드가 계산한 값을 넣어 줘야 고쳐집니다. 문제 종류마다 맞는 수리가 있습니다.
 - **끝없이 고치지 않습니다.** 재계획은 최대 2회, 풀리지 않으면 사람에게 넘깁니다.
 
@@ -57,7 +57,7 @@
 |---|---|
 | 노드 | `node_auditor`, `node_recalculate`, 분기 `route_after_audit` (`graph/agenda_graph.py`) |
 | LLM 호출 | `AgentLLMClient.audit_draft(...) -> AuditResult` |
-| 모델 (기본값) | GPT 슬롯(`gpt-4o`). `LLM_BACKEND=claude_cli`면 Claude Opus. 선택 옵션 `KIC_ROUTINE_TIER3_AUDITOR`를 켜면 평범한 Tier 3 찬성 초안(위험 신호·반대 샘플 없음)만 Sonnet으로 낮춤 (#150 Case B, 기본 꺼짐) |
+| 모델 (기본값) | GPT 슬롯(`gpt-4o`). `LLM_BACKEND=claude_cli`면 Claude Opus. 공개 배포판(`LLM_BACKEND=gemini`)에서는 `gemini-4-carbon`. 선택 옵션 `KIC_ROUTINE_TIER3_AUDITOR`를 켜면 평범한 Tier 3 찬성 초안(위험 신호·반대 샘플 없음)만 Sonnet으로 낮춤 (#150 Case B, 기본 꺼짐) |
 | 실패 종류 | `AuditFailureType`: missing_evidence, invalid_citation, numeric_error, contradiction, rule_conflict, low_confidence |
 | 수리 경로 | `RepairAction`: accept, replan_search, recalculate, redraft, escalate_tier1 |
 
