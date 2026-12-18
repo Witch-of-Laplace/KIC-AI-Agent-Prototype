@@ -96,3 +96,27 @@ def test_llm_abstract_is_checked_before_shown(written: str, shown: bool) -> None
     draft = res.selected_draft.model_copy(update={"abstract_ko": written})
     text = agenda_abstract(res.model_copy(update={"selected_draft": draft}))
     assert (text == written.strip()) is shown
+
+
+@pytest.mark.parametrize(
+    ("title", "expected"),
+    [
+        ("Election of Directors", "이사 선임을 묻는 안건입니다."),
+        ("Election of Director", "이사 선임을 묻는 안건입니다."),
+        ("Election of Director: Jane Doe", "이사 후보 Jane Doe의 선임을 묻는 안건입니다."),
+    ],
+)
+def test_director_title_without_name_does_not_leak_suffix(title: str, expected: str) -> None:
+    res = _results("MRVL")["1C"]
+    agenda = res.agenda.model_copy(
+        update={"title": title, "extracted_facts": {}, "management_rec": None}
+    )
+    bare = res.model_copy(
+        update={
+            "agenda": agenda,
+            "selected_draft": res.selected_draft.model_copy(update={"abstract_ko": None}),
+        }
+    )
+    text = agenda_abstract(bare)
+    assert text.startswith(expected), text
+    assert "후보 s" not in text

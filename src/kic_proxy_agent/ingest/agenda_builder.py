@@ -720,9 +720,7 @@ def build_agendas(
             vote, rec = None, {**rec, "vote": None}
         if vote is None:
             why = "FOR/AGAINST 아님" if rec else "문장 없음"
-            out.warnings.append(
-                f"Proposal {num} ({sec.doc_id}) 이사회 권고 {why} — 권고 없음(None)"
-            )
+            out.warnings.append(f"Proposal {num} ({sec.doc_id}) 이사회 권고 {why} — 권고 없음")
         facts: dict[str, Any] = {"proposal_kind": pkind, "board_recommendation": rec}
         base: dict[str, Any] = {
             "title": _prop_title(prop),
@@ -822,7 +820,7 @@ def _add_unnumbered_say_on_pay(
         + ("" if num else " (번호 미확인)")
     )
     if vote is None:
-        out.warnings.append(f"say-on-pay ({sec.doc_id}) 이사회 권고 없음 — 권고 없음(None)")
+        out.warnings.append(f"say-on-pay ({sec.doc_id}) 이사회 권고 없음 — 권고 없음")
     item = add(
         title=title or (sec.heading if _only_say_on_pay(sec.heading) else sentence[:150]),
         agenda_type=AgendaType.SAY_ON_PAY,

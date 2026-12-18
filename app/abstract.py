@@ -97,7 +97,9 @@ def _clean_title(title: str) -> str:
 
 def _director(agenda: AgendaItem) -> str:
     f = agenda.extracted_facts
-    name = f.get("director_name") or re.sub(r"^Election of Director:?\s*", "", agenda.title)
+    # "Election of Directors"처럼 후보 이름이 없는 제목에서 "s"를 이름으로 읽지 않는다
+    titled = re.match(r"^Election of Director\s*:\s*(\S.*)$", agenda.title.strip())
+    name = f.get("director_name") or (titled.group(1).strip() if titled else None)
     roles = []
     if f.get("is_active_ceo") is True:
         roles.append("현직 CEO")
@@ -107,7 +109,7 @@ def _director(agenda: AgendaItem) -> str:
         roles.append("보수위원장")
     elif f.get("is_comp_committee_member") is True:
         roles.append("보수위원")
-    out = f"이사 후보 {name}의 선임을 묻는 안건입니다."
+    out = f"이사 후보 {name}의 선임을 묻는 안건입니다." if name else "이사 선임을 묻는 안건입니다."
     boards = _num(f.get("outside_boards"))
     if roles and boards:
         out += f" {'·'.join(roles)}이며 다른 상장사 {boards:g}곳의 이사를 겸직합니다."

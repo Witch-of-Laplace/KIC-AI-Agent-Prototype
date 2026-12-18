@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import json
+import re
 from functools import lru_cache
 from pathlib import Path
 
@@ -22,9 +23,13 @@ def _table() -> dict[str, str]:
         return {}
 
 
+# LLM이 내부 경고 문구를 옮겨 쓴 "권고 없음(None)"의 파이썬 값 표기를 화면에서 뺀다
+_NONE_TAG = re.compile(r"(?<=[가-힣])\s*\(None\)")
+
+
 def korean(text: str) -> str:
     """번역이 있으면 한국어, 없으면 그대로."""
-    return _table().get(text, text)
+    return _NONE_TAG.sub("", _table().get(text, text))
 
 
 def english_original(texts: list[str]) -> list[str]:
