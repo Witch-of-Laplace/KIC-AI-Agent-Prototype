@@ -44,7 +44,7 @@ from korean import english_original, korean
 from langgraph.types import Command
 from llm_mode import NoLLM, llm_mode, make_llm, runtime_dir
 from real_jobs import Job, JobBoard, queue_job, run_direct_job, run_queue
-from saved_results import SavedMeeting, saved_meetings
+from saved_results import SavedMeeting, is_stale_adoption, saved_meetings
 from streamlit.errors import StreamlitSecretNotFoundError
 from theme import CSS
 from ui_text import (
@@ -848,6 +848,8 @@ def _open_saved(graph, saved: SavedMeeting) -> None:
     try:
         # 다른 창에서 먼저 열었으면 그 실행을 연다 (같은 주총의 결정이 두 실행으로 갈리지 않게)
         for r in _runs():
+            if is_stale_adoption(r, [saved]):
+                continue  # 번들이 새로 바뀌었다: 새 번들로 연다
             if r.meeting_id == saved.record.meeting_id and not r.error and r.agenda_total:
                 _open_run(graph, r)
                 return
@@ -1089,9 +1091,10 @@ def _render_inbox(graph) -> None:
     _running_jobs()
     _render_queue()
 
-    runs = _runs()
+    all_saved = _saved()
+    runs = [r for r in _runs() if not is_stale_adoption(r, all_saved)]
     started = {r.meeting_id for r in runs if not r.error and r.agenda_total}
-    saved = {s.record.thread_id: s for s in _saved() if s.record.meeting_id not in started}
+    saved = {s.record.thread_id: s for s in all_saved if s.record.meeting_id not in started}
     latest = inbox([*runs, *(s.record for s in saved.values())])
     failed = [r for r in latest if r.error]
     todo = [r for r in latest if not r.error and not r.finished]
