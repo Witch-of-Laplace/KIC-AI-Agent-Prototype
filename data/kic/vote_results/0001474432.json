@@ -1,0 +1,81 @@
+{
+ "results": [
+  {
+   "cik": "0001474432",
+   "meeting_date": "2026-06-10",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "2. Stockholders ratified the appointment of Deloitte & Touche LLP as Everpure’s independent registered public accounting firm for the fiscal year ending January 31, 2027. The voting results were as follows:",
+   "votes_for": 301163053,
+   "votes_against": 2215834,
+   "abstentions": 1540767,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001474432-26-000066",
+   "source_section": "Item 5.07 table[7]"
+  },
+  {
+   "cik": "0001474432",
+   "meeting_date": "2026-06-10",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "3. Stockholders approved, on an advisory basis, the compensation of Everpure’s named executive officers, as described in the definitive proxy statement. The voting results were as follows:",
+   "votes_for": 232565874,
+   "votes_against": 24698847,
+   "abstentions": 4931257,
+   "broker_non_votes": 42723676,
+   "source_accession_number": "0001474432-26-000066",
+   "source_section": "Item 5.07 table[8]"
+  },
+  {
+   "cik": "0001474432",
+   "meeting_date": "2025-06-11",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "2. Stockholders ratified the appointment of Deloitte & Touche LLP as Pure’s independent registered public accounting firm for the fiscal year ending February 1, 2026. The voting results were as follows:",
+   "votes_for": 296559250,
+   "votes_against": 6964595,
+   "abstentions": 449926,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001474432-25-000022",
+   "source_section": "Item 5.07 table[7]"
+  },
+  {
+   "cik": "0001474432",
+   "meeting_date": "2025-06-11",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "3. Stockholders approved, on an advisory basis, the compensation of Pure’s named executive officers, as described in the definitive proxy statement. The voting results were as follows:",
+   "votes_for": 192386955,
+   "votes_against": 70439479,
+   "abstentions": 518133,
+   "broker_non_votes": 40629204,
+   "source_accession_number": "0001474432-25-000022",
+   "source_section": "Item 5.07 table[8]"
+  },
+  {
+   "cik": "0001474432",
+   "meeting_date": "2024-06-12",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "2. Stockholders ratified the appointment of Deloitte & Touche LLP as Pure’s independent registered public accounting firm for the fiscal year ending February 2, 2025. The voting results were as follows:",
+   "votes_for": 294153730,
+   "votes_against": 6665874,
+   "abstentions": 220755,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001628280-24-028299",
+   "source_section": "Item 5.07 table[7]"
+  },
+  {
+   "cik": "0001474432",
+   "meeting_date": "2024-06-12",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "3. Stockholders did not approve, on an advisory basis, the compensation of Pure’s named executive officers, as described in the definitive proxy statement. The voting results were as follows:",
+   "votes_for": 106981484,
+   "votes_against": 157044215,
+   "abstentions": 272366,
+   "broker_non_votes": 36742294,
+   "source_accession_number": "0001628280-24-028299",
+   "source_section": "Item 5.07 table[8]"
+  }
+ ],
+ "skipped": [
+  "0001474432-26-000066 Item 5.07 table[6]: 이름 행 3개 (이사 후보별 등)",
+  "0001474432-25-000022 Item 5.07 table[6]: 이름 행 4개 (이사 후보별 등)",
+  "0001628280-24-028299 Item 5.07 table[6]: 이름 행 3개 (이사 후보별 등)"
+ ]
+}

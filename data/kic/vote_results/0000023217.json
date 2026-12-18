@@ -1,0 +1,105 @@
+{
+ "results": [
+  {
+   "cik": "0000023217",
+   "meeting_date": "2026-09-23",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "2. Advisory Vote to Approve Named Executive Officer Compensation ​ The Company’s shareholders approved, on a non-binding, advisory basis, the Company’s named executive officer compensation, commonly referred to as a “Say-on-Pay” vote. The voting results were as follows: ​",
+   "votes_for": 146934886,
+   "votes_against": 142473328,
+   "abstentions": 2540018,
+   "broker_non_votes": 92362465,
+   "source_accession_number": "0000023217-26-000047",
+   "source_section": "Item 5.07 table[6]"
+  },
+  {
+   "cik": "0000023217",
+   "meeting_date": "2026-09-23",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "3. Ratification of the Appointment of KPMG LLP as the Company’s Independent Auditor for Fiscal 2027 ​ The Company’s shareholders voted to ratify the appointment of KPMG LLP as the Company’s independent auditor for fiscal 2027. The voting results were as follows: ​",
+   "votes_for": 374109142,
+   "votes_against": 8902178,
+   "abstentions": 1299377,
+   "broker_non_votes": 0,
+   "source_accession_number": "0000023217-26-000047",
+   "source_section": "Item 5.07 table[8]"
+  },
+  {
+   "cik": "0000023217",
+   "meeting_date": "2026-09-23",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "4. Shareholder Proposal to Limit Board Authority to Issue “Blank-Check” Preferred Stock ​ The Company’s shareholders voted to approve the shareholder proposal requesting that the Board adopt a policy restricting “blank-check” preferred stock distributions. The voting results were as follows: ​",
+   "votes_for": 178684044,
+   "votes_against": 110924886,
+   "abstentions": 2339302,
+   "broker_non_votes": 92362465,
+   "source_accession_number": "0000023217-26-000047",
+   "source_section": "Item 5.07 table[10]"
+  },
+  {
+   "cik": "0000023217",
+   "meeting_date": "2025-09-17",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "​ 2.Advisory Vote to Approve Named Executive Officer Compensation ​ The Company’s shareholders did not approve, on a non-binding, advisory basis, the Company’s named executive officer compensation. The voting results were as follows: ​",
+   "votes_for": 321898549,
+   "votes_against": 40919490,
+   "abstentions": 1374667,
+   "broker_non_votes": 54529577,
+   "source_accession_number": "0000023217-25-000073",
+   "source_section": "Item 5.07 table[4]"
+  },
+  {
+   "cik": "0000023217",
+   "meeting_date": "2025-09-17",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "​ 3.Ratification of the Appointment of KPMG LLP as the Company’s Independent Auditor for Fiscal 2026 ​ The Company’s shareholders voted to ratify the appointment of KPMG LLP as the Company’s independent auditor for fiscal 2026. The voting results were as follows: ​",
+   "votes_for": 396411569,
+   "votes_against": 21145769,
+   "abstentions": 1164945,
+   "broker_non_votes": 0,
+   "source_accession_number": "0000023217-25-000073",
+   "source_section": "Item 5.07 table[5]"
+  },
+  {
+   "cik": "0000023217",
+   "meeting_date": "2024-09-18",
+   "agenda_type": "other",
+   "proposal_desc": "2. Approval of an amendment to the Company’s Certificate of Incorporation to provide for officer exculpation ​ The Company’s shareholders voted to approve the amendment to the Company’s Certificate of Incorporation to provide for officer exculpation. The voting results were as follows: ​",
+   "votes_for": 333756365,
+   "votes_against": 38966380,
+   "abstentions": 1324981,
+   "broker_non_votes": 49066884,
+   "source_accession_number": "0001558370-24-012964",
+   "source_section": "Item 5.07 table[4]"
+  },
+  {
+   "cik": "0000023217",
+   "meeting_date": "2024-09-18",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "​ 3.Advisory Vote to Approve Named Executive Officer Compensation ​ The Company’s shareholders did not approve, on a non-binding, advisory basis, the Company’s named executive officer compensation. The voting results were as follows: ​",
+   "votes_for": 166656287,
+   "votes_against": 206154506,
+   "abstentions": 1236933,
+   "broker_non_votes": 49066884,
+   "source_accession_number": "0001558370-24-012964",
+   "source_section": "Item 5.07 table[5]"
+  },
+  {
+   "cik": "0000023217",
+   "meeting_date": "2024-09-18",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "​ ​ 4.Ratification of the Appointment of KPMG LLP as the Company’s Independent Auditor for Fiscal 2025 ​ The Company’s shareholders voted to ratify the appointment of KPMG LLP as the Company’s independent auditor for fiscal 2025. The voting results were as follows: ​ ​",
+   "votes_for": 415670261,
+   "votes_against": 6799550,
+   "abstentions": 664799,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001558370-24-012964",
+   "source_section": "Item 5.07 table[6]"
+  }
+ ],
+ "skipped": [
+  "0000023217-26-000047 Item 5.07 table[4]: 이름 행 11개 (이사 후보별 등)",
+  "0000023217-25-000073 Item 5.07 table[3]: 이름 행 10개 (이사 후보별 등)",
+  "0001558370-24-012964 Item 5.07 table[3]: 이름 행 11개 (이사 후보별 등)"
+ ]
+}

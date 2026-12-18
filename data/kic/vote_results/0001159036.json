@@ -1,0 +1,71 @@
+{
+ "results": [
+  {
+   "cik": "0001159036",
+   "meeting_date": "2026-05-05",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal 2: The advisory vote on the compensation of the Company's named executive officers was as follows:",
+   "votes_for": 84682518,
+   "votes_against": 9311426,
+   "abstentions": 255081,
+   "broker_non_votes": 9889219,
+   "source_accession_number": "0001159036-26-000057",
+   "source_section": "Item 5.07 table[6]"
+  },
+  {
+   "cik": "0001159036",
+   "meeting_date": "2025-05-01",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal 2: The advisory vote on the compensation of the Company's named executive officers was as follows:",
+   "votes_for": 98252464,
+   "votes_against": 3966034,
+   "abstentions": 168127,
+   "broker_non_votes": 10380378,
+   "source_accession_number": "0001159036-25-000022",
+   "source_section": "Item 5.07 table[6]"
+  },
+  {
+   "cik": "0001159036",
+   "meeting_date": "2024-04-25",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal 2: The advisory vote on the compensation of the Company’s named executive officers was as follows:",
+   "votes_for": 102860435,
+   "votes_against": 2190603,
+   "abstentions": 247626,
+   "broker_non_votes": 10383116,
+   "source_accession_number": "0001159036-24-000031",
+   "source_section": "Item 5.07 table[6]"
+  },
+  {
+   "cik": "0001159036",
+   "meeting_date": "2024-04-25",
+   "agenda_type": "other",
+   "proposal_desc": "Proposal 3: The vote on a proposal to approve an amendment to the Company’s Amended and Restated Certificate of Incorporation to reflect Delaware law provisions regarding exculpation of officers was as follows:",
+   "votes_for": 91512252,
+   "votes_against": 13612616,
+   "abstentions": 173796,
+   "broker_non_votes": 10383116,
+   "source_accession_number": "0001159036-24-000031",
+   "source_section": "Item 5.07 table[7]"
+  },
+  {
+   "cik": "0001159036",
+   "meeting_date": "2024-04-25",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal 4: The vote on a proposal to ratify the selection of Ernst & Young LLP as the Company’s independent registered public accounting firm for the fiscal year ending December 31, 2024 was as follows:",
+   "votes_for": 114912469,
+   "votes_against": 647868,
+   "abstentions": 121443,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001159036-24-000031",
+   "source_section": "Item 5.07 table[8]"
+  }
+ ],
+ "skipped": [
+  "0001159036-26-000057 Item 5.07 table[5]: 이름 행 2개 (이사 후보별 등)",
+  "0001159036-26-000057 Item 5.07 table[7]: 값 행 해석 불가 ['103,197,579', '849,433', '91,232', '---'] (머리행 ['votes_for', 'votes_against', 'abstentions', 'broker_non_votes'])",
+  "0001159036-25-000022 Item 5.07 table[5]: 이름 행 2개 (이사 후보별 등)",
+  "0001159036-25-000022 Item 5.07 table[7]: 값 행 해석 불가 ['112,028,211', '659,976', '78,816', '---'] (머리행 ['votes_for', 'votes_against', 'abstentions', 'broker_non_votes'])",
+  "0001159036-24-000031 Item 5.07 table[5]: 이름 행 2개 (이사 후보별 등)"
+ ]
+}

@@ -1,0 +1,105 @@
+{
+ "results": [
+  {
+   "cik": "0000868857",
+   "meeting_date": "2026-03-03",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal 2: Stockholders ratified the selection of Ernst & Young LLP as the Company’s independent registered public accounting firm for the fiscal year ending September 30, 2026:",
+   "votes_for": 104855634,
+   "votes_against": 9895013,
+   "abstentions": 147404,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001104659-26-024108",
+   "source_section": "Item 5.07 table[4]"
+  },
+  {
+   "cik": "0000868857",
+   "meeting_date": "2026-03-03",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal 3: Stockholders approved the Company’s executive compensation, on an advisory basis:",
+   "votes_for": 99148941,
+   "votes_against": 6964071,
+   "abstentions": 343847,
+   "broker_non_votes": 8441192,
+   "source_accession_number": "0001104659-26-024108",
+   "source_section": "Item 5.07 table[5]"
+  },
+  {
+   "cik": "0000868857",
+   "meeting_date": "2025-02-28",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal 2: Stockholders ratified the selection of Ernst & Young LLP as the Company’s independent registered public accounting firm for the fiscal year ending September 30, 2025:",
+   "votes_for": 115318651,
+   "votes_against": 6816866,
+   "abstentions": 261629,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001104659-25-019116",
+   "source_section": "Item 5.07 table[4]"
+  },
+  {
+   "cik": "0000868857",
+   "meeting_date": "2025-02-28",
+   "agenda_type": "other",
+   "proposal_desc": "Proposal 3: Stockholders approved an amendment to the Company’s Amended and Restated Certificate of Incorporation to update the exculpation provision under the Delaware General Corporation Law:",
+   "votes_for": 100023412,
+   "votes_against": 13379091,
+   "abstentions": 252250,
+   "broker_non_votes": 8742393,
+   "source_accession_number": "0001104659-25-019116",
+   "source_section": "Item 5.07 table[5]"
+  },
+  {
+   "cik": "0000868857",
+   "meeting_date": "2025-02-28",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal 4: Stockholders approved the Company’s executive compensation, on an advisory basis:",
+   "votes_for": 106936948,
+   "votes_against": 6427193,
+   "abstentions": 290612,
+   "broker_non_votes": 8742393,
+   "source_accession_number": "0001104659-25-019116",
+   "source_section": "Item 5.07 table[6]"
+  },
+  {
+   "cik": "0000868857",
+   "meeting_date": "2025-02-28",
+   "agenda_type": "other",
+   "proposal_desc": "Proposal 5: Stockholders did not approve the proposal regarding the ratification of severance compensation:",
+   "votes_for": 6754918,
+   "votes_against": 106421857,
+   "abstentions": 477978,
+   "broker_non_votes": 8742393,
+   "source_accession_number": "0001104659-25-019116",
+   "source_section": "Item 5.07 table[7]"
+  },
+  {
+   "cik": "0000868857",
+   "meeting_date": "2024-03-19",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal 2: Stockholders ratified the selection of Ernst & Young LLP as the Company’s independent registered public accounting firm for the fiscal year ending September 30, 2024:",
+   "votes_for": 119151753,
+   "votes_against": 6067317,
+   "abstentions": 155270,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001104659-24-036197",
+   "source_section": "Item 5.07 table[4]"
+  },
+  {
+   "cik": "0000868857",
+   "meeting_date": "2024-03-19",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal 3: Stockholders approved the Company’s executive compensation, on an advisory basis:",
+   "votes_for": 110983342,
+   "votes_against": 5040412,
+   "abstentions": 237165,
+   "broker_non_votes": 9113421,
+   "source_accession_number": "0001104659-24-036197",
+   "source_section": "Item 5.07 table[5]"
+  }
+ ],
+ "skipped": [
+  "0001104659-26-024108 Item 5.07 table[3]: 이름 행 8개 (이사 후보별 등)",
+  "0001104659-25-019116 Item 5.07 table[3]: 이름 행 8개 (이사 후보별 등)",
+  "0001104659-24-036197 Item 5.07 table[3]: 이름 행 9개 (이사 후보별 등)"
+ ]
+}

@@ -1,0 +1,96 @@
+{
+ "results": [
+  {
+   "cik": "0001664703",
+   "meeting_date": "2026-05-21",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal 2 was to approve, on an advisory basis, the compensation of the Company’s named executive officers for fiscal year 2025, as described in the Proxy Statement. This proposal was approved.",
+   "votes_for": 180455738,
+   "votes_against": 6518825,
+   "abstentions": 446996,
+   "broker_non_votes": 42177465,
+   "source_accession_number": "0001628280-26-038451",
+   "source_section": "Item 5.07 table[3]"
+  },
+  {
+   "cik": "0001664703",
+   "meeting_date": "2026-05-21",
+   "agenda_type": "other",
+   "proposal_desc": "Proposal 4 was to approve an amendment to the Company’s Restated Certificate of Incorporation to provide for officer exculpation as permitted by Delaware law. This proposal was approved.",
+   "votes_for": 170410922,
+   "votes_against": 16646628,
+   "abstentions": 364009,
+   "broker_non_votes": 42177465,
+   "source_accession_number": "0001628280-26-038451",
+   "source_section": "Item 5.07 table[5]"
+  },
+  {
+   "cik": "0001664703",
+   "meeting_date": "2025-05-14",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal 2 was to approve, on an advisory basis, the compensation of the Company’s named executive officers for fiscal year 2024, as described in the Company’s 2025 Proxy Statement. This proposal was approved.",
+   "votes_for": 96604726,
+   "votes_against": 58902183,
+   "abstentions": 277935,
+   "broker_non_votes": 35198180,
+   "source_accession_number": "0001628280-25-026358",
+   "source_section": "Item 5.07 table[3]"
+  },
+  {
+   "cik": "0001664703",
+   "meeting_date": "2025-05-14",
+   "agenda_type": "other",
+   "proposal_desc": "Proposal 4 was to approve an amendment to the Company’s restated certificate of incorporation to add officer exculpation provisions and eliminate outdated references to our Class B common stock. This proposal was not approved because the proposal required the affirmative vote of at least two-thirds ",
+   "votes_for": 140082245,
+   "votes_against": 15331081,
+   "abstentions": 371518,
+   "broker_non_votes": 35198180,
+   "source_accession_number": "0001628280-25-026358",
+   "source_section": "Item 5.07 table[5]"
+  },
+  {
+   "cik": "0001664703",
+   "meeting_date": "2024-05-07",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal 2 was to approve, on an advisory basis, the compensation of the Company’s named executive officers for fiscal year 2023, as described in the Company’s 2024 Proxy Statement. This proposal was approved.",
+   "votes_for": 130129069,
+   "votes_against": 11396781,
+   "abstentions": 277090,
+   "broker_non_votes": 36617644,
+   "source_accession_number": "0001628280-24-022613",
+   "source_section": "Item 5.07 table[3]"
+  },
+  {
+   "cik": "0001664703",
+   "meeting_date": "2024-05-07",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal 3 was to ratify the appointment of Deloitte & Touche LLP as the Company’s independent registered public accounting firm for the fiscal year ending December 31, 2024. This proposal was approved.",
+   "votes_for": 177933415,
+   "votes_against": 323321,
+   "abstentions": 163848,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001628280-24-022613",
+   "source_section": "Item 5.07 table[4]"
+  },
+  {
+   "cik": "0001664703",
+   "meeting_date": "2024-05-07",
+   "agenda_type": "other",
+   "proposal_desc": "Proposal 4 was to approve an amendment to the Company’s restated certificate of incorporation to add officer exculpation provisions and eliminate outdated references to our Class B common stock. This proposal was not approved because the proposal required the affirmative vote of at least two-thirds ",
+   "votes_for": 133369579,
+   "votes_against": 8128544,
+   "abstentions": 304817,
+   "broker_non_votes": 36617644,
+   "source_accession_number": "0001628280-24-022613",
+   "source_section": "Item 5.07 table[5]"
+  }
+ ],
+ "skipped": [
+  "0001628280-26-038451 Item 5.07 table[2]: 이름 행 4개 (이사 후보별 등)",
+  "0001628280-26-038451 Item 5.07 table[4]: 값 행 해석 불가 ['229,281,657', '121,226', '196,141', '–––'] (머리행 ['votes_for', 'votes_against', 'abstentions', 'broker_non_votes'])",
+  "0001628280-26-038451 Item 5.07 table[6]: 값 행 해석 불가 ['229,109,304', '164,213', '325,507', '–––'] (머리행 ['votes_for', 'votes_against', 'abstentions', 'broker_non_votes'])",
+  "0001628280-25-026358 Item 5.07 table[2]: 이름 행 3개 (이사 후보별 등)",
+  "0001628280-25-026358 Item 5.07 table[4]: 값 행 해석 불가 ['190,745,233', '122,364', '115,427', '–––'] (머리행 ['votes_for', 'votes_against', 'abstentions', 'broker_non_votes'])",
+  "0001628280-24-022613 Item 5.07 table[2]: 이름 행 3개 (이사 후보별 등)"
+ ]
+}

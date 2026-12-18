@@ -1,0 +1,117 @@
+{
+ "results": [
+  {
+   "cik": "0001082554",
+   "meeting_date": "2026-06-26",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "2. An advisory resolution to approve executive compensation:",
+   "votes_for": 35152059,
+   "votes_against": 1048505,
+   "abstentions": 18313,
+   "broker_non_votes": 1194857,
+   "source_accession_number": "0001104659-26-078865",
+   "source_section": "Item 5.07 table[12]"
+  },
+  {
+   "cik": "0001082554",
+   "meeting_date": "2026-06-26",
+   "agenda_type": "other",
+   "proposal_desc": "3. Approval of the United Therapeutics Corporation 2026 Stock Incentive Plan:",
+   "votes_for": 25872075,
+   "votes_against": 10070290,
+   "abstentions": 276512,
+   "broker_non_votes": 1194857,
+   "source_accession_number": "0001104659-26-078865",
+   "source_section": "Item 5.07 table[14]"
+  },
+  {
+   "cik": "0001082554",
+   "meeting_date": "2026-06-26",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "4. Ratification of the appointment of Ernst & Young LLP as the Company’s independent registered public accounting firm for 2026:",
+   "votes_for": 35753887,
+   "votes_against": 1647415,
+   "abstentions": 12432,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001104659-26-078865",
+   "source_section": "Item 5.07 table[16]"
+  },
+  {
+   "cik": "0001082554",
+   "meeting_date": "2025-06-26",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "2. An advisory resolution to approve executive compensation:",
+   "votes_for": 38413776,
+   "votes_against": 1763712,
+   "abstentions": 29225,
+   "broker_non_votes": 1296357,
+   "source_accession_number": "0001104659-25-063287",
+   "source_section": "Item 5.07 table[14]"
+  },
+  {
+   "cik": "0001082554",
+   "meeting_date": "2025-06-26",
+   "agenda_type": "other",
+   "proposal_desc": "3. Approval of the amendment and restatement of the United Therapeutics Corporation Amended and Restated 2015 Stock Incentive Plan:",
+   "votes_for": 36901484,
+   "votes_against": 3277695,
+   "abstentions": 27534,
+   "broker_non_votes": 1296357,
+   "source_accession_number": "0001104659-25-063287",
+   "source_section": "Item 5.07 table[16]"
+  },
+  {
+   "cik": "0001082554",
+   "meeting_date": "2025-06-26",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "4. Ratification of the appointment of Ernst & Young LLP as the Company’s independent registered public accounting firm for 2025:",
+   "votes_for": 39345917,
+   "votes_against": 2142852,
+   "abstentions": 14301,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001104659-25-063287",
+   "source_section": "Item 5.07 table[18]"
+  },
+  {
+   "cik": "0001082554",
+   "meeting_date": "2024-06-26",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "2. An advisory resolution to approve executive compensation:",
+   "votes_for": 35662995,
+   "votes_against": 1974530,
+   "abstentions": 49327,
+   "broker_non_votes": 899233,
+   "source_accession_number": "0001104659-24-075375",
+   "source_section": "Item 5.07 table[16]"
+  },
+  {
+   "cik": "0001082554",
+   "meeting_date": "2024-06-26",
+   "agenda_type": "other",
+   "proposal_desc": "3. Approval of the amendment and restatement of the United Therapeutics Corporation Amended and Restated 2015 Stock Incentive Plan:",
+   "votes_for": 32982705,
+   "votes_against": 4663248,
+   "abstentions": 40899,
+   "broker_non_votes": 899233,
+   "source_accession_number": "0001104659-24-075375",
+   "source_section": "Item 5.07 table[18]"
+  },
+  {
+   "cik": "0001082554",
+   "meeting_date": "2024-06-26",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "4. Ratification of the appointment of Ernst & Young LLP as the Company’s independent registered public accounting firm for 2024:",
+   "votes_for": 37189791,
+   "votes_against": 1373453,
+   "abstentions": 22841,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001104659-24-075375",
+   "source_section": "Item 5.07 table[20]"
+  }
+ ],
+ "skipped": [
+  "0001104659-26-078865 Item 5.07 table[10]: 이름 행 12개 (이사 후보별 등)",
+  "0001104659-25-063287 Item 5.07 table[11]: 이름 행 12개 (이사 후보별 등)",
+  "0001104659-24-075375 Item 5.07 table[14]: 이름 행 12개 (이사 후보별 등)"
+ ]
+}

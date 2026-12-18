@@ -1,0 +1,129 @@
+{
+ "results": [
+  {
+   "cik": "0000878927",
+   "meeting_date": "2026-05-20",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal 2 – Approval, on an Advisory Basis, of the Compensation of the Company’s Named Executive Officers The compensation of the Company’s named executive officers was approved, on an advisory basis, by the shareholders based on the following vote:",
+   "votes_for": 184208910,
+   "votes_against": 6104470,
+   "abstentions": 76106,
+   "broker_non_votes": 4326861,
+   "source_accession_number": "0000878927-26-000013",
+   "source_section": "Item 5.07 table[4]"
+  },
+  {
+   "cik": "0000878927",
+   "meeting_date": "2026-05-20",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal 3 – Ratification of the Appointment of the Company’s Independent Registered Public Accounting Firm The ratification of the appointment of Ernst & Young LLP as the Company’s independent registered public accounting firm for the year ending December 31, 2026 was approved by the shareholders b",
+   "votes_for": 188612780,
+   "votes_against": 6044992,
+   "abstentions": 58575,
+   "broker_non_votes": 0,
+   "source_accession_number": "0000878927-26-000013",
+   "source_section": "Item 5.07 table[5]"
+  },
+  {
+   "cik": "0000878927",
+   "meeting_date": "2025-05-21",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal 2 – Approval, on an Advisory Basis, of the Compensation of the Company's Named Executive Officers The compensation of the Company’s named executive officers was approved, on an advisory basis, by the shareholders based on the following vote:",
+   "votes_for": 172792798,
+   "votes_against": 10186827,
+   "abstentions": 119408,
+   "broker_non_votes": 4885833,
+   "source_accession_number": "0000950170-25-076120",
+   "source_section": "Item 5.07 table[4]"
+  },
+  {
+   "cik": "0000878927",
+   "meeting_date": "2025-05-21",
+   "agenda_type": "other",
+   "proposal_desc": "Proposal 3 – Approval of the Old Dominion Freight Line, Inc. 2025 Stock Incentive Plan The Plan was approved by the shareholders based on the following vote:",
+   "votes_for": 176133661,
+   "votes_against": 6898454,
+   "abstentions": 66918,
+   "broker_non_votes": 4885833,
+   "source_accession_number": "0000950170-25-076120",
+   "source_section": "Item 5.07 table[5]"
+  },
+  {
+   "cik": "0000878927",
+   "meeting_date": "2025-05-21",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal 4 – Ratification of the Appointment of the Company’s Independent Registered Public Accounting Firm The ratification of the appointment of Ernst & Young LLP as the Company’s independent registered public accounting firm for the year ending December 31, 2025 was approved by the shareholders b",
+   "votes_for": 178191945,
+   "votes_against": 9711956,
+   "abstentions": 80965,
+   "broker_non_votes": 0,
+   "source_accession_number": "0000950170-25-076120",
+   "source_section": "Item 5.07 table[6]"
+  },
+  {
+   "cik": "0000878927",
+   "meeting_date": "2025-05-21",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "Proposal 5 – Shareholder Proposal A shareholder proposal regarding emission reduction targets was not approved by the shareholders based on the following vote:",
+   "votes_for": 27731468,
+   "votes_against": 154195082,
+   "abstentions": 1172483,
+   "broker_non_votes": 4885833,
+   "source_accession_number": "0000950170-25-076120",
+   "source_section": "Item 5.07 table[7]"
+  },
+  {
+   "cik": "0000878927",
+   "meeting_date": "2024-05-15",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal 2 – Approval, on an Advisory Basis, of the Compensation of the Company's Named Executive Officers The compensation of the Company’s named executive officers was approved, on an advisory basis, by the shareholders based on the following vote:",
+   "votes_for": 94432207,
+   "votes_against": 3092241,
+   "abstentions": 75326,
+   "broker_non_votes": 2725398,
+   "source_accession_number": "0000950170-24-062139",
+   "source_section": "Item 5.07 table[4]"
+  },
+  {
+   "cik": "0000878927",
+   "meeting_date": "2024-05-15",
+   "agenda_type": "other",
+   "proposal_desc": "Proposal 3 – Approval of an Amendment to the Company’s Amended and Restated Articles of Incorporation to Increase the Number of Authorized Shares of the Company’s Common Stock The amendment to the Company’s Amended and Restated Articles of Incorporation to increase the number of authorized shares of",
+   "votes_for": 97224417,
+   "votes_against": 3075641,
+   "abstentions": 25114,
+   "broker_non_votes": 0,
+   "source_accession_number": "0000950170-24-062139",
+   "source_section": "Item 5.07 table[5]"
+  },
+  {
+   "cik": "0000878927",
+   "meeting_date": "2024-05-15",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal 4 – Ratification of the Appointment of the Company’s Independent Registered Public Accounting Firm The ratification of the appointment of Ernst & Young LLP as the Company’s independent registered public accounting firm for the year ending December 31, 2024 was approved by the shareholders b",
+   "votes_for": 96791415,
+   "votes_against": 3482856,
+   "abstentions": 50901,
+   "broker_non_votes": 0,
+   "source_accession_number": "0000950170-24-062139",
+   "source_section": "Item 5.07 table[6]"
+  },
+  {
+   "cik": "0000878927",
+   "meeting_date": "2024-05-15",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "Proposal 5 – Shareholder Proposal A shareholder proposal regarding greenhouse gas reduction targets was not approved by the shareholders based on the following vote:",
+   "votes_for": 23760668,
+   "votes_against": 73487605,
+   "abstentions": 351501,
+   "broker_non_votes": 2725398,
+   "source_accession_number": "0000950170-24-062139",
+   "source_section": "Item 5.07 table[7]"
+  }
+ ],
+ "skipped": [
+  "0000878927-26-000013 Item 5.07 table[3]: 이름 행 12개 (이사 후보별 등)",
+  "0000950170-25-076120 Item 5.07 table[3]: 이름 행 12개 (이사 후보별 등)",
+  "0000950170-24-062139 Item 5.07 table[3]: 이름 행 12개 (이사 후보별 등)"
+ ]
+}

@@ -1,0 +1,57 @@
+{
+ "results": [
+  {
+   "cik": "0001283699",
+   "meeting_date": "2026-06-16",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal 2 – Ratification of the Appointment of Deloitte & Touche LLP. The appointment of Deloitte & Touche LLP as the Company’s independent registered public accounting firm for the Company’s fiscal year ending December 31, 2026 was ratified by the votes set forth below:",
+   "votes_for": 1024896937,
+   "votes_against": 460461,
+   "abstentions": 954018,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001193125-26-275787",
+   "source_section": "Item 5.07 table[11]"
+  },
+  {
+   "cik": "0001283699",
+   "meeting_date": "2026-06-16",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal 3 – Advisory Vote to Approve the Compensation Provided to the Company’s Named Executive Officers for 2025. The compensation provided to the Company’s named executive officers for 2025 was approved by an advisory vote, as set forth below:",
+   "votes_for": 723426378,
+   "votes_against": 263459102,
+   "abstentions": 530999,
+   "broker_non_votes": 38894937,
+   "source_accession_number": "0001193125-26-275787",
+   "source_section": "Item 5.07 table[12]"
+  },
+  {
+   "cik": "0001283699",
+   "meeting_date": "2025-06-06",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal 2 – Ratification of the Appointment of Deloitte & Touche LLP. The appointment of Deloitte & Touche LLP as the Company’s independent registered public accounting firm for the Company’s fiscal year ending December 31, 2025 was ratified by the votes set forth below:",
+   "votes_for": 1086139654,
+   "votes_against": 1044559,
+   "abstentions": 884109,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001193125-25-138480",
+   "source_section": "Item 5.07 table[10]"
+  },
+  {
+   "cik": "0001283699",
+   "meeting_date": "2024-06-12",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal 2 – Ratification of the Appointment of Deloitte & Touche LLP. The appointment of Deloitte & Touche LLP as the Company’s independent registered public accounting firm for the Company’s fiscal year ending December 31, 2024 was ratified by the votes set forth below:",
+   "votes_for": 1131604351,
+   "votes_against": 1201752,
+   "abstentions": 898430,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001193125-24-161579",
+   "source_section": "Item 5.07 table[10]"
+  }
+ ],
+ "skipped": [
+  "0001193125-26-275787 Item 5.07 table[10]: 이름 행 13개 (이사 후보별 등)",
+  "0001193125-25-138480 Item 5.07 table[9]: 이름 행 13개 (이사 후보별 등)",
+  "0001193125-24-161579 Item 5.07 table[9]: 이름 행 14개 (이사 후보별 등)"
+ ]
+}

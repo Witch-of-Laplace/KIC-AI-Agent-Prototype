@@ -1,0 +1,163 @@
+{
+ "results": [
+  {
+   "cik": "0001707925",
+   "meeting_date": "2026-07-28",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal 2a Shareholders ratified, on an advisory and non-binding basis, the appointment of PricewaterhouseCoopers (“PWC”) as the independent auditor by the votes set forth below.",
+   "votes_for": 365068629,
+   "votes_against": 30718338,
+   "abstentions": 220905,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001193125-26-325127",
+   "source_section": "Item 5.07 table[6]"
+  },
+  {
+   "cik": "0001707925",
+   "meeting_date": "2026-07-28",
+   "agenda_type": "other",
+   "proposal_desc": "Proposal 2b Shareholders approved the authorization of the Board, acting through the Audit Committee, to determine PWC’s remuneration by the votes set forth below.",
+   "votes_for": 387076279,
+   "votes_against": 8585317,
+   "abstentions": 346276,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001193125-26-325127",
+   "source_section": "Item 5.07 table[7]"
+  },
+  {
+   "cik": "0001707925",
+   "meeting_date": "2026-07-28",
+   "agenda_type": "other",
+   "proposal_desc": "Proposal 4 Shareholders approved the proposal to determine the price range at which Linde plc can re-allot shares that it acquires as treasury shares under Irish law.",
+   "votes_for": 393887017,
+   "votes_against": 1053280,
+   "abstentions": 1067575,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001193125-26-325127",
+   "source_section": "Item 5.07 table[9]"
+  },
+  {
+   "cik": "0001707925",
+   "meeting_date": "2026-07-28",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "Proposal 5 A shareholder proposal requesting a report regarding Linde’s renewable electricity procurement strategy.",
+   "votes_for": 49194027,
+   "votes_against": 324396810,
+   "abstentions": 3281197,
+   "broker_non_votes": 19135838,
+   "source_accession_number": "0001193125-26-325127",
+   "source_section": "Item 5.07 table[10]"
+  },
+  {
+   "cik": "0001707925",
+   "meeting_date": "2025-07-29",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal 2a Shareholders ratified, on an advisory and non-binding basis, the appointment of PricewaterhouseCoopers (“PWC”) as the independent auditor by the votes set forth below.",
+   "votes_for": 363226295,
+   "votes_against": 28671074,
+   "abstentions": 1338569,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001654954-25-008819",
+   "source_section": "Item 5.07 table[9]"
+  },
+  {
+   "cik": "0001707925",
+   "meeting_date": "2025-07-29",
+   "agenda_type": "other",
+   "proposal_desc": "Proposal 2b Shareholders approved the authorization of the Board, acting through the Audit Committee, to determine PWC’s remuneration by the votes set forth below.",
+   "votes_for": 384952458,
+   "votes_against": 6914355,
+   "abstentions": 1338569,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001654954-25-008819",
+   "source_section": "Item 5.07 table[11]"
+  },
+  {
+   "cik": "0001707925",
+   "meeting_date": "2025-07-29",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal 3 Shareholders approved, on an advisory and non-binding basis, the compensation of Linde plc’s Named Executive Officers as disclosed in the 2025 proxy statement by the votes set forth below.",
+   "votes_for": 352025829,
+   "votes_against": 21998013,
+   "abstentions": 411578,
+   "broker_non_votes": 18800518,
+   "source_accession_number": "0001654954-25-008819",
+   "source_section": "Item 5.07 table[12]"
+  },
+  {
+   "cik": "0001707925",
+   "meeting_date": "2025-07-29",
+   "agenda_type": "other",
+   "proposal_desc": "Proposal 5 Shareholders approved the proposal to determine the price range at which Linde plc can re-allot shares that it acquires as treasury shares under Irish law.",
+   "votes_for": 391532709,
+   "votes_against": 868351,
+   "abstentions": 834878,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001654954-25-008819",
+   "source_section": "Item 5.07 table[14]"
+  },
+  {
+   "cik": "0001707925",
+   "meeting_date": "2024-07-30",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal 2a Shareholders ratified, on an advisory and non-binding basis, the appointment of PricewaterhouseCoopers (“PWC”) as the independent auditor by the votes set forth below.",
+   "votes_for": 376798953,
+   "votes_against": 27562585,
+   "abstentions": 525598,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001654954-24-009898",
+   "source_section": "Item 5.07 table[9]"
+  },
+  {
+   "cik": "0001707925",
+   "meeting_date": "2024-07-30",
+   "agenda_type": "other",
+   "proposal_desc": "Proposal 2b Shareholders approved the authorization of the Board, acting through the Audit Committee, to determine PWC’s remuneration by the votes set forth below.",
+   "votes_for": 397465912,
+   "votes_against": 6968991,
+   "abstentions": 452233,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001654954-24-009898",
+   "source_section": "Item 5.07 table[11]"
+  },
+  {
+   "cik": "0001707925",
+   "meeting_date": "2024-07-30",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal 3 Shareholders approved, on an advisory and non-binding basis, the compensation of Linde plc’s Named Executive Officers as disclosed in the 2024 proxy statement by the votes set forth below.",
+   "votes_for": 358841687,
+   "votes_against": 28061890,
+   "abstentions": 898128,
+   "broker_non_votes": 17085431,
+   "source_accession_number": "0001654954-24-009898",
+   "source_section": "Item 5.07 table[12]"
+  },
+  {
+   "cik": "0001707925",
+   "meeting_date": "2024-07-30",
+   "agenda_type": "other",
+   "proposal_desc": "Proposal 4 Shareholders approved the proposal to determine the price range at which Linde plc can re-allot shares that it acquires as treasury shares under Irish law.",
+   "votes_for": 403401617,
+   "votes_against": 864902,
+   "abstentions": 620617,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001654954-24-009898",
+   "source_section": "Item 5.07 table[13]"
+  }
+ ],
+ "skipped": [
+  "0001193125-26-325127 Item 5.07 table[5]: 값 행 해석 불가 ['Sanjiv Lamba', '360,581,089', '13,952,014', '2,338,931', '19,135,838', '96.27%'] (머리행 None)",
+  "0001193125-26-325127 Item 5.07 table[5]: 값 행 해석 불가 ['Prof DDr. Ann-Kristin Achleitner', '364,723,600', '11,487,841', '660,593', '19,135,838', '96.94%'] (머리행 None)",
+  "0001193125-26-325127 Item 5.07 table[5]: 값 행 해석 불가 ['Dr. Thomas Enders', '373,313,016', '3,338,718', '220,300', '19,135,838', '99.11%'] (머리행 None)",
+  "0001193125-26-325127 Item 5.07 table[5]: 값 행 해석 불가 ['Hugh Grant', '370,506,041', '6,151,313', '214,680', '19,135,838', '98.36%'] (머리행 None)",
+  "0001193125-26-325127 Item 5.07 table[5]: 값 행 해석 불가 ['Joe Kaeser', '354,443,885', '22,046,287', '381,862', '19,135,838', '94.14%'] (머리행 None)",
+  "0001193125-26-325127 Item 5.07 table[5]: 값 행 해석 불가 ['Victoria E. Ossadnik', '352,173,485', '24,241,880', '456,669', '19,135,838', '93.55%'] (머리행 None)",
+  "0001193125-26-325127 Item 5.07 table[5]: 값 행 해석 불가 ['Paula Rosput Reynolds', '374,495,842', '2,165,618', '210,574', '19,135,838', '99.42%'] (머리행 None)",
+  "0001193125-26-325127 Item 5.07 table[5]: 값 행 해석 불가 ['Alberto Weisser', '372,472,934', '4,172,731', '226,369', '19,135,838', '98.89%'] (머리행 None)",
+  "0001193125-26-325127 Item 5.07 table[5]: 값 행 해석 불가 ['Robert L. Wood', '369,925,628', '6,471,504', '474,902', '19,135,838', '98.28%'] (머리행 None)",
+  "0001193125-26-325127 Item 5.07 table[8]: 값 행 해석 불가 ['355,847,335', '19,551,707', '19,135,838'] (머리행 ['votes_for', 'votes_against', 'abstentions', 'broker_non_votes'])",
+  "0001654954-25-008819 Item 5.07 table[8]: 이름 행 10개 (이사 후보별 등)",
+  "0001654954-25-008819 Item 5.07 table[13]: 빈도 투표 표",
+  "0001654954-24-009898 Item 5.07 table[8]: 이름 행 10개 (이사 후보별 등)"
+ ]
+}

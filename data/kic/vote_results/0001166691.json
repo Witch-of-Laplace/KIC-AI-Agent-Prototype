@@ -1,0 +1,141 @@
+{
+ "results": [
+  {
+   "cik": "0001166691",
+   "meeting_date": "2026-06-10",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "(2)The appointment of Deloitte & Touche LLP as our independent auditors for the 2026 fiscal year, as described in the proxy statement, was ratified.",
+   "votes_for": 379820320,
+   "votes_against": 14479020,
+   "abstentions": 247947,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001628280-26-042848",
+   "source_section": "Item 5.07 table[6]"
+  },
+  {
+   "cik": "0001166691",
+   "meeting_date": "2026-06-10",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "(3)The advisory vote on our executive compensation, as described in the proxy statement, was approved.",
+   "votes_for": 217159284,
+   "votes_against": 154472928,
+   "abstentions": 887255,
+   "broker_non_votes": 22027820,
+   "source_accession_number": "0001628280-26-042848",
+   "source_section": "Item 5.07 table[7]"
+  },
+  {
+   "cik": "0001166691",
+   "meeting_date": "2026-06-10",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "(4)A shareholder proposal to adopt a policy to have an independent chair, as described in the proxy statement, was not approved.",
+   "votes_for": 97883785,
+   "votes_against": 272868586,
+   "abstentions": 1767096,
+   "broker_non_votes": 22027820,
+   "source_accession_number": "0001628280-26-042848",
+   "source_section": "Item 5.07 table[8]"
+  },
+  {
+   "cik": "0001166691",
+   "meeting_date": "2025-06-18",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "(2)The appointment of Deloitte & Touche LLP as our independent auditors for the 2025 fiscal year, as described in the proxy statement, was ratified.",
+   "votes_for": 379440116,
+   "votes_against": 13593917,
+   "abstentions": 279795,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001166691-25-000027",
+   "source_section": "Item 5.07 table[6]"
+  },
+  {
+   "cik": "0001166691",
+   "meeting_date": "2025-06-18",
+   "agenda_type": "other",
+   "proposal_desc": "(3)The increase in share authorization under the Plan, as described in the proxy statement, was approved.",
+   "votes_for": 368706077,
+   "votes_against": 1606890,
+   "abstentions": 296044,
+   "broker_non_votes": 22704817,
+   "source_accession_number": "0001166691-25-000027",
+   "source_section": "Item 5.07 table[7]"
+  },
+  {
+   "cik": "0001166691",
+   "meeting_date": "2025-06-18",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "(4)The advisory vote on our executive compensation, as described in the proxy statement, was approved.",
+   "votes_for": 332155225,
+   "votes_against": 37280056,
+   "abstentions": 1173730,
+   "broker_non_votes": 22704817,
+   "source_accession_number": "0001166691-25-000027",
+   "source_section": "Item 5.07 table[8]"
+  },
+  {
+   "cik": "0001166691",
+   "meeting_date": "2025-06-18",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "(5)A shareholder proposal to consider “CEO pay ratio factor” in executive compensation, as described in the proxy statement, was not approved.",
+   "votes_for": 15802892,
+   "votes_against": 353841457,
+   "abstentions": 964662,
+   "broker_non_votes": 22704817,
+   "source_accession_number": "0001166691-25-000027",
+   "source_section": "Item 5.07 table[9]"
+  },
+  {
+   "cik": "0001166691",
+   "meeting_date": "2025-06-18",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "(6)A shareholder proposal to adopt a policy for an independent chair, as described in the proxy statement, was not approved.",
+   "votes_for": 98559891,
+   "votes_against": 270904585,
+   "abstentions": 1144535,
+   "broker_non_votes": 22704817,
+   "source_accession_number": "0001166691-25-000027",
+   "source_section": "Item 5.07 table[10]"
+  },
+  {
+   "cik": "0001166691",
+   "meeting_date": "2024-06-10",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "(2)The appointment of Deloitte & Touche LLP as our independent auditors for the 2024 fiscal year, as described in the proxy statement, was ratified.",
+   "votes_for": 381465934,
+   "votes_against": 10716634,
+   "abstentions": 277640,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001166691-24-000039",
+   "source_section": "Item 5.07 table[6]"
+  },
+  {
+   "cik": "0001166691",
+   "meeting_date": "2024-06-10",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "(3)The advisory vote on our executive compensation, as described in the proxy statement, was approved.",
+   "votes_for": 326433027,
+   "votes_against": 40977963,
+   "abstentions": 474211,
+   "broker_non_votes": 24575007,
+   "source_accession_number": "0001166691-24-000039",
+   "source_section": "Item 5.07 table[7]"
+  },
+  {
+   "cik": "0001166691",
+   "meeting_date": "2024-06-10",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "(4)A shareholder proposal to report on political expenditures alignment with company values, as described in the proxy statement, was not approved.",
+   "votes_for": 53061219,
+   "votes_against": 310237007,
+   "abstentions": 4586975,
+   "broker_non_votes": 24575007,
+   "source_accession_number": "0001166691-24-000039",
+   "source_section": "Item 5.07 table[8]"
+  }
+ ],
+ "skipped": [
+  "0001628280-26-042848 Item 5.07 table[5]: 이름 행 11개 (이사 후보별 등)",
+  "0001166691-25-000027 Item 5.07 table[5]: 이름 행 10개 (이사 후보별 등)",
+  "0001166691-24-000039 Item 5.07 table[5]: 이름 행 10개 (이사 후보별 등)"
+ ]
+}

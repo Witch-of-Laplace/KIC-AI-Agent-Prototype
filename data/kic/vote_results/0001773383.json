@@ -1,0 +1,93 @@
+{
+ "results": [
+  {
+   "cik": "0001773383",
+   "meeting_date": "2026-08-26",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal 2 – Ratification of Appointment of Independent Registered Public Accounting Firm The stockholders ratified the appointment of Ernst & Young LLP as the Company’s independent registered public accounting firm for the fiscal year ending March 31, 2027. The results of such vote were as follows:",
+   "votes_for": 247923660,
+   "votes_against": 10564983,
+   "abstentions": 349942,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001773383-26-000057",
+   "source_section": "Item 5.07 table[7]"
+  },
+  {
+   "cik": "0001773383",
+   "meeting_date": "2026-08-26",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal 3 – Non-Binding, Advisory Vote to Approve the Compensation of Named Executive Officers The stockholders approved, on a non-binding, advisory basis, the compensation of the Company’s named executive officers, as disclosed in the Proxy Statement. The results of such vote were as follows:",
+   "votes_for": 219597331,
+   "votes_against": 17214901,
+   "abstentions": 367061,
+   "broker_non_votes": 21659292,
+   "source_accession_number": "0001773383-26-000057",
+   "source_section": "Item 5.07 table[8]"
+  },
+  {
+   "cik": "0001773383",
+   "meeting_date": "2025-08-20",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal 2 – Ratification of Appointment of Independent Registered Public Accounting Firm The stockholders ratified the appointment of Ernst & Young LLP as the Company’s independent registered public accounting firm for the fiscal year ending March 31, 2026. The results of such vote were as follows:",
+   "votes_for": 257212659,
+   "votes_against": 18284584,
+   "abstentions": 345563,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001773383-25-000165",
+   "source_section": "Item 5.07 table[7]"
+  },
+  {
+   "cik": "0001773383",
+   "meeting_date": "2025-08-20",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal 3 – Non-Binding Advisory Vote to Approve the Compensation of Named Executive Officers The stockholders approved, on a non-binding, advisory basis, the compensation of the Company’s named executive officers, as disclosed in the Proxy Statement. The results of such vote were as follows:",
+   "votes_for": 238403774,
+   "votes_against": 21888276,
+   "abstentions": 854706,
+   "broker_non_votes": 14696050,
+   "source_accession_number": "0001773383-25-000165",
+   "source_section": "Item 5.07 table[8]"
+  },
+  {
+   "cik": "0001773383",
+   "meeting_date": "2024-08-23",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal 2 – Ratification of Appointment of Independent Registered Public Accounting Firm The stockholders ratified the appointment of Ernst & Young LLP as the Company’s independent registered public accounting firm for the fiscal year ending March 31, 2025. The results of such vote were as follows:",
+   "votes_for": 258723413,
+   "votes_against": 9061447,
+   "abstentions": 373415,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001773383-24-000166",
+   "source_section": "Item 5.07 table[7]"
+  },
+  {
+   "cik": "0001773383",
+   "meeting_date": "2024-08-23",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal 3 – Non-Binding Advisory Vote to Approve the Compensation of Named Executive Officers The stockholders approved, on a non-binding, advisory basis, the compensation of the Company’s named executive officers, as disclosed in the Proxy Statement. The results of such vote were as follows:",
+   "votes_for": 235341627,
+   "votes_against": 15554593,
+   "abstentions": 906143,
+   "broker_non_votes": 16355912,
+   "source_accession_number": "0001773383-24-000166",
+   "source_section": "Item 5.07 table[8]"
+  },
+  {
+   "cik": "0001773383",
+   "meeting_date": "2024-08-23",
+   "agenda_type": "other",
+   "proposal_desc": "Proposal 4 - Approval of the Certificate of Amendment to limit the liability of certain officers of the Company in certain circumstances as permitted pursuant to amendments to the Delaware General Corporation Law The stockholders approved the Certificate of Amendment to limit the liability of certai",
+   "votes_for": 226896391,
+   "votes_against": 24644497,
+   "abstentions": 261475,
+   "broker_non_votes": 16355912,
+   "source_accession_number": "0001773383-24-000166",
+   "source_section": "Item 5.07 table[9]"
+  }
+ ],
+ "skipped": [
+  "0001773383-26-000057 Item 5.07 table[6]: 이름 행 4개 (이사 후보별 등)",
+  "0001773383-25-000165 Item 5.07 table[6]: 이름 행 3개 (이사 후보별 등)",
+  "0001773383-24-000166 Item 5.07 table[6]: 이름 행 2개 (이사 후보별 등)"
+ ]
+}

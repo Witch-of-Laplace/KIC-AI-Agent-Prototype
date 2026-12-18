@@ -1,0 +1,105 @@
+{
+ "results": [
+  {
+   "cik": "0000091576",
+   "meeting_date": "2026-05-14",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal Two—Ratification of the Appointment of Ernst & Young LLP as KeyCorp’s Independent Auditors for 2026",
+   "votes_for": 903632285,
+   "votes_against": 46346408,
+   "abstentions": 806491,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001628280-26-035060",
+   "source_section": "Item 5.07 table[10]"
+  },
+  {
+   "cik": "0000091576",
+   "meeting_date": "2026-05-14",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal Three—Advisory Approval of KeyCorp's Executive Compensation",
+   "votes_for": 791394228,
+   "votes_against": 65005570,
+   "abstentions": 3911944,
+   "broker_non_votes": 90473444,
+   "source_accession_number": "0001628280-26-035060",
+   "source_section": "Item 5.07 table[11]"
+  },
+  {
+   "cik": "0000091576",
+   "meeting_date": "2026-05-14",
+   "agenda_type": "other",
+   "proposal_desc": "Proposal Four—Approval of the 2026 Plan",
+   "votes_for": 834392478,
+   "votes_against": 23587892,
+   "abstentions": 2331231,
+   "broker_non_votes": 90473444,
+   "source_accession_number": "0001628280-26-035060",
+   "source_section": "Item 5.07 table[12]"
+  },
+  {
+   "cik": "0000091576",
+   "meeting_date": "2025-05-15",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal Two—Ratification of the Appointment of Ernst & Young LLP as KeyCorp’s Independent Auditors for 2025",
+   "votes_for": 958003101,
+   "votes_against": 30704300,
+   "abstentions": 1128768,
+   "broker_non_votes": 0,
+   "source_accession_number": "0000091576-25-000085",
+   "source_section": "Item 5.07 table[10]"
+  },
+  {
+   "cik": "0000091576",
+   "meeting_date": "2025-05-15",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal Three—Advisory Approval of KeyCorp’s Executive Compensation",
+   "votes_for": 570696333,
+   "votes_against": 332498701,
+   "abstentions": 2099656,
+   "broker_non_votes": 84541479,
+   "source_accession_number": "0000091576-25-000085",
+   "source_section": "Item 5.07 table[11]"
+  },
+  {
+   "cik": "0000091576",
+   "meeting_date": "2024-05-09",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal Two—Ratification of the Appointment of Ernst & Young LLP as KeyCorp’s Independent Auditors for 2024",
+   "votes_for": 767644410,
+   "votes_against": 29940101,
+   "abstentions": 1417000,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001193125-24-136216",
+   "source_section": "Item 5.07 table[8]"
+  },
+  {
+   "cik": "0000091576",
+   "meeting_date": "2024-05-09",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal Three—Advisory Approval of KeyCorp’s Executive Compensation",
+   "votes_for": 623850782,
+   "votes_against": 68847852,
+   "abstentions": 5037996,
+   "broker_non_votes": 101264881,
+   "source_accession_number": "0001193125-24-136216",
+   "source_section": "Item 5.07 table[9]"
+  },
+  {
+   "cik": "0000091576",
+   "meeting_date": "2024-05-09",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "Proposal Four—Shareholder Proposal Seeking an Independent Board Chairperson",
+   "votes_for": 175521957,
+   "votes_against": 519822260,
+   "abstentions": 2392413,
+   "broker_non_votes": 101264881,
+   "source_accession_number": "0001193125-24-136216",
+   "source_section": "Item 5.07 table[10]"
+  }
+ ],
+ "skipped": [
+  "0001628280-26-035060 Item 5.07 table[9]: 이름 행 14개 (이사 후보별 등)",
+  "0000091576-25-000085 Item 5.07 table[9]: 이름 행 15개 (이사 후보별 등)",
+  "0001193125-24-136216 Item 5.07 table[7]: 이름 행 13개 (이사 후보별 등)"
+ ]
+}

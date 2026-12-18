@@ -1,0 +1,93 @@
+{
+ "results": [
+  {
+   "cik": "0001439288",
+   "meeting_date": "2026-04-30",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "David C. Longren 2028 The advisory vote regarding the compensation of the Company’s named executive officers, as disclosed in “Compensation Discussion and Analysis” and “Executive Compensation” in the Proxy Statement, received the following votes: Advisory Vote re: Compensation of NEOs",
+   "votes_for": 133069949,
+   "votes_against": 18889005,
+   "abstentions": 247442,
+   "broker_non_votes": 5902052,
+   "source_accession_number": "0001628280-26-029324",
+   "source_section": "Item 5.07 table[5] row[1]"
+  },
+  {
+   "cik": "0001439288",
+   "meeting_date": "2026-04-30",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "2 The proposal to ratify the selection of Ernst & Young LLP as the Company’s independent registered public accounting firm for Fiscal 2026 received the following votes: Ratification of Ernst & Young LLP",
+   "votes_for": 155016328,
+   "votes_against": 3013555,
+   "abstentions": 78567,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001628280-26-029324",
+   "source_section": "Item 5.07 table[6] row[1]"
+  },
+  {
+   "cik": "0001439288",
+   "meeting_date": "2025-05-01",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "The advisory vote regarding the compensation of the Company’s named executive officers, as disclosed in “Compensation Discussion and Analysis” and “Executive Compensation” in the Proxy Statement, received the following votes: 2 Advisory Vote re: Compensation of NEOs",
+   "votes_for": 110199235,
+   "votes_against": 45632521,
+   "abstentions": 46383,
+   "broker_non_votes": 7246800,
+   "source_accession_number": "0001439288-25-000084",
+   "source_section": "Item 5.07 table[5] row[1]"
+  },
+  {
+   "cik": "0001439288",
+   "meeting_date": "2025-05-01",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "The proposal to ratify the selection of Ernst & Young LLP as the Company’s independent registered public accounting firm for Fiscal 2025 received the following votes: Ratification of Ernst & Young LLP",
+   "votes_for": 159560221,
+   "votes_against": 3545195,
+   "abstentions": 19523,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001439288-25-000084",
+   "source_section": "Item 5.07 table[7] row[1]"
+  },
+  {
+   "cik": "0001439288",
+   "meeting_date": "2024-05-02",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "David C. Longren 2025 The advisory vote regarding the compensation of the Company’s named executive officers, as disclosed in “Compensation Discussion and Analysis” and “Executive Compensation” in the Proxy Statement, received the following votes:",
+   "votes_for": 142303890,
+   "votes_against": 3953693,
+   "abstentions": 8439250,
+   "broker_non_votes": 7464135,
+   "source_accession_number": "0001439288-24-000082",
+   "source_section": "Item 5.07 table[5]"
+  },
+  {
+   "cik": "0001439288",
+   "meeting_date": "2024-05-02",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "The proposal to ratify the selection of Ernst & Young LLP as the Company’s independent registered public accounting firm for Fiscal 2024 received the following votes:",
+   "votes_for": 159286775,
+   "votes_against": 2848131,
+   "abstentions": 26062,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001439288-24-000082",
+   "source_section": "Item 5.07 table[8]"
+  }
+ ],
+ "skipped": [
+  "0001628280-26-029324 Item 5.07 table[3]: 이름 행 3개 (이사 후보별 등)",
+  "0001628280-26-029324 Item 5.07 table[4]: 값 행 해석 불가 ['Todd A. Adams', '2027', 'Mark S. Bartlett', '2028'] (머리행 None)",
+  "0001628280-26-029324 Item 5.07 table[4]: 값 행 해석 불가 ['George C. Moore', '2027', 'Don Butler', '2028'] (머리행 None)",
+  "0001628280-26-029324 Item 5.07 table[4]: 값 행 해석 불가 ['Rosemary Schooler', '2027', 'Timothy J. Jahnke', '2028'] (머리행 None)",
+  "0001439288-25-000084 Item 5.07 table[3]: 이름 행 4개 (이사 후보별 등)",
+  "0001439288-25-000084 Item 5.07 table[4]: 값 행 해석 불가 ['Thomas D. Christopoul', '2026', 'Todd A. Adams', '2027'] (머리행 None)",
+  "0001439288-25-000084 Item 5.07 table[4]: 값 행 해석 불가 ['Emma M. McTague', '2026', 'George C. Moore', '2027'] (머리행 None)",
+  "0001439288-25-000084 Item 5.07 table[4]: 값 행 해석 불가 ['Peggy N. Troy', '2026', 'Rosemary Schooler', '2027'] (머리행 None)",
+  "0001439288-25-000084 Item 5.07 table[6]: 이름 행 1개 (이사 후보별 등)",
+  "0001439288-24-000082 Item 5.07 table[3]: 이름 행 3개 (이사 후보별 등)",
+  "0001439288-24-000082 Item 5.07 table[4]: 값 행 해석 불가 ['Mark S. Bartlett', '2025', 'Thomas D. Christopoul', '2026'] (머리행 None)",
+  "0001439288-24-000082 Item 5.07 table[4]: 값 행 해석 불가 ['Jacques Donavan \"Don\" Butler', '2025', 'Emma M. McTague', '2026'] (머리행 None)",
+  "0001439288-24-000082 Item 5.07 table[4]: 값 행 해석 불가 ['Timothy J. Jahnke', '2025', 'Peggy N. Troy', '2026'] (머리행 None)",
+  "0001439288-24-000082 Item 5.07 table[6]: 빈도 투표 표",
+  "0001439288-24-000082 Item 5.07 table[7]: 빈도 투표 표"
+ ]
+}

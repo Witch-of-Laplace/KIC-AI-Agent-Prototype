@@ -1,0 +1,129 @@
+{
+ "results": [
+  {
+   "cik": "0000898173",
+   "meeting_date": "2026-05-14",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "(b) The shareholders voted to approve, by a non-binding, advisory vote, the 2025 compensation of the Company’s Named Executive Officers (NEOs). The voting results are as follows: Number of Shares",
+   "votes_for": 613777069,
+   "votes_against": 53995103,
+   "abstentions": 2038697,
+   "broker_non_votes": 71176543,
+   "source_accession_number": "0000898173-26-000030",
+   "source_section": "Item 5.07 table[5]"
+  },
+  {
+   "cik": "0000898173",
+   "meeting_date": "2026-05-14",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "(c) The shareholders voted to ratify the appointment of Ernst & Young LLP, as the Company’s independent auditors for the fiscal year ending December 31, 2026. The voting results are as follows: Number of Shares",
+   "votes_for": 695116311,
+   "votes_against": 45241655,
+   "abstentions": 629446,
+   "broker_non_votes": 0,
+   "source_accession_number": "0000898173-26-000030",
+   "source_section": "Item 5.07 table[6]"
+  },
+  {
+   "cik": "0000898173",
+   "meeting_date": "2026-05-14",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "(d) The shareholders voted against the shareholder proposal entitled “Avoid Brand Damage due to Corporate Political Spending.” The voting results are as follows: Number of Shares",
+   "votes_for": 292670896,
+   "votes_against": 369391768,
+   "abstentions": 7748205,
+   "broker_non_votes": 71176543,
+   "source_accession_number": "0000898173-26-000030",
+   "source_section": "Item 5.07 table[8]"
+  },
+  {
+   "cik": "0000898173",
+   "meeting_date": "2025-05-15",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "(b) The shareholders voted to approve, by a non-binding, advisory vote, the 2024 compensation of the Company’s Named Executive Officers (NEOs). The voting results are as follows: Number of Shares",
+   "votes_for": 42959329,
+   "votes_against": 4167778,
+   "abstentions": 158994,
+   "broker_non_votes": 4476896,
+   "source_accession_number": "0000898173-25-000033",
+   "source_section": "Item 5.07 table[8]"
+  },
+  {
+   "cik": "0000898173",
+   "meeting_date": "2025-05-15",
+   "agenda_type": "other",
+   "proposal_desc": "(c) The shareholders voted to amend the Articles of Incorporation to increase the number of authorized shares of common stock. The voting results are as follows: Number of Shares",
+   "votes_for": 51359558,
+   "votes_against": 358036,
+   "abstentions": 45403,
+   "broker_non_votes": 0,
+   "source_accession_number": "0000898173-25-000033",
+   "source_section": "Item 5.07 table[10]"
+  },
+  {
+   "cik": "0000898173",
+   "meeting_date": "2025-05-15",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "(d) The shareholders voted to ratify the appointment of Ernst & Young LLP, as the Company’s independent auditors for the fiscal year ending December 31, 2025. The voting results are as follows: Number of Shares",
+   "votes_for": 48976630,
+   "votes_against": 2727375,
+   "abstentions": 58992,
+   "broker_non_votes": 0,
+   "source_accession_number": "0000898173-25-000033",
+   "source_section": "Item 5.07 table[11]"
+  },
+  {
+   "cik": "0000898173",
+   "meeting_date": "2025-05-15",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "(e) The shareholders voted against the shareholder proposal entitled “Support Improved Clawback Policy for Unearned Executive Pay.” The voting results are as follows: Number of Shares",
+   "votes_for": 2904333,
+   "votes_against": 44198419,
+   "abstentions": 183349,
+   "broker_non_votes": 4476896,
+   "source_accession_number": "0000898173-25-000033",
+   "source_section": "Item 5.07 table[13]"
+  },
+  {
+   "cik": "0000898173",
+   "meeting_date": "2024-05-16",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "(b) The shareholders voted to approve, by a non-binding, advisory vote, the 2023 compensation of the Company’s Named Executive Officers (NEOs). The voting results are as follows: Number of Shares",
+   "votes_for": 43776382,
+   "votes_against": 4448488,
+   "abstentions": 162275,
+   "broker_non_votes": 4960454,
+   "source_accession_number": "0000898173-24-000024",
+   "source_section": "Item 5.07 table[8]"
+  },
+  {
+   "cik": "0000898173",
+   "meeting_date": "2024-05-16",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "(c) The shareholders voted to ratify the appointment of Ernst & Young LLP, as the Company’s independent auditors for the fiscal year ending December 31, 2024. The voting results are as follows: Number of Shares",
+   "votes_for": 50285254,
+   "votes_against": 3021215,
+   "abstentions": 41130,
+   "broker_non_votes": 0,
+   "source_accession_number": "0000898173-24-000024",
+   "source_section": "Item 5.07 table[10]"
+  },
+  {
+   "cik": "0000898173",
+   "meeting_date": "2024-05-16",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "(d) The shareholders voted against the shareholder proposal entitled “Independent Board Chairman.” The voting results are as follows: Number of Shares",
+   "votes_for": 19607787,
+   "votes_against": 28680046,
+   "abstentions": 99312,
+   "broker_non_votes": 4960454,
+   "source_accession_number": "0000898173-24-000024",
+   "source_section": "Item 5.07 table[12]"
+  }
+ ],
+ "skipped": [
+  "0000898173-26-000030 Item 5.07 table[3]: 이름 행 9개 (이사 후보별 등)",
+  "0000898173-25-000033 Item 5.07 table[6]: 이름 행 9개 (이사 후보별 등)",
+  "0000898173-24-000024 Item 5.07 table[6]: 이름 행 10개 (이사 후보별 등)"
+ ]
+}

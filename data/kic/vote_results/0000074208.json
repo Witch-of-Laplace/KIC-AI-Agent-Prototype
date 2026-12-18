@@ -1,0 +1,81 @@
+{
+ "results": [
+  {
+   "cik": "0000074208",
+   "meeting_date": "2026-05-21",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "2. At the Annual Meeting, the shareholders approved, on an advisory basis, the compensation of the Company’s named executive officers, as disclosed in the Company’s Proxy Statement for the Annual Meeting pursuant to the compensation disclosure rules of the Securities and Exchange Commission, by the ",
+   "votes_for": 213004891,
+   "votes_against": 97164665,
+   "abstentions": 338303,
+   "broker_non_votes": 8459602,
+   "source_accession_number": "0000074208-26-000060",
+   "source_section": "Item 5.07 table[3]"
+  },
+  {
+   "cik": "0000074208",
+   "meeting_date": "2026-05-21",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "3. At the Annual Meeting, the shareholders approved the proposal to ratify the appointment of Ernst & Young LLP to serve as the Company’s independent registered public accounting firm for the year ending December 31, 2026, by the votes indicated below: ​",
+   "votes_for": 304753929,
+   "votes_against": 14149801,
+   "abstentions": 63731,
+   "broker_non_votes": 0,
+   "source_accession_number": "0000074208-26-000060",
+   "source_section": "Item 5.07 table[4]"
+  },
+  {
+   "cik": "0000074208",
+   "meeting_date": "2025-05-15",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "2. At the Annual Meeting, the shareholders approved, on an advisory basis, the compensation of the Company’s named executive officers, as disclosed in the Company’s Proxy Statement for the Annual Meeting pursuant to the compensation disclosure rules of the Securities and Exchange Commission, by the ",
+   "votes_for": 284177170,
+   "votes_against": 20132812,
+   "abstentions": 562194,
+   "broker_non_votes": 8741359,
+   "source_accession_number": "0000074208-25-000042",
+   "source_section": "Item 5.07 table[3]"
+  },
+  {
+   "cik": "0000074208",
+   "meeting_date": "2025-05-15",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "3. At the Annual Meeting, the shareholders approved the proposal to ratify the appointment of Ernst & Young LLP to serve as the Company’s independent registered public accounting firm for the year ending December 31, 2025, by the votes indicated below: ​",
+   "votes_for": 296927313,
+   "votes_against": 16615633,
+   "abstentions": 70589,
+   "broker_non_votes": 0,
+   "source_accession_number": "0000074208-25-000042",
+   "source_section": "Item 5.07 table[4]"
+  },
+  {
+   "cik": "0000074208",
+   "meeting_date": "2024-05-23",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "2. At the Annual Meeting, the shareholders approved, on an advisory basis, the compensation of the Company’s named executive officers, as disclosed in the Company’s Proxy Statement for the Annual Meeting pursuant to the compensation disclosure rules of the Securities and Exchange Commission, by the ",
+   "votes_for": 247924005,
+   "votes_against": 56114718,
+   "abstentions": 289179,
+   "broker_non_votes": 10004330,
+   "source_accession_number": "0000074208-24-000050",
+   "source_section": "Item 5.07 table[3]"
+  },
+  {
+   "cik": "0000074208",
+   "meeting_date": "2024-05-23",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "3. At the Annual Meeting, the shareholders approved the proposal to ratify the appointment of Ernst & Young LLP to serve as the Company’s independent registered public accounting firm for the year ending December 31, 2024, by the votes indicated below: ​",
+   "votes_for": 301711879,
+   "votes_against": 12494740,
+   "abstentions": 125613,
+   "broker_non_votes": 0,
+   "source_accession_number": "0000074208-24-000050",
+   "source_section": "Item 5.07 table[4]"
+  }
+ ],
+ "skipped": [
+  "0000074208-26-000060 Item 5.07 table[2]: 이름 행 8개 (이사 후보별 등)",
+  "0000074208-25-000042 Item 5.07 table[2]: 이름 행 9개 (이사 후보별 등)",
+  "0000074208-24-000050 Item 5.07 table[2]: 이름 행 10개 (이사 후보별 등)"
+ ]
+}

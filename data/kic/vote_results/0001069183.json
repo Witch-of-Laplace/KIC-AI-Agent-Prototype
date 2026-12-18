@@ -1,0 +1,117 @@
+{
+ "results": [
+  {
+   "cik": "0001069183",
+   "meeting_date": "2026-05-28",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal No. 2 — Advisory Vote to Approve the Compensation of the Company’s Named Executive Officers (“Say-on-Pay”) The non-binding advisory vote to approve the compensation of the Company’s named executive officers was approved as follows:",
+   "votes_for": 54903698,
+   "votes_against": 6239017,
+   "abstentions": 112972,
+   "broker_non_votes": 11665236,
+   "source_accession_number": "0001628280-26-039483",
+   "source_section": "Item 5.07 table[6]"
+  },
+  {
+   "cik": "0001069183",
+   "meeting_date": "2026-05-28",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal No. 3 — Ratification of Appointment of Independent Registered Public Accounting Firm The proposal to ratify the appointment of PricewaterhouseCoopers LLP as the Company’s independent registered public accountant for fiscal year 2026 was approved by the votes indicated below. There were no b",
+   "votes_for": 72672121,
+   "votes_against": 180664,
+   "abstentions": 68138,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001628280-26-039483",
+   "source_section": "Item 5.07 table[7]"
+  },
+  {
+   "cik": "0001069183",
+   "meeting_date": "2025-05-29",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal No. 2 — Advisory Vote to Approve the Compensation of the Company’s Named Executive Officers (“Say-on-Pay”) The non-binding advisory vote to approve the compensation of the Company’s named executive officers was approved as follows:",
+   "votes_for": 41045381,
+   "votes_against": 20288102,
+   "abstentions": 175226,
+   "broker_non_votes": 8430603,
+   "source_accession_number": "0001069183-25-000129",
+   "source_section": "Item 5.07 table[6]"
+  },
+  {
+   "cik": "0001069183",
+   "meeting_date": "2025-05-29",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal No. 3 — Ratification of Appointment of Independent Registered Public Accounting Firm The proposal to ratify the appointment of PricewaterhouseCoopers LLP as the Company’s independent registered public accountant for fiscal year 2025 was approved by the votes indicated below. There were no b",
+   "votes_for": 69706359,
+   "votes_against": 127061,
+   "abstentions": 105892,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001069183-25-000129",
+   "source_section": "Item 5.07 table[7]"
+  },
+  {
+   "cik": "0001069183",
+   "meeting_date": "2024-05-10",
+   "agenda_type": "other",
+   "proposal_desc": "Proposal No. 2 — Approval of the Company’s Amended and Restated 2022 Stock Incentive Plan The Company’s Amended and Restated 2022 Stock Incentive Plan was approved as follows:",
+   "votes_for": 43819361,
+   "votes_against": 16399268,
+   "abstentions": 126851,
+   "broker_non_votes": 7233117,
+   "source_accession_number": "0001069183-24-000037",
+   "source_section": "Item 5.07 table[4]"
+  },
+  {
+   "cik": "0001069183",
+   "meeting_date": "2024-05-10",
+   "agenda_type": "other",
+   "proposal_desc": "Proposal No. 3 — Approval of the Company’s 2024 eXponential Stock Plan The Company’s 2024 eXponential Stock Plan was approved as follows:",
+   "votes_for": 38414021,
+   "votes_against": 21798066,
+   "abstentions": 133393,
+   "broker_non_votes": 7233117,
+   "source_accession_number": "0001069183-24-000037",
+   "source_section": "Item 5.07 table[5]"
+  },
+  {
+   "cik": "0001069183",
+   "meeting_date": "2024-05-10",
+   "agenda_type": "other",
+   "proposal_desc": "Proposal No. 4 — Approval of the Company’s 2024 CEO Performance Award The Company’s 2024 CEO Performance Award was approved as follows:",
+   "votes_for": 30219422,
+   "votes_against": 26946371,
+   "abstentions": 3179687,
+   "broker_non_votes": 7233117,
+   "source_accession_number": "0001069183-24-000037",
+   "source_section": "Item 5.07 table[6]"
+  },
+  {
+   "cik": "0001069183",
+   "meeting_date": "2024-05-10",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal No. 5 — Advisory Vote to Approve the Compensation of the Company’s Named Executive Officers (\"Say-on-Pay\") The non-binding advisory vote to approve the compensation of the Company’s named executive officers was approved as follows:",
+   "votes_for": 30408919,
+   "votes_against": 29781967,
+   "abstentions": 154594,
+   "broker_non_votes": 7233117,
+   "source_accession_number": "0001069183-24-000037",
+   "source_section": "Item 5.07 table[7]"
+  },
+  {
+   "cik": "0001069183",
+   "meeting_date": "2024-05-10",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal No. 6 — Ratification of Appointment of Independent Registered Public Accounting Firm The proposal to ratify the appointment of PricewaterhouseCoopers LLP as the Company’s independent registered public accountant for fiscal year 2024 was approved by the votes indicated below. There were no b",
+   "votes_for": 67278645,
+   "votes_against": 202055,
+   "abstentions": 97897,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001069183-24-000037",
+   "source_section": "Item 5.07 table[8]"
+  }
+ ],
+ "skipped": [
+  "0001628280-26-039483 Item 5.07 table[5]: 머리행 항목 중복 ['FOR', 'AGAINST', 'WITHHELD', 'BROKER NON-VOTES']",
+  "0001069183-25-000129 Item 5.07 table[5]: 머리행 항목 중복 ['FOR', 'AGAINST', 'WITHHELD', 'BROKER NON-VOTES']",
+  "0001069183-24-000037 Item 5.07 table[3]: 머리행 항목 중복 ['FOR', 'AGAINST', 'WITHHELD', 'BROKER NON-VOTES']"
+ ]
+}

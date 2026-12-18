@@ -1,0 +1,117 @@
+{
+ "results": [
+  {
+   "cik": "0000008818",
+   "meeting_date": "2026-04-30",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Approval, on an advisory basis, of the Company’s executive compensation",
+   "votes_for": 64573620,
+   "votes_against": 3056685,
+   "abstentions": 89336,
+   "broker_non_votes": 3873150,
+   "source_accession_number": "0000008818-26-000078",
+   "source_section": "Item 5.07 table[6] row[1]"
+  },
+  {
+   "cik": "0000008818",
+   "meeting_date": "2026-04-30",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Ratification of appointment of PwC as the Company’s independent registered public accounting firm for fiscal year 2026",
+   "votes_for": 67165746,
+   "votes_against": 4393443,
+   "abstentions": 33602,
+   "broker_non_votes": 0,
+   "source_accession_number": "0000008818-26-000078",
+   "source_section": "Item 5.07 table[6] row[2]"
+  },
+  {
+   "cik": "0000008818",
+   "meeting_date": "2026-04-30",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "Vote on a stockholder proposal for an independent Board Chairman, if properly presented during the meeting",
+   "votes_for": 26486735,
+   "votes_against": 40928828,
+   "abstentions": 304078,
+   "broker_non_votes": 3873150,
+   "source_accession_number": "0000008818-26-000078",
+   "source_section": "Item 5.07 table[6] row[3]"
+  },
+  {
+   "cik": "0000008818",
+   "meeting_date": "2025-04-24",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Approval, on an advisory basis, of the Company’s executive compensation",
+   "votes_for": 63308259,
+   "votes_against": 3317363,
+   "abstentions": 454224,
+   "broker_non_votes": 4402463,
+   "source_accession_number": "0000008818-25-000010",
+   "source_section": "Item 5.07 table[6] row[1]"
+  },
+  {
+   "cik": "0000008818",
+   "meeting_date": "2025-04-24",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Ratification of appointment of PwC as the Company’s independent registered public accounting firm for fiscal year 2025",
+   "votes_for": 66267638,
+   "votes_against": 5146777,
+   "abstentions": 67894,
+   "broker_non_votes": 0,
+   "source_accession_number": "0000008818-25-000010",
+   "source_section": "Item 5.07 table[6] row[2]"
+  },
+  {
+   "cik": "0000008818",
+   "meeting_date": "2025-04-24",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "Vote on a stockholder proposal for a stockholder approval requirement for excessive golden parachutes",
+   "votes_for": 4085131,
+   "votes_against": 62841981,
+   "abstentions": 152734,
+   "broker_non_votes": 4402463,
+   "source_accession_number": "0000008818-25-000010",
+   "source_section": "Item 5.07 table[6] row[3]"
+  },
+  {
+   "cik": "0000008818",
+   "meeting_date": "2024-04-25",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Approval, on an advisory basis, of the Company’s executive compensation",
+   "votes_for": 65306391,
+   "votes_against": 4409914,
+   "abstentions": 158332,
+   "broker_non_votes": 3732431,
+   "source_accession_number": "0000008818-24-000007",
+   "source_section": "Item 5.07 table[6] row[1]"
+  },
+  {
+   "cik": "0000008818",
+   "meeting_date": "2024-04-25",
+   "agenda_type": "other",
+   "proposal_desc": "",
+   "votes_for": 69505639,
+   "votes_against": 244707,
+   "abstentions": 124291,
+   "broker_non_votes": 3732431,
+   "source_accession_number": "0000008818-24-000007",
+   "source_section": "Item 5.07 table[6]"
+  },
+  {
+   "cik": "0000008818",
+   "meeting_date": "2024-04-25",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Ratification of appointment of PwC as the Company’s independent registered public accounting firm for fiscal year 2024",
+   "votes_for": 68412297,
+   "votes_against": 4397134,
+   "abstentions": 797637,
+   "broker_non_votes": 0,
+   "source_accession_number": "0000008818-24-000007",
+   "source_section": "Item 5.07 table[6] row[3]"
+  }
+ ],
+ "skipped": [
+  "0000008818-26-000078 Item 5.07 table[5]: 이름 행 10개 (이사 후보별 등)",
+  "0000008818-25-000010 Item 5.07 table[5]: 이름 행 9개 (이사 후보별 등)",
+  "0000008818-24-000007 Item 5.07 table[5]: 이름 행 10개 (이사 후보별 등)"
+ ]
+}

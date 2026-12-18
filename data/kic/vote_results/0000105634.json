@@ -1,0 +1,93 @@
+{
+ "results": [
+  {
+   "cik": "0000105634",
+   "meeting_date": "2026-06-04",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal 2. The proposal for stockholders to approve, on a non-binding advisory basis, the compensation of the Company’s named executive officers was approved based upon the following votes:",
+   "votes_for": 32437835,
+   "votes_against": 4870814,
+   "abstentions": 52900,
+   "broker_non_votes": 2175684,
+   "source_accession_number": "0000105634-26-000085",
+   "source_section": "Item 5.07 table[8]"
+  },
+  {
+   "cik": "0000105634",
+   "meeting_date": "2026-06-04",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal 3. The proposal for stockholders to ratify the appointment of Ernst & Young LLP as the Company’s independent auditors for 2026 was approved based upon the following votes:",
+   "votes_for": 36270830,
+   "votes_against": 3248493,
+   "abstentions": 17910,
+   "broker_non_votes": 0,
+   "source_accession_number": "0000105634-26-000085",
+   "source_section": "Item 5.07 table[9]"
+  },
+  {
+   "cik": "0000105634",
+   "meeting_date": "2025-06-05",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal 2. The proposal for stockholders to approve, on a non-binding advisory basis, the compensation of the Company’s named executive officers was approved based upon the following votes:",
+   "votes_for": 34723973,
+   "votes_against": 3611573,
+   "abstentions": 50925,
+   "broker_non_votes": 2017059,
+   "source_accession_number": "0000105634-25-000036",
+   "source_section": "Item 5.07 table[8]"
+  },
+  {
+   "cik": "0000105634",
+   "meeting_date": "2025-06-05",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal 3. The proposal for stockholders to ratify the appointment of Ernst & Young LLP as the Company’s independent auditors for 2025 was approved based upon the following votes:",
+   "votes_for": 38002573,
+   "votes_against": 2373158,
+   "abstentions": 27799,
+   "broker_non_votes": 0,
+   "source_accession_number": "0000105634-25-000036",
+   "source_section": "Item 5.07 table[9]"
+  },
+  {
+   "cik": "0000105634",
+   "meeting_date": "2025-06-05",
+   "agenda_type": "other",
+   "proposal_desc": "Proposal 4. The proposal for stockholders to approve the First Amendment to the Amended & Restated 2010 Incentive Plan was approved based upon the following votes:",
+   "votes_for": 36333392,
+   "votes_against": 2008364,
+   "abstentions": 44715,
+   "broker_non_votes": 2017059,
+   "source_accession_number": "0000105634-25-000036",
+   "source_section": "Item 5.07 table[10]"
+  },
+  {
+   "cik": "0000105634",
+   "meeting_date": "2024-06-06",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal 2. The proposal for stockholders to approve, on a non-binding advisory basis, the compensation of the Company’s named executive officers was approved based upon the following votes:",
+   "votes_for": 37347073,
+   "votes_against": 3559679,
+   "abstentions": 64118,
+   "broker_non_votes": 2149849,
+   "source_accession_number": "0000105634-24-000023",
+   "source_section": "Item 5.07 table[8]"
+  },
+  {
+   "cik": "0000105634",
+   "meeting_date": "2024-06-06",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal 3. The proposal for stockholders to ratify the appointment of Ernst & Young LLP as the Company’s independent auditors for 2024 was approved based upon the following votes:",
+   "votes_for": 42075077,
+   "votes_against": 989058,
+   "abstentions": 56584,
+   "broker_non_votes": 0,
+   "source_accession_number": "0000105634-24-000023",
+   "source_section": "Item 5.07 table[9]"
+  }
+ ],
+ "skipped": [
+  "0000105634-26-000085 Item 5.07 table[7]: 이름 행 9개 (이사 후보별 등)",
+  "0000105634-25-000036 Item 5.07 table[7]: 이름 행 9개 (이사 후보별 등)",
+  "0000105634-24-000023 Item 5.07 table[7]: 이름 행 8개 (이사 후보별 등)"
+ ]
+}

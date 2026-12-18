@@ -1,0 +1,141 @@
+{
+ "results": [
+  {
+   "cik": "0000915913",
+   "meeting_date": "2026-05-05",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal 2. Advisory vote on executive compensation. By the votes set forth below, the shareholders approved, on a non-binding advisory basis, the compensation of the Company’s named executive officers, as set forth in the Proxy Statement.",
+   "votes_for": 82754234,
+   "votes_against": 3958425,
+   "abstentions": 240234,
+   "broker_non_votes": 12444966,
+   "source_accession_number": "0000915913-26-000075",
+   "source_section": "Item 5.07 table[4]"
+  },
+  {
+   "cik": "0000915913",
+   "meeting_date": "2026-05-05",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal 3. Ratification of appointment of independent registered public accounting firm. By the votes set forth below, the shareholders ratified the appointment of PricewaterhouseCoopers LLP as the Company’s independent registered public accounting firm for the fiscal year ending December 31, 2026.",
+   "votes_for": 93637785,
+   "votes_against": 5699189,
+   "abstentions": 60885,
+   "broker_non_votes": 0,
+   "source_accession_number": "0000915913-26-000075",
+   "source_section": "Item 5.07 table[5]"
+  },
+  {
+   "cik": "0000915913",
+   "meeting_date": "2026-05-05",
+   "agenda_type": "other",
+   "proposal_desc": "Proposal 4. Amendment to the Articles of Incorporation. By the votes set forth below, shareholders did not approve the amendment of the Company’s Articles of Incorporation to remove supermajority provisions related to affiliated transactions.",
+   "votes_for": 86504791,
+   "votes_against": 348442,
+   "abstentions": 99660,
+   "broker_non_votes": 12444966,
+   "source_accession_number": "0000915913-26-000075",
+   "source_section": "Item 5.07 table[6]"
+  },
+  {
+   "cik": "0000915913",
+   "meeting_date": "2026-05-05",
+   "agenda_type": "other",
+   "proposal_desc": "Proposal 5. Approval of the Albemarle Corporation 2026 Incentive Plan. By the votes set forth below, the shareholders approved the Albemarle Corporation 2026 Incentive Plan.",
+   "votes_for": 83042598,
+   "votes_against": 3792529,
+   "abstentions": 117766,
+   "broker_non_votes": 12444966,
+   "source_accession_number": "0000915913-26-000075",
+   "source_section": "Item 5.07 table[7]"
+  },
+  {
+   "cik": "0000915913",
+   "meeting_date": "2026-05-05",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "Proposal 6. Shareholder proposal. By the votes set forth below, the shareholders approved the shareholder proposal regarding shareholder’ ability to call a special meeting.",
+   "votes_for": 49792714,
+   "votes_against": 36749680,
+   "abstentions": 410499,
+   "broker_non_votes": 12444966,
+   "source_accession_number": "0000915913-26-000075",
+   "source_section": "Item 5.07 table[8]"
+  },
+  {
+   "cik": "0000915913",
+   "meeting_date": "2025-05-06",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal 2. Advisory vote on executive compensation. The shareholders approved, on a non-binding advisory basis, the compensation of the Company’s named executive officers, as set forth in the Proxy Statement, by the votes set forth in the table below.",
+   "votes_for": 54878236,
+   "votes_against": 24774734,
+   "abstentions": 128698,
+   "broker_non_votes": 14453249,
+   "source_accession_number": "0000915913-25-000087",
+   "source_section": "Item 5.07 table[4]"
+  },
+  {
+   "cik": "0000915913",
+   "meeting_date": "2025-05-06",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal 3. Ratification of appointment of independent registered public accounting firm. The shareholders ratified the appointment of PricewaterhouseCoopers LLP as the Company’s independent registered public accounting firm for the fiscal year ending December 31, 2025, by the votes set forth in the",
+   "votes_for": 88993641,
+   "votes_against": 5150081,
+   "abstentions": 91195,
+   "broker_non_votes": 0,
+   "source_accession_number": "0000915913-25-000087",
+   "source_section": "Item 5.07 table[5]"
+  },
+  {
+   "cik": "0000915913",
+   "meeting_date": "2025-05-06",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "Proposal 4. A shareholder proposal. The shareholders approved the shareholder proposal regarding simple majority vote, by the votes set forth in the table below.",
+   "votes_for": 54356656,
+   "votes_against": 25139062,
+   "abstentions": 285950,
+   "broker_non_votes": 14453249,
+   "source_accession_number": "0000915913-25-000087",
+   "source_section": "Item 5.07 table[6]"
+  },
+  {
+   "cik": "0000915913",
+   "meeting_date": "2024-05-07",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal 2. Advisory vote on executive compensation. The shareholders approved, on a non-binding advisory basis, the compensation of the Company’s named executive officers, as set forth in the Proxy Statement, by the votes set forth in the table below.",
+   "votes_for": 67682378,
+   "votes_against": 11136388,
+   "abstentions": 1705771,
+   "broker_non_votes": 13917881,
+   "source_accession_number": "0000915913-24-000107",
+   "source_section": "Item 5.07 table[4]"
+  },
+  {
+   "cik": "0000915913",
+   "meeting_date": "2024-05-07",
+   "agenda_type": "other",
+   "proposal_desc": "Proposal 3. Charter Amendment to increase the number of authorized shares of common stock. The shareholders approved the Charter Amendment to increase the Company’s number of authorized shares of common stock by the votes set forth in the table below.",
+   "votes_for": 88786666,
+   "votes_against": 5369507,
+   "abstentions": 286245,
+   "broker_non_votes": 0,
+   "source_accession_number": "0000915913-24-000107",
+   "source_section": "Item 5.07 table[5]"
+  },
+  {
+   "cik": "0000915913",
+   "meeting_date": "2024-05-07",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal 4. Ratification of appointment of independent registered public accounting firm. The shareholders ratified the appointment of PricewaterhouseCoopers LLP as the Company’s independent registered public accounting firm for the fiscal year ending December 31, 2024, by the votes set forth in the",
+   "votes_for": 86248537,
+   "votes_against": 7754186,
+   "abstentions": 439695,
+   "broker_non_votes": 0,
+   "source_accession_number": "0000915913-24-000107",
+   "source_section": "Item 5.07 table[6]"
+  }
+ ],
+ "skipped": [
+  "0000915913-26-000075 Item 5.07 table[3]: 이름 행 10개 (이사 후보별 등)",
+  "0000915913-25-000087 Item 5.07 table[3]: 이름 행 10개 (이사 후보별 등)",
+  "0000915913-24-000107 Item 5.07 table[3]: 이름 행 10개 (이사 후보별 등)"
+ ]
+}

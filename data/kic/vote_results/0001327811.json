@@ -1,0 +1,141 @@
+{
+ "results": [
+  {
+   "cik": "0001327811",
+   "meeting_date": "2026-06-16",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Stockholders ratified the appointment of Ernst & Young LLP as Workday’s independent registered public accounting firm for Workday’s fiscal year ending January 31, 2027. The voting results were as follows:",
+   "votes_for": 643771793,
+   "votes_against": 3099109,
+   "abstentions": 566868,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001327811-26-000031",
+   "source_section": "Item 5.07 table[11]"
+  },
+  {
+   "cik": "0001327811",
+   "meeting_date": "2026-06-16",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Stockholders approved, on an advisory basis, the compensation paid to Workday’s named executive officers. The voting results were as follows:",
+   "votes_for": 548387515,
+   "votes_against": 77467758,
+   "abstentions": 426608,
+   "broker_non_votes": 21155889,
+   "source_accession_number": "0001327811-26-000031",
+   "source_section": "Item 5.07 table[12]"
+  },
+  {
+   "cik": "0001327811",
+   "meeting_date": "2026-06-16",
+   "agenda_type": "other",
+   "proposal_desc": "Stockholders approved the amendment and restatement of Workday’s 2022 Equity Incentive Plan to increase the number of shares of common stock reserved for issuance. The voting results were as follows:",
+   "votes_for": 568193373,
+   "votes_against": 57658923,
+   "abstentions": 429585,
+   "broker_non_votes": 21155889,
+   "source_accession_number": "0001327811-26-000031",
+   "source_section": "Item 5.07 table[13]"
+  },
+  {
+   "cik": "0001327811",
+   "meeting_date": "2026-06-16",
+   "agenda_type": "other",
+   "proposal_desc": "Stockholders approved the amendment and restatement of Workday’s 2012 Employee Stock Purchase Plan to increase the number of shares of common stock reserved for issuance. The voting results were as follows:",
+   "votes_for": 572163189,
+   "votes_against": 53758669,
+   "abstentions": 360023,
+   "broker_non_votes": 21155889,
+   "source_accession_number": "0001327811-26-000031",
+   "source_section": "Item 5.07 table[14]"
+  },
+  {
+   "cik": "0001327811",
+   "meeting_date": "2026-06-16",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "Stockholders did not approve the stockholder proposal regarding disclosure of employee retention rates by demographic category. The voting results were as follows:",
+   "votes_for": 22915097,
+   "votes_against": 602186490,
+   "abstentions": 1180294,
+   "broker_non_votes": 21155889,
+   "source_accession_number": "0001327811-26-000031",
+   "source_section": "Item 5.07 table[15]"
+  },
+  {
+   "cik": "0001327811",
+   "meeting_date": "2026-06-16",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "Stockholders did not approve the stockholder proposal regarding disclosure of voting results based on share class. The voting results were as follows:",
+   "votes_for": 91053917,
+   "votes_against": 534484001,
+   "abstentions": 743963,
+   "broker_non_votes": 21155889,
+   "source_accession_number": "0001327811-26-000031",
+   "source_section": "Item 5.07 table[16]"
+  },
+  {
+   "cik": "0001327811",
+   "meeting_date": "2025-06-04",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Stockholders ratified the appointment of Ernst & Young LLP as Workday’s independent registered public accounting firm for Workday’s fiscal year ending January 31, 2026. The voting results were as follows:",
+   "votes_for": 700336276,
+   "votes_against": 3622282,
+   "abstentions": 741377,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001327811-25-000139",
+   "source_section": "Item 5.07 table[11]"
+  },
+  {
+   "cik": "0001327811",
+   "meeting_date": "2025-06-04",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Stockholders approved, on an advisory basis, the compensation paid to Workday’s named executive officers. The voting results were as follows:",
+   "votes_for": 588150492,
+   "votes_against": 94924689,
+   "abstentions": 859370,
+   "broker_non_votes": 20765384,
+   "source_accession_number": "0001327811-25-000139",
+   "source_section": "Item 5.07 table[12]"
+  },
+  {
+   "cik": "0001327811",
+   "meeting_date": "2024-06-18",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Stockholders ratified the appointment of Ernst & Young LLP as Workday’s independent registered public accounting firm for Workday’s fiscal year ending January 31, 2025. The voting results were as follows:",
+   "votes_for": 709810942,
+   "votes_against": 2403277,
+   "abstentions": 2655083,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001327811-24-000106",
+   "source_section": "Item 5.07 table[11]"
+  },
+  {
+   "cik": "0001327811",
+   "meeting_date": "2024-06-18",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Stockholders approved, on an advisory basis, the compensation paid to Workday’s named executive officers. The voting results were as follows:",
+   "votes_for": 565429915,
+   "votes_against": 126058564,
+   "abstentions": 616924,
+   "broker_non_votes": 22763899,
+   "source_accession_number": "0001327811-24-000106",
+   "source_section": "Item 5.07 table[12]"
+  },
+  {
+   "cik": "0001327811",
+   "meeting_date": "2024-06-18",
+   "agenda_type": "other",
+   "proposal_desc": "Stockholders approved the amendment to Workday’s Restated Certificate of Incorporation to reflect Delaware law provisions providing for officer exculpation. The voting results were as follows:",
+   "votes_for": 594604112,
+   "votes_against": 97404644,
+   "abstentions": 96647,
+   "broker_non_votes": 22763899,
+   "source_accession_number": "0001327811-24-000106",
+   "source_section": "Item 5.07 table[13]"
+  }
+ ],
+ "skipped": [
+  "0001327811-26-000031 Item 5.07 table[10]: 이름 행 4개 (이사 후보별 등)",
+  "0001327811-25-000139 Item 5.07 table[10]: 이름 행 4개 (이사 후보별 등)",
+  "0001327811-24-000106 Item 5.07 table[10]: 이름 행 3개 (이사 후보별 등)"
+ ]
+}

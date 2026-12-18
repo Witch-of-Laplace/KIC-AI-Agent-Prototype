@@ -1,0 +1,69 @@
+{
+ "results": [
+  {
+   "cik": "0001618732",
+   "meeting_date": "2025-12-12",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal 2 – Ratification of Selection of Deloitte & Touche LLP as Independent Registered Public Accounting Firm for Fiscal Year 2026. The Company’s stockholders ratified the appointment of Deloitte & Touche LLP as the Company’s independent registered public accounting firm for the Company’s fiscal ",
+   "votes_for": 243469662,
+   "votes_against": 2414394,
+   "abstentions": 488095,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001193125-25-319180",
+   "source_section": "Item 5.07 table[3]"
+  },
+  {
+   "cik": "0001618732",
+   "meeting_date": "2025-12-12",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal 3 – Non-Binding Advisory Vote to Approve the Compensation of the Company’s Named Executive Officers. The Company’s stockholders approved, on a non-binding advisory basis, the compensation of the Company’s Named Executive Officers:",
+   "votes_for": 195879369,
+   "votes_against": 16799490,
+   "abstentions": 600573,
+   "broker_non_votes": 33092719,
+   "source_accession_number": "0001193125-25-319180",
+   "source_section": "Item 5.07 table[4]"
+  },
+  {
+   "cik": "0001618732",
+   "meeting_date": "2025-12-12",
+   "agenda_type": "other",
+   "proposal_desc": "Proposal 4 – Vote to Approve the Amendment and Restatement of the Company's 2016 Equity Incentive Plan. The Company’s stockholders approved the amendment and restatement of the Company's 2016 Equity Incentive Plan:",
+   "votes_for": 162639231,
+   "votes_against": 50040183,
+   "abstentions": 600018,
+   "broker_non_votes": 33092719,
+   "source_accession_number": "0001193125-25-319180",
+   "source_section": "Item 5.07 table[5]"
+  },
+  {
+   "cik": "0001618732",
+   "meeting_date": "2024-12-13",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "2. Proposal 2 – Ratification of Selection of Deloitte & Touche LLP as Independent Registered Public Accounting Firm for Fiscal Year 2025. The Company’s stockholders ratified the appointment of Deloitte & Touche LLP as the Company’s independent registered public accounting firm for the Company’s fisc",
+   "votes_for": 240837257,
+   "votes_against": 671861,
+   "abstentions": 402921,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001193125-24-279708",
+   "source_section": "Item 5.07 table[13]"
+  },
+  {
+   "cik": "0001618732",
+   "meeting_date": "2024-12-13",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "3. Proposal 3 – Non-Binding Advisory Vote to Approve the Compensation of the Company’s Named Executive Officers. The Company’s stockholders approved, on a non-binding advisory basis, the compensation of the Company’s Named Executive Officers:",
+   "votes_for": 150184458,
+   "votes_against": 55305257,
+   "abstentions": 218561,
+   "broker_non_votes": 36203763,
+   "source_accession_number": "0001193125-24-279708",
+   "source_section": "Item 5.07 table[15]"
+  }
+ ],
+ "skipped": [
+  "0001193125-25-319180 Item 5.07 table[2]: 이름 행 9개 (이사 후보별 등)",
+  "0001193125-24-279708 Item 5.07 table[11]: 이름 행 6개 (이사 후보별 등)",
+  "0001193125-24-279708 Item 5.07 table[17]: 빈도 투표 표"
+ ]
+}

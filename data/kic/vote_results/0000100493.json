@@ -1,0 +1,177 @@
+{
+ "results": [
+  {
+   "cik": "0000100493",
+   "meeting_date": "2026-02-05",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "2.Ratification of the appointment of PricewaterhouseCoopers LLP as the Company’s independent registered public accounting firm for the fiscal year ending October 3, 2026:",
+   "votes_for": 943258530,
+   "votes_against": 3448667,
+   "abstentions": 1535176,
+   "broker_non_votes": 0,
+   "source_accession_number": "0000100493-26-000011",
+   "source_section": "Item 5.07 table[3]"
+  },
+  {
+   "cik": "0000100493",
+   "meeting_date": "2026-02-05",
+   "agenda_type": "other",
+   "proposal_desc": "3.Amendment and Restatement of the Tyson Foods, Inc. 2000 Stock Incentive Plan:",
+   "votes_for": 845056479,
+   "votes_against": 75720226,
+   "abstentions": 401653,
+   "broker_non_votes": 27064015,
+   "source_accession_number": "0000100493-26-000011",
+   "source_section": "Item 5.07 table[4]"
+  },
+  {
+   "cik": "0000100493",
+   "meeting_date": "2026-02-05",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "2 4.Approval, by non-binding advisory vote, of the compensation of the Company’s named executive officers:",
+   "votes_for": 757601824,
+   "votes_against": 163240218,
+   "abstentions": 336316,
+   "broker_non_votes": 27064015,
+   "source_accession_number": "0000100493-26-000011",
+   "source_section": "Item 5.07 table[5]"
+  },
+  {
+   "cik": "0000100493",
+   "meeting_date": "2026-02-05",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "5.Shareholder proposal regarding disclosure of voting results based on class of shares:",
+   "votes_for": 133051698,
+   "votes_against": 787654285,
+   "abstentions": 472375,
+   "broker_non_votes": 27064015,
+   "source_accession_number": "0000100493-26-000011",
+   "source_section": "Item 5.07 table[6]"
+  },
+  {
+   "cik": "0000100493",
+   "meeting_date": "2026-02-05",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "6.Shareholder proposal regarding a report on environmental and human health impacts from waste lagoons:",
+   "votes_for": 23451579,
+   "votes_against": 896423218,
+   "abstentions": 1303561,
+   "broker_non_votes": 27064015,
+   "source_accession_number": "0000100493-26-000011",
+   "source_section": "Item 5.07 table[7]"
+  },
+  {
+   "cik": "0000100493",
+   "meeting_date": "2026-02-05",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "7.Shareholder proposal regarding a report on the anticipated impact of recent changes in US immigration practices on the Company's finances and operations:",
+   "votes_for": 24679761,
+   "votes_against": 895548135,
+   "abstentions": 950462,
+   "broker_non_votes": 27064015,
+   "source_accession_number": "0000100493-26-000011",
+   "source_section": "Item 5.07 table[8]"
+  },
+  {
+   "cik": "0000100493",
+   "meeting_date": "2025-02-06",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "2.Ratification of the appointment of PricewaterhouseCoopers LLP as the Company’s independent auditor for the fiscal year ending September 27, 2025:",
+   "votes_for": 943455279,
+   "votes_against": 4153371,
+   "abstentions": 276843,
+   "broker_non_votes": 0,
+   "source_accession_number": "0000100493-25-000010",
+   "source_section": "Item 5.07 table[3]"
+  },
+  {
+   "cik": "0000100493",
+   "meeting_date": "2025-02-06",
+   "agenda_type": "other",
+   "proposal_desc": "3.Amendment and Restatement of the Tyson Foods, Inc. 2000 Stock Incentive Plan:",
+   "votes_for": 906648338,
+   "votes_against": 9202967,
+   "abstentions": 370173,
+   "broker_non_votes": 31664015,
+   "source_accession_number": "0000100493-25-000010",
+   "source_section": "Item 5.07 table[4]"
+  },
+  {
+   "cik": "0000100493",
+   "meeting_date": "2025-02-06",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "4. Shareholder proposal requesting that the Company disaggregate shareholder voting results:",
+   "votes_for": 119589610,
+   "votes_against": 796158969,
+   "abstentions": 472899,
+   "broker_non_votes": 31664015,
+   "source_accession_number": "0000100493-25-000010",
+   "source_section": "Item 5.07 table[5]"
+  },
+  {
+   "cik": "0000100493",
+   "meeting_date": "2024-02-08",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "2.Ratification of the appointment of PricewaterhouseCoopers LLP as the Company’s independent auditor for the fiscal year ending September 28, 2024:",
+   "votes_for": 935431529,
+   "votes_against": 3869486,
+   "abstentions": 1706645,
+   "broker_non_votes": 0,
+   "source_accession_number": "0000100493-24-000021",
+   "source_section": "Item 5.07 table[3]"
+  },
+  {
+   "cik": "0000100493",
+   "meeting_date": "2024-02-08",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "2 3.Shareholder proposal requesting that the Company conduct an evaluation and issue a report on how its lobbying aligns with the Company's science-based targets and long term net zero ambitions:",
+   "votes_for": 92898893,
+   "votes_against": 818159418,
+   "abstentions": 1353588,
+   "broker_non_votes": 28595761,
+   "source_accession_number": "0000100493-24-000021",
+   "source_section": "Item 5.07 table[4]"
+  },
+  {
+   "cik": "0000100493",
+   "meeting_date": "2024-02-08",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "4.Shareholder proposal requesting that the Company commission an independent third-party audit assessing the effectiveness of the Company's policies and practices in preventing illegal child labor:",
+   "votes_for": 110448856,
+   "votes_against": 800776590,
+   "abstentions": 1186453,
+   "broker_non_votes": 28595761,
+   "source_accession_number": "0000100493-24-000021",
+   "source_section": "Item 5.07 table[5]"
+  },
+  {
+   "cik": "0000100493",
+   "meeting_date": "2024-02-08",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "5.Shareholder proposal requesting that the Company accelerate its efforts to eliminate deforestation from its supply chains:",
+   "votes_for": 30020128,
+   "votes_against": 877967888,
+   "abstentions": 4423883,
+   "broker_non_votes": 28595761,
+   "source_accession_number": "0000100493-24-000021",
+   "source_section": "Item 5.07 table[6]"
+  },
+  {
+   "cik": "0000100493",
+   "meeting_date": "2024-02-08",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "6.Shareholder proposal requesting that the Company issue a report describing opportunities to support a circular economy for packaging.",
+   "votes_for": 36232693,
+   "votes_against": 874717839,
+   "abstentions": 1461367,
+   "broker_non_votes": 28595761,
+   "source_accession_number": "0000100493-24-000021",
+   "source_section": "Item 5.07 table[7]"
+  }
+ ],
+ "skipped": [
+  "0000100493-26-000011 Item 5.07 table[2]: 이름 행 15개 (이사 후보별 등)",
+  "0000100493-25-000010 Item 5.07 table[2]: 이름 행 13개 (이사 후보별 등)",
+  "0000100493-24-000021 Item 5.07 table[2]: 이름 행 14개 (이사 후보별 등)"
+ ]
+}

@@ -1,0 +1,106 @@
+{
+ "results": [
+  {
+   "cik": "0001758730",
+   "meeting_date": "2026-05-19",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal 2: Ratification of Appointment of Deloitte & Touche LLP Independent Registered Public Accounting Firm. The Company’s stockholders ratified the appointment of Deloitte & Touche LLP as the Company’s independent registered public accounting firm for the fiscal year ending December 31, 2026:",
+   "votes_for": 1142014656,
+   "votes_against": 130313,
+   "abstentions": 2306,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001758730-26-000116",
+   "source_section": "Item 5.07 table[6]"
+  },
+  {
+   "cik": "0001758730",
+   "meeting_date": "2026-05-19",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal 3: Advisory Vote on Executive Compensation. The Company's stockholders approved, on an advisory basis, the compensation of the Company's named executive officers:",
+   "votes_for": 1124762301,
+   "votes_against": 14904331,
+   "abstentions": 9135,
+   "broker_non_votes": 2471508,
+   "source_accession_number": "0001758730-26-000116",
+   "source_section": "Item 5.07 table[7]"
+  },
+  {
+   "cik": "0001758730",
+   "meeting_date": "2026-05-19",
+   "agenda_type": "other",
+   "proposal_desc": "Proposal 4: To Approve an Amendment to the Amended and Restated Certificate of Incorporation (the “Certificate of Incorporation”) to Limit the Liability of Certain Officers as Permitted by Delaware Law and Make Certain Other Clarifying Changes (the “Exculpation Amendment”). The Company’s stockholder",
+   "votes_for": 1074636156,
+   "votes_against": 65026677,
+   "abstentions": 12934,
+   "broker_non_votes": 2471508,
+   "source_accession_number": "0001758730-26-000116",
+   "source_section": "Item 5.07 table[8]"
+  },
+  {
+   "cik": "0001758730",
+   "meeting_date": "2026-05-19",
+   "agenda_type": "other",
+   "proposal_desc": "Proposal 5: To Approve an Amendment to the Certificate of Incorporation to Add a Federal Forum Selection Provision for Claims Arising Under the Securities Act of 1933, as Amended (the “Federal Forum Selection Amendment”). The Company’s stockholders approved the Federal Forum Selection Amendment:",
+   "votes_for": 1133689104,
+   "votes_against": 5977296,
+   "abstentions": 9367,
+   "broker_non_votes": 2471508,
+   "source_accession_number": "0001758730-26-000116",
+   "source_section": "Item 5.07 table[9]"
+  },
+  {
+   "cik": "0001758730",
+   "meeting_date": "2025-05-20",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal 2: Ratification of Appointment of Deloitte & Touche LLP Independent Registered Public Accounting Firm. The Company’s stockholders ratified the appointment of Deloitte & Touche LLP as the Company’s independent registered public accounting firm for the fiscal year ending December 31, 2025:",
+   "votes_for": 1145418451,
+   "votes_against": 111027,
+   "abstentions": 5079,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001758730-25-000145",
+   "source_section": "Item 5.07 table[6]"
+  },
+  {
+   "cik": "0001758730",
+   "meeting_date": "2025-05-20",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal 3: Advisory Vote on Executive Compensation. The Company's stockholders approved, on an advisory basis, the compensation of the Company's named executive officers:",
+   "votes_for": 1133780032,
+   "votes_against": 9131679,
+   "abstentions": 13535,
+   "broker_non_votes": 2609311,
+   "source_accession_number": "0001758730-25-000145",
+   "source_section": "Item 5.07 table[7]"
+  },
+  {
+   "cik": "0001758730",
+   "meeting_date": "2024-05-10",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal 2: Ratification of Appointment of Deloitte & Touche LLP Independent Registered Public Accounting Firm. The Company’s stockholders ratified the appointment of Deloitte & Touche LLP as the Company’s independent registered public accounting firm for the fiscal year ending December 31, 2024:",
+   "votes_for": 1143882945,
+   "votes_against": 58354,
+   "abstentions": 2646,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001758730-24-000112",
+   "source_section": "Item 5.07 table[6]"
+  },
+  {
+   "cik": "0001758730",
+   "meeting_date": "2024-05-10",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal 3: Advisory Vote on Executive Compensation. The Company's stockholders approved, on an advisory basis, the compensation of the Company's named executive officers:",
+   "votes_for": 1129171356,
+   "votes_against": 11917132,
+   "abstentions": 10574,
+   "broker_non_votes": 2844883,
+   "source_accession_number": "0001758730-24-000112",
+   "source_section": "Item 5.07 table[7]"
+  }
+ ],
+ "skipped": [
+  "0001758730-26-000116 Item 5.07 table[5]: 이름 행 3개 (이사 후보별 등)",
+  "0001758730-25-000145 Item 5.07 table[5]: 이름 행 4개 (이사 후보별 등)",
+  "0001758730-24-000112 Item 5.07 table[5]: 이름 행 4개 (이사 후보별 등)",
+  "0001758730-24-000112 Item 5.07 table[8]: 빈도 투표 표"
+ ]
+}

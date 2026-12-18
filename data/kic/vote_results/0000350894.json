@@ -1,0 +1,60 @@
+{
+ "results": [
+  {
+   "cik": "0000350894",
+   "meeting_date": "2026-05-27",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "(3) The appointment of KPMG LLP as the independent registered public accountants to examine the Company's consolidated financial statements for 2026 was ratified by 99.4% of the votes cast based on the votes set forth below:",
+   "votes_for": 100232168,
+   "votes_against": 627561,
+   "abstentions": 86953,
+   "broker_non_votes": 0,
+   "source_accession_number": "0000350894-26-000033",
+   "source_section": "Item 5.07 table[9]"
+  },
+  {
+   "cik": "0000350894",
+   "meeting_date": "2025-05-28",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "(3) The appointment of KPMG LLP as the independent registered public accountants to examine the Company's consolidated financial statements for 2025 was ratified by 98.8% of the votes cast based on the votes set forth below:",
+   "votes_for": 99922202,
+   "votes_against": 1237838,
+   "abstentions": 451185,
+   "broker_non_votes": 0,
+   "source_accession_number": "0000350894-25-000076",
+   "source_section": "Item 5.07 table[9]"
+  },
+  {
+   "cik": "0000350894",
+   "meeting_date": "2024-05-29",
+   "agenda_type": "other",
+   "proposal_desc": "(3) A resolution to approve the adoption of the 2024 Omnibus Equity Compensation Plan received the votes set forth below:",
+   "votes_for": 84926107,
+   "votes_against": 18392780,
+   "abstentions": 143429,
+   "broker_non_votes": 0,
+   "source_accession_number": "0000350894-24-000090",
+   "source_section": "Item 5.07 table[10]"
+  },
+  {
+   "cik": "0000350894",
+   "meeting_date": "2024-05-29",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "(4) The appointment of KPMG LLP as the independent registered public accountants to examine the Company's consolidated financial statements for 2024 was ratified by 99.5% of the votes cast based on the votes set forth below:",
+   "votes_for": 108298873,
+   "votes_against": 583047,
+   "abstentions": 82178,
+   "broker_non_votes": 0,
+   "source_accession_number": "0000350894-24-000090",
+   "source_section": "Item 5.07 table[11]"
+  }
+ ],
+ "skipped": [
+  "0000350894-26-000033 Item 5.07 table[7]: 이름 행 3개 (이사 후보별 등)",
+  "0000350894-26-000033 Item 5.07 table[8]: 안건 분류 애매 (설명: There were a total of 6,075,123 broker non-votes for the election of directors. )",
+  "0000350894-25-000076 Item 5.07 table[7]: 이름 행 3개 (이사 후보별 등)",
+  "0000350894-25-000076 Item 5.07 table[8]: 안건 분류 애매 (설명: There were a total of 5,964,541 broker non-votes for the election of directors. )",
+  "0000350894-24-000090 Item 5.07 table[8]: 이름 행 3개 (이사 후보별 등)",
+  "0000350894-24-000090 Item 5.07 table[9]: 안건 분류 애매 (설명: There were a total of 5,501,782 broker non-votes for the election of directors. )"
+ ]
+}

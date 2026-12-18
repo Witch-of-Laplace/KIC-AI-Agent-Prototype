@@ -1,0 +1,93 @@
+{
+ "results": [
+  {
+   "cik": "0000200406",
+   "meeting_date": "2026-04-23",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "2. Advisory vote to approve named executive officer compensation (Say on Pay):",
+   "votes_for": 1641173032,
+   "votes_against": 91774923,
+   "abstentions": 9607174,
+   "broker_non_votes": 314406723,
+   "source_accession_number": "0000200406-26-000089",
+   "source_section": "Item 5.07 table[7]"
+  },
+  {
+   "cik": "0000200406",
+   "meeting_date": "2026-04-23",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "3. Ratification of appointment of PricewaterhouseCoopers LLP as the Company’s independent registered public accounting firm for 2026:",
+   "votes_for": 1914846474,
+   "votes_against": 138633899,
+   "abstentions": 3481479,
+   "broker_non_votes": 0,
+   "source_accession_number": "0000200406-26-000089",
+   "source_section": "Item 5.07 table[8]"
+  },
+  {
+   "cik": "0000200406",
+   "meeting_date": "2026-04-23",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "4. Shareholder Proposal - independent board chair:",
+   "votes_for": 406353048,
+   "votes_against": 1326857173,
+   "abstentions": 9344908,
+   "broker_non_votes": 314406723,
+   "source_accession_number": "0000200406-26-000089",
+   "source_section": "Item 5.07 table[9]"
+  },
+  {
+   "cik": "0000200406",
+   "meeting_date": "2025-04-24",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "2. Advisory vote to approve named executive officer compensation (Say on Pay):",
+   "votes_for": 1559332581,
+   "votes_against": 142483900,
+   "abstentions": 7360009,
+   "broker_non_votes": 323923987,
+   "source_accession_number": "0000200406-25-000141",
+   "source_section": "Item 5.07 table[7]"
+  },
+  {
+   "cik": "0000200406",
+   "meeting_date": "2025-04-24",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "3. Ratification of appointment of PricewaterhouseCoopers LLP as the Company’s independent registered public accounting firm for 2025:",
+   "votes_for": 1888169154,
+   "votes_against": 140927885,
+   "abstentions": 4003438,
+   "broker_non_votes": 0,
+   "source_accession_number": "0000200406-25-000141",
+   "source_section": "Item 5.07 table[8]"
+  },
+  {
+   "cik": "0000200406",
+   "meeting_date": "2025-04-24",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "4. Shareholder Proposal - shareholder opportunity to vote on excessive golden parachutes:",
+   "votes_for": 92601525,
+   "votes_against": 1609744641,
+   "abstentions": 6830324,
+   "broker_non_votes": 323923987,
+   "source_accession_number": "0000200406-25-000141",
+   "source_section": "Item 5.07 table[9]"
+  },
+  {
+   "cik": "0000200406",
+   "meeting_date": "2025-04-24",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "5. Shareholder Proposal - produce a human rights impact assessment:",
+   "votes_for": 188350832,
+   "votes_against": 1498659169,
+   "abstentions": 22166489,
+   "broker_non_votes": 323923987,
+   "source_accession_number": "0000200406-25-000141",
+   "source_section": "Item 5.07 table[10]"
+  }
+ ],
+ "skipped": [
+  "0000200406-26-000089 Item 5.07 table[6]: 이름 행 12개 (이사 후보별 등)",
+  "0000200406-25-000141 Item 5.07 table[6]: 이름 행 11개 (이사 후보별 등)",
+  "0000200406-24-000043 Item 5.07 table[2]: 이름 행 13개 (이사 후보별 등)"
+ ]
+}

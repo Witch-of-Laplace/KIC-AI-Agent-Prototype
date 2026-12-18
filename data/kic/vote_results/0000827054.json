@@ -1,0 +1,117 @@
+{
+ "results": [
+  {
+   "cik": "0000827054",
+   "meeting_date": "2026-08-18",
+   "agenda_type": "other",
+   "proposal_desc": "In addition, the following proposals were voted on at the annual meeting: 2.Proposal to approve the amendment and restatement of our Plan to increase the number of shares of common stock authorized for issuance thereunder by 12,000,000 - Approved.",
+   "votes_for": 430844377,
+   "votes_against": 13783474,
+   "abstentions": 859697,
+   "broker_non_votes": 36264971,
+   "source_accession_number": "0000827054-26-000042",
+   "source_section": "Item 5.07 table[5]"
+  },
+  {
+   "cik": "0000827054",
+   "meeting_date": "2026-08-18",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "3.Proposal to ratify the appointment of Ernst & Young LLP as the independent registered public accounting firm of Microchip for the fiscal year ending March 31, 2027 - Approved.",
+   "votes_for": 448748959,
+   "votes_against": 32630529,
+   "abstentions": 373031,
+   "broker_non_votes": 0,
+   "source_accession_number": "0000827054-26-000042",
+   "source_section": "Item 5.07 table[6]"
+  },
+  {
+   "cik": "0000827054",
+   "meeting_date": "2026-08-18",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "4.Proposal to approve, on an advisory (non-binding) basis, the compensation of our named executives - Approved.",
+   "votes_for": 366406303,
+   "votes_against": 77323079,
+   "abstentions": 1758166,
+   "broker_non_votes": 36264971,
+   "source_accession_number": "0000827054-26-000042",
+   "source_section": "Item 5.07 table[7]"
+  },
+  {
+   "cik": "0000827054",
+   "meeting_date": "2025-08-19",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "In addition, the following proposals were voted on at the annual meeting: 2.Proposal to ratify the appointment of Ernst & Young LLP as the independent registered public accounting firm of Microchip for the fiscal year ending March 31, 2026 - Approved.",
+   "votes_for": 456762279,
+   "votes_against": 26774323,
+   "abstentions": 533310,
+   "broker_non_votes": 0,
+   "source_accession_number": "0000827054-25-000160",
+   "source_section": "Item 5.07 table[5]"
+  },
+  {
+   "cik": "0000827054",
+   "meeting_date": "2025-08-19",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "3.Proposal to approve, on an advisory (non-binding) basis, the compensation of our named executives - Not Approved.",
+   "votes_for": 205841244,
+   "votes_against": 245074223,
+   "abstentions": 573667,
+   "broker_non_votes": 32580778,
+   "source_accession_number": "0000827054-25-000160",
+   "source_section": "Item 5.07 table[6]"
+  },
+  {
+   "cik": "0000827054",
+   "meeting_date": "2024-08-20",
+   "agenda_type": "other",
+   "proposal_desc": "In addition, the following proposals were voted on at the annual meeting: 2.Proposal to approve the amendment and restatement of our Plan to increase the number of shares of common stock authorized for issuance thereunder by 8,000,000 - Approved.",
+   "votes_for": 432785244,
+   "votes_against": 15804841,
+   "abstentions": 437550,
+   "broker_non_votes": 41656409,
+   "source_accession_number": "0000827054-24-000168",
+   "source_section": "Item 5.07 table[5]"
+  },
+  {
+   "cik": "0000827054",
+   "meeting_date": "2024-08-20",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "3.Proposal to ratify the appointment of Ernst & Young LLP as the independent registered public accounting firm of Microchip for the fiscal year ending March 31, 2025 - Approved.",
+   "votes_for": 471130450,
+   "votes_against": 19119642,
+   "abstentions": 433952,
+   "broker_non_votes": 0,
+   "source_accession_number": "0000827054-24-000168",
+   "source_section": "Item 5.07 table[6]"
+  },
+  {
+   "cik": "0000827054",
+   "meeting_date": "2024-08-20",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "4.Proposal to approve, on an advisory (non-binding) basis, the compensation of our named executives - Approved.",
+   "votes_for": 421844029,
+   "votes_against": 25862828,
+   "abstentions": 1320778,
+   "broker_non_votes": 41656409,
+   "source_accession_number": "0000827054-24-000168",
+   "source_section": "Item 5.07 table[7]"
+  },
+  {
+   "cik": "0000827054",
+   "meeting_date": "2024-08-20",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "5.Stockholder proposal requesting that our Board commission an independent third-party report, at reasonable expense and excluding proprietary information, on our due diligence process to determine whether our customers' use of our products contribute or are linked to violations of international law",
+   "votes_for": 74192606,
+   "votes_against": 370957379,
+   "abstentions": 3877650,
+   "broker_non_votes": 41656409,
+   "source_accession_number": "0000827054-24-000168",
+   "source_section": "Item 5.07 table[8]"
+  }
+ ],
+ "skipped": [
+  "0000827054-26-000042 Item 5.07 table[4]: 이름 행 7개 (이사 후보별 등)",
+  "0000827054-25-000160 Item 5.07 table[4]: 이름 행 6개 (이사 후보별 등)",
+  "0000827054-24-000168 Item 5.07 table[4]: 이름 행 7개 (이사 후보별 등)"
+ ]
+}

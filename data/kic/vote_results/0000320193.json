@@ -1,0 +1,213 @@
+{
+ "results": [
+  {
+   "cik": "0000320193",
+   "meeting_date": "2026-02-24",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "2. A management proposal to ratify the appointment of Ernst & Young LLP as Apple’s independent registered public accounting firm for fiscal year 2026 was approved.",
+   "votes_for": 11794611709,
+   "votes_against": 202435745,
+   "abstentions": 28621018,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001140361-26-006577",
+   "source_section": "Item 5.07 table[10]"
+  },
+  {
+   "cik": "0000320193",
+   "meeting_date": "2026-02-24",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "3. An advisory resolution to approve executive compensation was approved.",
+   "votes_for": 8304055118,
+   "votes_against": 781645634,
+   "abstentions": 50707052,
+   "broker_non_votes": 2889260668,
+   "source_accession_number": "0001140361-26-006577",
+   "source_section": "Item 5.07 table[12]"
+  },
+  {
+   "cik": "0000320193",
+   "meeting_date": "2026-02-24",
+   "agenda_type": "other",
+   "proposal_desc": "4. A management proposal to approve the Apple Inc. Non-Employee Director Stock Plan, as Amended and Restated was approved. The Apple Inc. Non-Employee Director Stock Plan, as Amended and Restated, is filed as Exhibit 10.1 hereto.",
+   "votes_for": 8927137986,
+   "votes_against": 178910631,
+   "abstentions": 30359187,
+   "broker_non_votes": 2889260668,
+   "source_accession_number": "0001140361-26-006577",
+   "source_section": "Item 5.07 table[14]"
+  },
+  {
+   "cik": "0000320193",
+   "meeting_date": "2026-02-24",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "5. A shareholder proposal entitled “China Entanglement Audit” was not approved.",
+   "votes_for": 129158181,
+   "votes_against": 8939194258,
+   "abstentions": 68055365,
+   "broker_non_votes": 2889260668,
+   "source_accession_number": "0001140361-26-006577",
+   "source_section": "Item 5.07 table[16]"
+  },
+  {
+   "cik": "0000320193",
+   "meeting_date": "2025-02-25",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "2. A management proposal to ratify the appointment of Ernst & Young LLP as Apple’s independent registered public accounting firm for fiscal year 2025 was approved.",
+   "votes_for": 11910666249,
+   "votes_against": 221074424,
+   "abstentions": 47929139,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001140361-25-005876",
+   "source_section": "Item 5.07 table[10]"
+  },
+  {
+   "cik": "0000320193",
+   "meeting_date": "2025-02-25",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "3. An advisory resolution to approve executive compensation was approved.",
+   "votes_for": 8397138183,
+   "votes_against": 691312529,
+   "abstentions": 52954796,
+   "broker_non_votes": 3038264304,
+   "source_accession_number": "0001140361-25-005876",
+   "source_section": "Item 5.07 table[12]"
+  },
+  {
+   "cik": "0000320193",
+   "meeting_date": "2025-02-25",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "4. A shareholder proposal entitled “Report on Ethical AI Data Acquisition and Usage” was not approved.",
+   "votes_for": 1041899819,
+   "votes_against": 7963197675,
+   "abstentions": 136308014,
+   "broker_non_votes": 3038264304,
+   "source_accession_number": "0001140361-25-005876",
+   "source_section": "Item 5.07 table[14]"
+  },
+  {
+   "cik": "0000320193",
+   "meeting_date": "2025-02-25",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "5. A shareholder proposal entitled “Report on Costs and Benefits of Child Sex Abuse Material-Identifying Software & User Privacy” was not approved.",
+   "votes_for": 802117145,
+   "votes_against": 8198486901,
+   "abstentions": 140801462,
+   "broker_non_votes": 3038264304,
+   "source_accession_number": "0001140361-25-005876",
+   "source_section": "Item 5.07 table[16]"
+  },
+  {
+   "cik": "0000320193",
+   "meeting_date": "2025-02-25",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "6. A shareholder proposal entitled “Request to Cease DEI Efforts” was not approved.",
+   "votes_for": 210451697,
+   "votes_against": 8843175086,
+   "abstentions": 87778725,
+   "broker_non_votes": 3038264304,
+   "source_accession_number": "0001140361-25-005876",
+   "source_section": "Item 5.07 table[18]"
+  },
+  {
+   "cik": "0000320193",
+   "meeting_date": "2025-02-25",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "7. A shareholder proposal entitled “Report on Charitable Giving” was not approved.",
+   "votes_for": 169119141,
+   "votes_against": 8884470350,
+   "abstentions": 87816017,
+   "broker_non_votes": 3038264304,
+   "source_accession_number": "0001140361-25-005876",
+   "source_section": "Item 5.07 table[20]"
+  },
+  {
+   "cik": "0000320193",
+   "meeting_date": "2024-02-28",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "2. A management proposal to ratify the appointment of Ernst & Young LLP as Apple’s independent registered public accounting firm for fiscal year 2024 was approved.",
+   "votes_for": 12211115276,
+   "votes_against": 164034315,
+   "abstentions": 33394217,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001140361-24-010155",
+   "source_section": "Item 5.07 table[9]"
+  },
+  {
+   "cik": "0000320193",
+   "meeting_date": "2024-02-28",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "3. An advisory resolution to approve executive compensation was approved.",
+   "votes_for": 8385653963,
+   "votes_against": 702309882,
+   "abstentions": 45524062,
+   "broker_non_votes": 3275055901,
+   "source_accession_number": "0001140361-24-010155",
+   "source_section": "Item 5.07 table[11]"
+  },
+  {
+   "cik": "0000320193",
+   "meeting_date": "2024-02-28",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "4. A shareholder proposal entitled “EEO Policy Risk Report” was not approved.",
+   "votes_for": 116754721,
+   "votes_against": 8911884765,
+   "abstentions": 104848421,
+   "broker_non_votes": 3275055901,
+   "source_accession_number": "0001140361-24-010155",
+   "source_section": "Item 5.07 table[13]"
+  },
+  {
+   "cik": "0000320193",
+   "meeting_date": "2024-02-28",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "5. A shareholder proposal entitled “Report on Ensuring Respect for Civil Liberties” was not approved.",
+   "votes_for": 164816396,
+   "votes_against": 8853955511,
+   "abstentions": 114716000,
+   "broker_non_votes": 3275055901,
+   "source_accession_number": "0001140361-24-010155",
+   "source_section": "Item 5.07 table[15]"
+  },
+  {
+   "cik": "0000320193",
+   "meeting_date": "2024-02-28",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "6. A shareholder proposal entitled “Racial and Gender Pay Gaps” was not approved.",
+   "votes_for": 2817465452,
+   "votes_against": 6248518245,
+   "abstentions": 67504210,
+   "broker_non_votes": 3275055901,
+   "source_accession_number": "0001140361-24-010155",
+   "source_section": "Item 5.07 table[17]"
+  },
+  {
+   "cik": "0000320193",
+   "meeting_date": "2024-02-28",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "7. A shareholder proposal requesting a report on the use of AI was not approved.",
+   "votes_for": 3333209334,
+   "votes_against": 5549219868,
+   "abstentions": 251058705,
+   "broker_non_votes": 3275055901,
+   "source_accession_number": "0001140361-24-010155",
+   "source_section": "Item 5.07 table[19]"
+  },
+  {
+   "cik": "0000320193",
+   "meeting_date": "2024-02-28",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "8. A shareholder proposal entitled “Congruency Report on Privacy and Human Rights” was not approved.",
+   "votes_for": 147994563,
+   "votes_against": 8879045656,
+   "abstentions": 106447688,
+   "broker_non_votes": 3275055901,
+   "source_accession_number": "0001140361-24-010155",
+   "source_section": "Item 5.07 table[21]"
+  }
+ ],
+ "skipped": [
+  "0001140361-26-006577 Item 5.07 table[8]: 이름 행 8개 (이사 후보별 등)",
+  "0001140361-25-005876 Item 5.07 table[8]: 이름 행 8개 (이사 후보별 등)",
+  "0001140361-24-010155 Item 5.07 table[7]: 이름 행 8개 (이사 후보별 등)"
+ ]
+}

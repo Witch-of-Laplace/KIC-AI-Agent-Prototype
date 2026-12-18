@@ -1,0 +1,105 @@
+{
+ "results": [
+  {
+   "cik": "0001042046",
+   "meeting_date": "2026-05-20",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "2. Ratify the appointment of Ernst & Young LLP as the Company’s independent registered public accounting firm for 2026.",
+   "votes_for": 74822879,
+   "votes_against": 1034836,
+   "abstentions": 53183,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001140361-26-022469",
+   "source_section": "Item 5.07 table[12]"
+  },
+  {
+   "cik": "0001042046",
+   "meeting_date": "2026-05-20",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "3. Approve, on an advisory basis, the compensation of the Company’s named executive officers.",
+   "votes_for": 69738224,
+   "votes_against": 2495013,
+   "abstentions": 92309,
+   "broker_non_votes": 3585352,
+   "source_accession_number": "0001140361-26-022469",
+   "source_section": "Item 5.07 table[14]"
+  },
+  {
+   "cik": "0001042046",
+   "meeting_date": "2025-05-22",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "2. Ratify the appointment of Ernst & Young LLP as the Company’s independent registered public accounting firm for 2025.",
+   "votes_for": 74802793,
+   "votes_against": 2277061,
+   "abstentions": 139128,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001140361-25-020332",
+   "source_section": "Item 5.07 table[14]"
+  },
+  {
+   "cik": "0001042046",
+   "meeting_date": "2025-05-22",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "3. Approve, on an advisory basis, the compensation of the Company’s named executive officers.",
+   "votes_for": 68693090,
+   "votes_against": 5485631,
+   "abstentions": 108853,
+   "broker_non_votes": 2931408,
+   "source_accession_number": "0001140361-25-020332",
+   "source_section": "Item 5.07 table[16]"
+  },
+  {
+   "cik": "0001042046",
+   "meeting_date": "2025-05-22",
+   "agenda_type": "other",
+   "proposal_desc": "4. Approve the Amendment to the Amended and Restated 2015 Stock Incentive Plan solely to add non-employee Directors as participants.",
+   "votes_for": 72116440,
+   "votes_against": 2093497,
+   "abstentions": 77637,
+   "broker_non_votes": 2931408,
+   "source_accession_number": "0001140361-25-020332",
+   "source_section": "Item 5.07 table[18]"
+  },
+  {
+   "cik": "0001042046",
+   "meeting_date": "2024-05-23",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "2. Ratify the appointment of Ernst & Young LLP as the Company’s independent registered public accounting firm for 2024.",
+   "votes_for": 75889714,
+   "votes_against": 1831782,
+   "abstentions": 49812,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001140361-24-027426",
+   "source_section": "Item 5.07 table[14]"
+  },
+  {
+   "cik": "0001042046",
+   "meeting_date": "2024-05-23",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "3. Approve, on an advisory basis, the compensation of the Company’s named executive officers.",
+   "votes_for": 71269604,
+   "votes_against": 3619789,
+   "abstentions": 75620,
+   "broker_non_votes": 2806295,
+   "source_accession_number": "0001140361-24-027426",
+   "source_section": "Item 5.07 table[16]"
+  },
+  {
+   "cik": "0001042046",
+   "meeting_date": "2024-05-23",
+   "agenda_type": "other",
+   "proposal_desc": "4. Approve the Amended and Restated 2015 Stock Incentive Plan.",
+   "votes_for": 72775979,
+   "votes_against": 2076045,
+   "abstentions": 112989,
+   "broker_non_votes": 2806295,
+   "source_accession_number": "0001140361-24-027426",
+   "source_section": "Item 5.07 table[18]"
+  }
+ ],
+ "skipped": [
+  "0001140361-26-022469 Item 5.07 table[10]: 이름 행 12개 (이사 후보별 등)",
+  "0001140361-25-020332 Item 5.07 table[12]: 이름 행 12개 (이사 후보별 등)",
+  "0001140361-24-027426 Item 5.07 table[12]: 이름 행 11개 (이사 후보별 등)"
+ ]
+}

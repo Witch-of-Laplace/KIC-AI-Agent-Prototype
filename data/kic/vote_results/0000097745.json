@@ -1,0 +1,105 @@
+{
+ "results": [
+  {
+   "cik": "0000097745",
+   "meeting_date": "2026-05-20",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "2. A non-binding, advisory proposal on the compensation of the Company’s named executive officers was not approved.",
+   "votes_for": 99928178,
+   "votes_against": 214525673,
+   "abstentions": 1265524,
+   "broker_non_votes": 0,
+   "source_accession_number": "0000097745-26-000117",
+   "source_section": "Item 5.07 table[5]"
+  },
+  {
+   "cik": "0000097745",
+   "meeting_date": "2026-05-20",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "3. The appointment of PricewaterhouseCoopers LLP as the independent registered public accounting firm for the Company for the fiscal year ending December 31, 2026 was ratified.",
+   "votes_for": 296866709,
+   "votes_against": 36064900,
+   "abstentions": 999237,
+   "broker_non_votes": 0,
+   "source_accession_number": "0000097745-26-000117",
+   "source_section": "Item 5.07 table[6]"
+  },
+  {
+   "cik": "0000097745",
+   "meeting_date": "2025-05-21",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "2. A non-binding, advisory proposal on the compensation of the Company’s named executive officers was not approved.",
+   "votes_for": 111099532,
+   "votes_against": 201378177,
+   "abstentions": 3831664,
+   "broker_non_votes": 18072525,
+   "source_accession_number": "0000097745-25-000069",
+   "source_section": "Item 5.07 table[5]"
+  },
+  {
+   "cik": "0000097745",
+   "meeting_date": "2025-05-21",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "3. The appointment of PricewaterhouseCoopers LLP as the independent registered public accounting firm for the Company for the fiscal year ending December 31, 2025 was ratified.",
+   "votes_for": 295910313,
+   "votes_against": 38096113,
+   "abstentions": 375472,
+   "broker_non_votes": 0,
+   "source_accession_number": "0000097745-25-000069",
+   "source_section": "Item 5.07 table[6]"
+  },
+  {
+   "cik": "0000097745",
+   "meeting_date": "2025-05-21",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "4. The shareholder proposal to remove the one year holding period requirement to call a special meeting was not approved.",
+   "votes_for": 25723747,
+   "votes_against": 289719925,
+   "abstentions": 865701,
+   "broker_non_votes": 18072525,
+   "source_accession_number": "0000097745-25-000069",
+   "source_section": "Item 5.07 table[7]"
+  },
+  {
+   "cik": "0000097745",
+   "meeting_date": "2024-05-22",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "2. A non-binding, advisory proposal on the compensation of the Company’s named executive officers was approved.",
+   "votes_for": 280838866,
+   "votes_against": 35306239,
+   "abstentions": 3013222,
+   "broker_non_votes": 18939070,
+   "source_accession_number": "0000097745-24-000026",
+   "source_section": "Item 5.07 table[5]"
+  },
+  {
+   "cik": "0000097745",
+   "meeting_date": "2024-05-22",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "3. The appointment of PricewaterhouseCoopers LLP as the independent registered public accounting firm for the Company for the fiscal year ending December 31, 2024 was ratified.",
+   "votes_for": 300707160,
+   "votes_against": 36959440,
+   "abstentions": 430797,
+   "broker_non_votes": 0,
+   "source_accession_number": "0000097745-24-000026",
+   "source_section": "Item 5.07 table[6]"
+  },
+  {
+   "cik": "0000097745",
+   "meeting_date": "2024-05-22",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "4. The shareholder proposal to implement simple majority voting was not approved.",
+   "votes_for": 21434413,
+   "votes_against": 296785778,
+   "abstentions": 938136,
+   "broker_non_votes": 18939070,
+   "source_accession_number": "0000097745-24-000026",
+   "source_section": "Item 5.07 table[7]"
+  }
+ ],
+ "skipped": [
+  "0000097745-26-000117 Item 5.07 table[4]: 이름 행 11개 (이사 후보별 등)",
+  "0000097745-25-000069 Item 5.07 table[4]: 이름 행 12개 (이사 후보별 등)",
+  "0000097745-24-000026 Item 5.07 table[4]: 이름 행 11개 (이사 후보별 등)"
+ ]
+}

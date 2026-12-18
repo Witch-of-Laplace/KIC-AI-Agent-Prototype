@@ -1,0 +1,69 @@
+{
+ "results": [
+  {
+   "cik": "0001616707",
+   "meeting_date": "2026-05-21",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal 2: Ratification of Selection of Independent Registered Public Accounting Firm",
+   "votes_for": 319440139,
+   "votes_against": 18316,
+   "abstentions": 18697,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001616707-26-000122",
+   "source_section": "Item 5.07 table[8]"
+  },
+  {
+   "cik": "0001616707",
+   "meeting_date": "2026-05-21",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal 3: Non-Binding Advisory Vote to Approve Executive Compensation",
+   "votes_for": 247755435,
+   "votes_against": 60925156,
+   "abstentions": 21554,
+   "broker_non_votes": 10775007,
+   "source_accession_number": "0001616707-26-000122",
+   "source_section": "Item 5.07 table[9]"
+  },
+  {
+   "cik": "0001616707",
+   "meeting_date": "2026-05-21",
+   "agenda_type": "other",
+   "proposal_desc": "Proposal 4: Vote to Approve Amendment No. 1 to the Wayfair Inc. 2023 Incentive Award Plan.",
+   "votes_for": 253741331,
+   "votes_against": 54941475,
+   "abstentions": 19339,
+   "broker_non_votes": 10775007,
+   "source_accession_number": "0001616707-26-000122",
+   "source_section": "Item 5.07 table[10]"
+  },
+  {
+   "cik": "0001616707",
+   "meeting_date": "2025-05-20",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal 2: Ratification of Selection of Independent Registered Public Accounting Firm",
+   "votes_for": 340789761,
+   "votes_against": 375494,
+   "abstentions": 50849,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001616707-25-000053",
+   "source_section": "Item 5.07 table[8]"
+  },
+  {
+   "cik": "0001616707",
+   "meeting_date": "2024-05-14",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal 2: Ratification of Selection of Independent Registered Public Accounting Firm",
+   "votes_for": 343691834,
+   "votes_against": 1044178,
+   "abstentions": 183514,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001616707-24-000039",
+   "source_section": "Item 5.07 table[8]"
+  }
+ ],
+ "skipped": [
+  "0001616707-26-000122 Item 5.07 table[7]: 이름 행 9개 (이사 후보별 등)",
+  "0001616707-25-000053 Item 5.07 table[7]: 이름 행 8개 (이사 후보별 등)",
+  "0001616707-24-000039 Item 5.07 table[7]: 이름 행 8개 (이사 후보별 등)"
+ ]
+}

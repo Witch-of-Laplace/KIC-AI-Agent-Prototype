@@ -1,0 +1,81 @@
+{
+ "results": [
+  {
+   "cik": "0000105016",
+   "meeting_date": "2026-06-01",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal 2. Approval of a non-binding advisory resolution regarding the compensation of the Company’s named executive officers. The combined vote of the Company’s Common and Class B common stock was as follows:",
+   "votes_for": 80839936,
+   "votes_against": 2969397,
+   "abstentions": 125790,
+   "broker_non_votes": 2870337,
+   "source_accession_number": "0001193125-26-255386",
+   "source_section": "Item 5.07 table[6]"
+  },
+  {
+   "cik": "0000105016",
+   "meeting_date": "2026-06-01",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal 3. Ratification of the appointment of Deloitte & Touche LLP as the Company’s independent registered public accounting firm for the 2026 fiscal year. The combined vote of the Company’s Common and Class B common stock was as follows:",
+   "votes_for": 86731800,
+   "votes_against": 9111,
+   "abstentions": 64545,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001193125-26-255386",
+   "source_section": "Item 5.07 table[7]"
+  },
+  {
+   "cik": "0000105016",
+   "meeting_date": "2025-06-02",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal 2. Approval of a non-binding advisory resolution regarding the compensation of the Company’s named executive officers. The combined vote of the Company’s Common and Class B common stock was as follows:",
+   "votes_for": 77563325,
+   "votes_against": 4734051,
+   "abstentions": 88191,
+   "broker_non_votes": 1731964,
+   "source_accession_number": "0001193125-25-135304",
+   "source_section": "Item 5.07 table[9]"
+  },
+  {
+   "cik": "0000105016",
+   "meeting_date": "2025-06-02",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal 3. Ratification of the appointment of Deloitte & Touche LLP as the Company’s independent registered public accounting firm for the 2025 fiscal year. The combined vote of the Company’s Common and Class B common stock was as follows:",
+   "votes_for": 85042552,
+   "votes_against": 41086,
+   "abstentions": 24568,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001193125-25-135304",
+   "source_section": "Item 5.07 table[10]"
+  },
+  {
+   "cik": "0000105016",
+   "meeting_date": "2024-06-03",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal 2. Approval of a non-binding advisory resolution regarding the compensation of the Company’s named executive officers. The combined vote of the Company’s Common and Class B common stock was as follows:",
+   "votes_for": 65576837,
+   "votes_against": 15417207,
+   "abstentions": 55047,
+   "broker_non_votes": 3758768,
+   "source_accession_number": "0001193125-24-156097",
+   "source_section": "Item 5.07 table[8]"
+  },
+  {
+   "cik": "0000105016",
+   "meeting_date": "2024-06-03",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal 3. Ratification of the appointment of Deloitte & Touche LLP as the Company’s independent registered public accounting firm for the 2024 fiscal year. The combined vote of the Company’s Common and Class B common stock was as follows:",
+   "votes_for": 84565764,
+   "votes_against": 205823,
+   "abstentions": 36272,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001193125-24-156097",
+   "source_section": "Item 5.07 table[9]"
+  }
+ ],
+ "skipped": [
+  "0001193125-26-255386 Item 5.07 table[5]: 이름 행 3개 (이사 후보별 등)",
+  "0001193125-25-135304 Item 5.07 table[8]: 이름 행 3개 (이사 후보별 등)",
+  "0001193125-24-156097 Item 5.07 table[7]: 이름 행 3개 (이사 후보별 등)"
+ ]
+}

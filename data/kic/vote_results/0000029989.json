@@ -1,0 +1,129 @@
+{
+ "results": [
+  {
+   "cik": "0000029989",
+   "meeting_date": "2026-05-05",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal 2 The Company’s shareholders approved an advisory resolution on the compensation of the Company’s named executive officers as reported in the Proxy Statement.",
+   "votes_for": 136696153,
+   "votes_against": 104956047,
+   "abstentions": 647532,
+   "broker_non_votes": 17803205,
+   "source_accession_number": "0001213900-26-053924",
+   "source_section": "Item 5.07 table[10]"
+  },
+  {
+   "cik": "0000029989",
+   "meeting_date": "2026-05-05",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal 3 The Company’s shareholders ratified the appointment of KPMG LLP as the Company’s independent auditors for the fiscal year ending December 31, 2026.",
+   "votes_for": 250249015,
+   "votes_against": 9733072,
+   "abstentions": 120850,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001213900-26-053924",
+   "source_section": "Item 5.07 table[11]"
+  },
+  {
+   "cik": "0000029989",
+   "meeting_date": "2026-01-28",
+   "agenda_type": "other",
+   "proposal_desc": "(b) Proposal 1 The Company’s shareholders approved the Plan as described in the Proxy Statement.",
+   "votes_for": 257022432,
+   "votes_against": 8600690,
+   "abstentions": 223223,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001213900-26-009522",
+   "source_section": "Item 5.07 table[7]"
+  },
+  {
+   "cik": "0000029989",
+   "meeting_date": "2025-05-06",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal 2 The Company’s shareholders approved an advisory resolution on the compensation of the Company’s named executive officers as reported in the Proxy Statement.",
+   "votes_for": 148901265,
+   "votes_against": 17079468,
+   "abstentions": 200117,
+   "broker_non_votes": 13287195,
+   "source_accession_number": "0001213900-25-041552",
+   "source_section": "Item 5.07 table[8]"
+  },
+  {
+   "cik": "0000029989",
+   "meeting_date": "2025-05-06",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal 3 The Company’s shareholders ratified the appointment of KPMG LLP as the Company’s independent auditors for the fiscal year ending December 31, 2025.",
+   "votes_for": 166894902,
+   "votes_against": 12411279,
+   "abstentions": 161864,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001213900-25-041552",
+   "source_section": "Item 5.07 table[9]"
+  },
+  {
+   "cik": "0000029989",
+   "meeting_date": "2025-05-06",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "Proposal 4 The Company’s shareholders voted against the shareholder proposal regarding an independent Board chairman as described in the Proxy Statement.",
+   "votes_for": 46852570,
+   "votes_against": 119091578,
+   "abstentions": 236702,
+   "broker_non_votes": 13287195,
+   "source_accession_number": "0001213900-25-041552",
+   "source_section": "Item 5.07 table[10]"
+  },
+  {
+   "cik": "0000029989",
+   "meeting_date": "2025-03-18",
+   "agenda_type": "other",
+   "proposal_desc": "Proposal 1: Omnicom Issuance Proposal Omnicom’s stockholders approved the issuance of shares of Omnicom common stock to IPG stockholders in connection with the Merger (the “Omnicom Issuance Proposal”). The voting results were as follows:",
+   "votes_for": 155510386,
+   "votes_against": 10776253,
+   "abstentions": 481631,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001193125-25-056787",
+   "source_section": "Item 5.07 table[8]"
+  },
+  {
+   "cik": "0000029989",
+   "meeting_date": "2025-03-18",
+   "agenda_type": "other",
+   "proposal_desc": "Proposal 2: Omnicom Adjournment Proposal Omnicom’s stockholders approved the proposal to adjourn the Special Meeting, if necessary, to solicit additional proxies to approve the Omnicom Issuance Proposal (the “Omnicom Adjournment Proposal”). The voting results were as follows:",
+   "votes_for": 147167115,
+   "votes_against": 19177307,
+   "abstentions": 423848,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001193125-25-056787",
+   "source_section": "Item 5.07 table[9]"
+  },
+  {
+   "cik": "0000029989",
+   "meeting_date": "2024-05-07",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal 2 The Company’s shareholders approved an advisory resolution on the compensation of the Company’s named executive officers as reported in the Proxy Statement.",
+   "votes_for": 149367304,
+   "votes_against": 15491241,
+   "abstentions": 164306,
+   "broker_non_votes": 13172491,
+   "source_accession_number": "0001213900-24-042352",
+   "source_section": "Item 5.07 table[12]"
+  },
+  {
+   "cik": "0000029989",
+   "meeting_date": "2024-05-07",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal 3 The Company’s shareholders ratified the appointment of KPMG LLP as the Company’s independent auditors for the fiscal year ending December 31, 2024.",
+   "votes_for": 164876792,
+   "votes_against": 13214915,
+   "abstentions": 103635,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001213900-24-042352",
+   "source_section": "Item 5.07 table[13]"
+  }
+ ],
+ "skipped": [
+  "0001213900-26-053924 Item 5.07 table[9]: 이름 행 14개 (이사 후보별 등)",
+  "0001213900-25-041552 Item 5.07 table[7]: 이름 행 11개 (이사 후보별 등)",
+  "0001213900-24-042352 Item 5.07 table[11]: 이름 행 11개 (이사 후보별 등)"
+ ]
+}

@@ -58,11 +58,19 @@ def analyses_left(items: Iterable[QueueItem], limit: int, *, now: datetime | Non
     return max(0, limit - used)
 
 
+BUNDLED_KIC_DIR = Path(__file__).resolve().parents[1] / "data" / "kic"
+
+
 def kic_data_dir() -> Path:
-    """KIC 13F·N-PX·투표 결과 폴더 (`ingest kic`가 채운다)."""
+    """KIC 13F·N-PX·투표 결과 폴더.
+
+    `ingest kic`로 받은 캐시가 있으면 그것을, 없으면(배포판) 저장소에 넣어 둔 공개 공시 사본을 쓴다.
+    """
     from kic_proxy_agent.ingest import __main__ as ingest
 
-    return ingest.DEFAULT_OUT
+    if any(Path(ingest.DEFAULT_OUT).glob("13f_*.json")):
+        return ingest.DEFAULT_OUT
+    return BUNDLED_KIC_DIR
 
 
 def find_new_filings(

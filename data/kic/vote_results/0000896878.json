@@ -1,0 +1,130 @@
+{
+ "results": [
+  {
+   "cik": "0000896878",
+   "meeting_date": "2026-01-22",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "2.Advisory vote to approve executive compensation",
+   "votes_for": 215761247,
+   "votes_against": 15861617,
+   "abstentions": 251984,
+   "broker_non_votes": 17178505,
+   "source_accession_number": "0000896878-26-000006",
+   "source_section": "Item 5.07 table[7]"
+  },
+  {
+   "cik": "0000896878",
+   "meeting_date": "2026-01-22",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "3.Ratification of selection of Ernst & Young LLP to serve as independent registered public accounting firm for the fiscal year ending July 31, 2026",
+   "votes_for": 228967607,
+   "votes_against": 19863142,
+   "abstentions": 222604,
+   "broker_non_votes": 0,
+   "source_accession_number": "0000896878-26-000006",
+   "source_section": "Item 5.07 table[8]"
+  },
+  {
+   "cik": "0000896878",
+   "meeting_date": "2026-01-22",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "4.Shareholder proposal requesting the Board issue a report on the return on investment of the Company's diversity and inclusion programs",
+   "votes_for": 1753458,
+   "votes_against": 228853804,
+   "abstentions": 1267586,
+   "broker_non_votes": 17178505,
+   "source_accession_number": "0000896878-26-000006",
+   "source_section": "Item 5.07 table[9]"
+  },
+  {
+   "cik": "0000896878",
+   "meeting_date": "2025-01-23",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "2.Advisory vote to approve executive compensation",
+   "votes_for": 213172266,
+   "votes_against": 19185044,
+   "abstentions": 173296,
+   "broker_non_votes": 20422489,
+   "source_accession_number": "0000896878-25-000003",
+   "source_section": "Item 5.07 table[7]"
+  },
+  {
+   "cik": "0000896878",
+   "meeting_date": "2025-01-23",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "3.Ratification of selection of Ernst & Young LLP to serve as independent registered public accounting firm for the fiscal year ending July 31, 2025",
+   "votes_for": 236388064,
+   "votes_against": 16342032,
+   "abstentions": 222999,
+   "broker_non_votes": 0,
+   "source_accession_number": "0000896878-25-000003",
+   "source_section": "Item 5.07 table[8]"
+  },
+  {
+   "cik": "0000896878",
+   "meeting_date": "2025-01-23",
+   "agenda_type": "other",
+   "proposal_desc": "4. Approval of an amendment to the Company's Certificate of Incorporation to limit the liability of certain officers in accordance with recent Delaware law amendments",
+   "votes_for": 197994755,
+   "votes_against": 34337882,
+   "abstentions": 197969,
+   "broker_non_votes": 20422489,
+   "source_accession_number": "0000896878-25-000003",
+   "source_section": "Item 5.07 table[9]"
+  },
+  {
+   "cik": "0000896878",
+   "meeting_date": "2024-01-18",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "2.Advisory vote to approve executive compensation",
+   "votes_for": 220006006,
+   "votes_against": 17836351,
+   "abstentions": 216825,
+   "broker_non_votes": 19601206,
+   "source_accession_number": "0000896878-24-000003",
+   "source_section": "Item 5.07 table[7]"
+  },
+  {
+   "cik": "0000896878",
+   "meeting_date": "2024-01-18",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "4.Ratification of selection of Ernst & Young LLP to serve as independent registered public accounting firm for the fiscal year ending July 31, 2024",
+   "votes_for": 243187222,
+   "votes_against": 14300457,
+   "abstentions": 172709,
+   "broker_non_votes": 0,
+   "source_accession_number": "0000896878-24-000003",
+   "source_section": "Item 5.07 table[9]"
+  },
+  {
+   "cik": "0000896878",
+   "meeting_date": "2024-01-18",
+   "agenda_type": "other",
+   "proposal_desc": "5. Approval of the Company's Amended and Restated 2005 Equity Incentive Plan",
+   "votes_for": 219434227,
+   "votes_against": 18448837,
+   "abstentions": 176118,
+   "broker_non_votes": 19601206,
+   "source_accession_number": "0000896878-24-000003",
+   "source_section": "Item 5.07 table[10]"
+  },
+  {
+   "cik": "0000896878",
+   "meeting_date": "2024-01-18",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "6. Stockholder proposal - retirement plan investment report",
+   "votes_for": 30081687,
+   "votes_against": 197342298,
+   "abstentions": 10635197,
+   "broker_non_votes": 19601206,
+   "source_accession_number": "0000896878-24-000003",
+   "source_section": "Item 5.07 table[11]"
+  }
+ ],
+ "skipped": [
+  "0000896878-26-000006 Item 5.07 table[6]: 이름 행 11개 (이사 후보별 등)",
+  "0000896878-25-000003 Item 5.07 table[6]: 이름 행 13개 (이사 후보별 등)",
+  "0000896878-24-000003 Item 5.07 table[6]: 이름 행 11개 (이사 후보별 등)",
+  "0000896878-24-000003 Item 5.07 table[8]: 빈도 투표 표"
+ ]
+}

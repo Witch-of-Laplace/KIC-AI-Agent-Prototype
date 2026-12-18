@@ -1,0 +1,117 @@
+{
+ "results": [
+  {
+   "cik": "0001375365",
+   "meeting_date": "2026-04-15",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal 2: A proposal to approve a non-binding advisory resolution on compensation of the Company’s named executive officers as disclosed in the proxy statement.",
+   "votes_for": 259720162,
+   "votes_against": 19769911,
+   "abstentions": 811482,
+   "broker_non_votes": 151333203,
+   "source_accession_number": "0001375365-26-000012",
+   "source_section": "Item 5.07 table[10]"
+  },
+  {
+   "cik": "0001375365",
+   "meeting_date": "2026-04-15",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal 3: A proposal to ratify the appointment of BDO USA, P.C. to serve as the Company’s independent registered public accounting firm for the Company’s fiscal year ending June 30, 2026.",
+   "votes_for": 426001144,
+   "votes_against": 4552685,
+   "abstentions": 1080929,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001375365-26-000012",
+   "source_section": "Item 5.07 table[11]"
+  },
+  {
+   "cik": "0001375365",
+   "meeting_date": "2026-04-15",
+   "agenda_type": "other",
+   "proposal_desc": "Proposal 4: A proposal to approve the further amendment and restatement of the Super Micro Computer, Inc. 2020 Equity and Incentive Compensation Plan.",
+   "votes_for": 227820618,
+   "votes_against": 51703394,
+   "abstentions": 777543,
+   "broker_non_votes": 151333203,
+   "source_accession_number": "0001375365-26-000012",
+   "source_section": "Item 5.07 table[12]"
+  },
+  {
+   "cik": "0001375365",
+   "meeting_date": "2025-06-04",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal 2: A proposal to approve a non-binding advisory resolution on compensation of the Company’s named executive officers as disclosed in the proxy statement.",
+   "votes_for": 253339433,
+   "votes_against": 14076545,
+   "abstentions": 1200258,
+   "broker_non_votes": 157237554,
+   "source_accession_number": "0001375365-25-000016",
+   "source_section": "Item 5.07 table[10]"
+  },
+  {
+   "cik": "0001375365",
+   "meeting_date": "2025-06-04",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal 3: A proposal to ratify the appointment of BDO USA, P.C. to serve as the Company’s independent registered public accounting firm for the Company’s fiscal year ending June 30, 2025.",
+   "votes_for": 423162655,
+   "votes_against": 1873600,
+   "abstentions": 817535,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001375365-25-000016",
+   "source_section": "Item 5.07 table[11]"
+  },
+  {
+   "cik": "0001375365",
+   "meeting_date": "2025-06-04",
+   "agenda_type": "other",
+   "proposal_desc": "Proposal 4: A proposal to approve the further amendment and restatement of the Super Micro Computer, Inc. 2020 Equity and Incentive Compensation Plan.",
+   "votes_for": 222133712,
+   "votes_against": 45279842,
+   "abstentions": 1202682,
+   "broker_non_votes": 157237554,
+   "source_accession_number": "0001375365-25-000016",
+   "source_section": "Item 5.07 table[12]"
+  },
+  {
+   "cik": "0001375365",
+   "meeting_date": "2024-01-22",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal 2: A proposal to approve a non-binding advisory resolution on compensation of the Company’s named executive officers as disclosed in the proxy statement.",
+   "votes_for": 37081658,
+   "votes_against": 856628,
+   "abstentions": 165719,
+   "broker_non_votes": 7935913,
+   "source_accession_number": "0001375365-24-000005",
+   "source_section": "Item 5.07 table[10]"
+  },
+  {
+   "cik": "0001375365",
+   "meeting_date": "2024-01-22",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal 3: A proposal to ratify the appointment of Ernst & Young LLP to serve as the Company’s independent registered public accounting firm for the Company’s fiscal year ending June 30, 2024.",
+   "votes_for": 45875476,
+   "votes_against": 134670,
+   "abstentions": 29772,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001375365-24-000005",
+   "source_section": "Item 5.07 table[11]"
+  },
+  {
+   "cik": "0001375365",
+   "meeting_date": "2024-01-22",
+   "agenda_type": "other",
+   "proposal_desc": "Proposal 4: A proposal to approve the further amendment and restatement of the Super Micro Computer, Inc. 2020 Equity and Incentive Compensation Plan.",
+   "votes_for": 26213585,
+   "votes_against": 11722820,
+   "abstentions": 167600,
+   "broker_non_votes": 7935913,
+   "source_accession_number": "0001375365-24-000005",
+   "source_section": "Item 5.07 table[12]"
+  }
+ ],
+ "skipped": [
+  "0001375365-26-000012 Item 5.07 table[9]: 이름 행 3개 (이사 후보별 등)",
+  "0001375365-25-000016 Item 5.07 table[9]: 이름 행 2개 (이사 후보별 등)",
+  "0001375365-24-000005 Item 5.07 table[9]: 이름 행 3개 (이사 후보별 등)"
+ ]
+}

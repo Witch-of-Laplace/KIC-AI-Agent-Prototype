@@ -1,0 +1,81 @@
+{
+ "results": [
+  {
+   "cik": "0001214816",
+   "meeting_date": "2026-05-14",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal No. 2: The shareholders approved, in a non-binding vote, the compensation paid to the Company’s named executive officers as set forth below.",
+   "votes_for": 60651433,
+   "votes_against": 2147422,
+   "abstentions": 54487,
+   "broker_non_votes": 5069503,
+   "source_accession_number": "0001214816-26-000174",
+   "source_section": "Item 5.07 table[13]"
+  },
+  {
+   "cik": "0001214816",
+   "meeting_date": "2026-05-14",
+   "agenda_type": "other",
+   "proposal_desc": "Proposal No. 3: The shareholders approved the appointment of Deloitte Ltd., Hamilton, Bermuda to act as the Company's independent registered public accounting firm for the fiscal year ending December 31, 2026 and the authorization of the Board of Directors, acting through the Audit Committee, to set",
+   "votes_for": 64530374,
+   "votes_against": 3373816,
+   "abstentions": 18654,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001214816-26-000174",
+   "source_section": "Item 5.07 table[14]"
+  },
+  {
+   "cik": "0001214816",
+   "meeting_date": "2025-05-16",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal No. 2: The shareholders approved, in a non-binding vote, the compensation paid to the Company’s named executive officers as set forth below.",
+   "votes_for": 64544808,
+   "votes_against": 4555394,
+   "abstentions": 63871,
+   "broker_non_votes": 4096832,
+   "source_accession_number": "0001214816-25-000128",
+   "source_section": "Item 5.07 table[14]"
+  },
+  {
+   "cik": "0001214816",
+   "meeting_date": "2025-05-16",
+   "agenda_type": "other",
+   "proposal_desc": "Proposal No. 3: The shareholders approved the appointment of Deloitte Ltd., Hamilton, Bermuda to act as the Company's independent registered public accounting firm for the fiscal year ending December 31, 2025 and the authorization of the Board of Directors, acting through the Audit Committee, to set",
+   "votes_for": 70892367,
+   "votes_against": 2326900,
+   "abstentions": 41638,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001214816-25-000128",
+   "source_section": "Item 5.07 table[15]"
+  },
+  {
+   "cik": "0001214816",
+   "meeting_date": "2024-05-16",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal No. 2: The shareholders approved, in a non-binding vote, the compensation paid to the Company’s named executive officers as set forth below.",
+   "votes_for": 73066464,
+   "votes_against": 2027118,
+   "abstentions": 415855,
+   "broker_non_votes": 4686239,
+   "source_accession_number": "0001214816-24-000067",
+   "source_section": "Item 5.07 table[13]"
+  },
+  {
+   "cik": "0001214816",
+   "meeting_date": "2024-05-16",
+   "agenda_type": "other",
+   "proposal_desc": "Proposal No. 3: The shareholders approved the appointment of Deloitte Ltd., Hamilton, Bermuda to act as the Company's independent registered public accounting firm for the fiscal year ending December 31, 2024 and the authorization of the Board of Directors, acting through the Audit Committee, to set",
+   "votes_for": 76500171,
+   "votes_against": 3162251,
+   "abstentions": 533254,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001214816-24-000067",
+   "source_section": "Item 5.07 table[14]"
+  }
+ ],
+ "skipped": [
+  "0001214816-26-000174 Item 5.07 table[12]: 이름 행 3개 (이사 후보별 등)",
+  "0001214816-25-000128 Item 5.07 table[13]: 이름 행 4개 (이사 후보별 등)",
+  "0001214816-24-000067 Item 5.07 table[12]: 이름 행 4개 (이사 후보별 등)"
+ ]
+}

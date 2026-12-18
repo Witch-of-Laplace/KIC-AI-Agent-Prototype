@@ -1,0 +1,118 @@
+{
+ "results": [
+  {
+   "cik": "0001402057",
+   "meeting_date": "2026-05-21",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Proposal 2 — Advisory Vote to Approve Named Executive Officer Compensation: The stockholders approved, on an advisory basis, the compensation of the Company’s named executive officers, based on the following voting results:",
+   "votes_for": 104077745,
+   "votes_against": 10143765,
+   "abstentions": 170599,
+   "broker_non_votes": 6520683,
+   "source_accession_number": "0001402057-26-000038",
+   "source_section": "Item 5.07 table[8]"
+  },
+  {
+   "cik": "0001402057",
+   "meeting_date": "2026-05-21",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Proposal 3 — Ratification of Selection of Independent Registered Public Accounting Firm: The stockholders ratified the selection of Ernst & Young LLP as the Company’s independent registered public accounting firm for the year ending December 31, 2026, based on the following voting results:",
+   "votes_for": 118479884,
+   "votes_against": 2338014,
+   "abstentions": 94894,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001402057-26-000038",
+   "source_section": "Item 5.07 table[10]"
+  },
+  {
+   "cik": "0001402057",
+   "meeting_date": "2026-05-21",
+   "agenda_type": "other",
+   "proposal_desc": "Proposal 4 — Approval of the Amendment to the Company’s Certificate of Incorporation to Permit Stockholder Action by Written Consent: The stockholders approved the amendment to the Company’s Certificate of Incorporation to permit stockholder action by written consent, based on the following voting r",
+   "votes_for": 112805919,
+   "votes_against": 1493062,
+   "abstentions": 93128,
+   "broker_non_votes": 6520683,
+   "source_accession_number": "0001402057-26-000038",
+   "source_section": "Item 5.07 table[12]"
+  },
+  {
+   "cik": "0001402057",
+   "meeting_date": "2026-05-21",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "Proposal 5 – Stockholder Proposal Regarding Independent Board Chair Requirements: The stockholders did not approve a stockholder proposal regarding independent board chair requirements, based on the following voting results:",
+   "votes_for": 48696005,
+   "votes_against": 65473510,
+   "abstentions": 222594,
+   "broker_non_votes": 6520683,
+   "source_accession_number": "0001402057-26-000038",
+   "source_section": "Item 5.07 table[14]"
+  },
+  {
+   "cik": "0001402057",
+   "meeting_date": "2025-05-20",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Advisory Vote on Executive Compensation",
+   "votes_for": 105709256,
+   "votes_against": 10154545,
+   "abstentions": 207277,
+   "broker_non_votes": 4786930,
+   "source_accession_number": "0001402057-25-000102",
+   "source_section": "Item 5.07 table[7] row[1]"
+  },
+  {
+   "cik": "0001402057",
+   "meeting_date": "2025-05-20",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "Stockholder Proposal Regarding Stockholder Right to Act by Written Consent",
+   "votes_for": 59071051,
+   "votes_against": 56860442,
+   "abstentions": 139585,
+   "broker_non_votes": 4786930,
+   "source_accession_number": "0001402057-25-000102",
+   "source_section": "Item 5.07 table[11] row[1]"
+  },
+  {
+   "cik": "0001402057",
+   "meeting_date": "2024-05-21",
+   "agenda_type": "say_on_pay",
+   "proposal_desc": "Advisory Vote on Executive Compensation",
+   "votes_for": 107035024,
+   "votes_against": 10497841,
+   "abstentions": 71437,
+   "broker_non_votes": 5694064,
+   "source_accession_number": "0001402057-24-000096",
+   "source_section": "Item 5.07 table[7] row[1]"
+  },
+  {
+   "cik": "0001402057",
+   "meeting_date": "2024-05-21",
+   "agenda_type": "auditor_ratification",
+   "proposal_desc": "Ratification of Independent Registered Public Accounting Firm",
+   "votes_for": 121349128,
+   "votes_against": 1895765,
+   "abstentions": 53473,
+   "broker_non_votes": 0,
+   "source_accession_number": "0001402057-24-000096",
+   "source_section": "Item 5.07 table[9] row[1]"
+  },
+  {
+   "cik": "0001402057",
+   "meeting_date": "2024-05-21",
+   "agenda_type": "shareholder_proposal",
+   "proposal_desc": "Stockholder Proposal Regarding Political Spending Disclosure",
+   "votes_for": 12399293,
+   "votes_against": 104679610,
+   "abstentions": 525399,
+   "broker_non_votes": 5694064,
+   "source_accession_number": "0001402057-24-000096",
+   "source_section": "Item 5.07 table[11] row[1]"
+  }
+ ],
+ "skipped": [
+  "0001402057-26-000038 Item 5.07 table[6]: 이름 행 9개 (이사 후보별 등)",
+  "0001402057-25-000102 Item 5.07 table[5]: 이름 행 11개 (이사 후보별 등)",
+  "0001402057-25-000102 Item 5.07 table[9]: 값 행 해석 불가 ['Ratification of Independent Registered Public Accounting Firm', '118,263,931', '2,554,181', '39,896', '‒'] (머리행 ['votes_for', 'votes_against', 'abstentions', 'broker_non_votes'])",
+  "0001402057-24-000096 Item 5.07 table[5]: 이름 행 11개 (이사 후보별 등)"
+ ]
+}
