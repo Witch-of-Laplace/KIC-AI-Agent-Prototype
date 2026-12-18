@@ -1,6 +1,6 @@
 # KIC 의결권 직접 행사 지원 Agent — Top-Down MVP 구현 계획
 
-※ 기획 당시 계획입니다. 지금 공개 배포판은 Gemini로 돌립니다(README §2).
+※ 기획 당시 계획입니다. 지금 공개 배포판은 Gemini로 돌립니다(README의 '사용 기술').
 
 ## Goal Description
 
