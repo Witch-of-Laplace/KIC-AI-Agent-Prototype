@@ -75,7 +75,7 @@ def test_open_approve_then_edit_from_history(app, ticker) -> None:
     at.button(key=f"open_saved:real_{ticker}.json.gz").click().run()
     assert not at.exception
     total = len(at.session_state["state"]["agenda_results"])
-    assert len([m for m in at.markdown if m.value == "**초록**"]) == total
+    assert len([m for m in at.markdown if m.value == "**요약**"]) == total
     assert all(b.disabled for b in at.button if (b.key or "").startswith("reinv_"))
 
     approve = _type_reason(at, "원문 확인 후 동의")
@@ -152,6 +152,8 @@ def test_second_approver_is_asked_again_when_editing(monkeypatch, app) -> None:
     wid = second.key[len("second_") :]
     second.select("박승호").run()
     at.text_area(key=f"rat_{wid}").input("원문 확인 후 동의").run()
+    if at.selectbox(key=f"vote_{wid}").value is None:  # 판단 보류 안건은 결정을 직접 고른다
+        at.selectbox(key=f"vote_{wid}").select("for").run()
     at.button(key=f"approve_{wid}").click().run()
     assert not at.exception
     aid = wid.split("@")[0]

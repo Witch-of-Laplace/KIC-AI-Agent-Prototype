@@ -35,8 +35,9 @@ from auto_analyze import (
     kic_data_dir,
 )
 from demo_cache import BUNDLED_CACHE_DIR, cache_dir, list_caches, load_cache
-from display_labels import audit_event, audit_stage, kst, kst_date, location_label
+from display_labels import audit_event, audit_stage, citation_link, kst, kst_date
 from errors import friendly_error, friendly_stored
+from holding_weight import display_weight
 from korean import english_original, korean
 from langgraph.types import Command
 from llm_mode import NoLLM, llm_mode, make_llm, runtime_dir
@@ -48,7 +49,9 @@ from ui_text import (
     VIEW_FILTERS,
     VIEW_LABEL,
     anchor_id,
+    badge_html,
     display_title,
+    draft_headline,
     hide_rule_codes,
     key_metrics,
     link_sentence,
@@ -264,6 +267,7 @@ def _new_meeting() -> None:
         "KIC 보유 종목에 새로 올라온 주총 공시를 찾아 바로 분석합니다. "
         f"비중이 큰 회사부터 하루 최대 {daily_limit()}건입니다."
     )
+    st.caption("한 곳에 2\\~4분, 비용은 약 1\\~2달러입니다.")
     st.divider()
     query = st.text_input(
         "급한 회사는 티커나 CIK로 바로 분석",
@@ -441,10 +445,7 @@ def _reviewer_sidebar() -> str | None:
         options=options,
         index=options.index(keep) if keep in options else 0,
         key="reviewer",
-        help=(
-            f"목록은 환경 변수 {REVIEWERS_ENV}로 바꿉니다. "
-            "역할은 '이름:approver|author|viewer'(승인자·작성자·열람자), 없으면 승인자."
-        ),
+        help="데모용 담당자 목록입니다.",
     )
     st.session_state.reviewer_pick = picked
     st.caption(f"역할: {ROLE_KO.get(_role_of(picked) or '', '')}")
@@ -594,16 +595,19 @@ def _tier_chips(counts: dict[str, int]) -> str:
     return f'<div class="tiers">{"".join(chips)}</div>'
 
 
-def _cell(main: str, sub: str = "", cls: str = "val") -> None:
-    """목록 한 칸: 값 한 줄 + 설명 한 줄. 회사명 등 바깥 글자가 HTML로 해석되지 않게 막는다."""
+def _cell(main: str, sub: str = "", cls: str = "val", tip: str = "") -> None:
+    """목록 한 칸: 값 한 줄 + 설명 한 줄(+ 마우스를 올리면 보이는 설명). 바깥 글자는 HTML로 해석하지 않는다."""
     tail = f'<div class="sub">{html.escape(sub)}</div>' if sub else ""
-    st.html(f'<div class="{cls}">{html.escape(main)}</div>{tail}')
+    title = f' title="{html.escape(tip)}"' if tip else ""
+    st.html(f'<div class="{cls}"{title}>{html.escape(main)}</div>{tail}')
 
 
 def _loc_link(loc: dict) -> str:
-    label = _md(location_label(loc))
-    label = label.replace("[", "\\[").replace("]", "\\]")
-    return f"[{label}]({loc['url']})" if loc.get("url") else label
+    """짧은 구역 이름으로 링크하고 원문 ID는 풍선 도움말로 둔다 (확인할 수 있게)."""
+    text, url = citation_link(loc)
+    label = _md(text).replace("[", "\\[").replace("]", "\\]")
+    doc_id = str(loc.get("doc_id") or "").replace('"', "")
+    return f'[{label}]({url} "원문 ID {doc_id}")' if url else f"{label} ({_md(doc_id)})"
 
 
 def _rec_ko(vote) -> str:
@@ -612,9 +616,9 @@ def _rec_ko(vote) -> str:
 
 def _render_card_head(res, agendas: dict) -> None:
     """① 권고 비교: Agent 초안·이사회, 대행사 권고는 있을 때만. 다르면 차이를 풀어 쓴다."""
-    d, a = res.selected_draft, res.agenda
+    a = res.agenda
     parts = [
-        f"Agent 초안 **{_vote_ko(d.recommended_vote)}** (확신도 {d.confidence:.2f})",
+        draft_headline(res),
         f"이사회 권고 **{_rec_ko(a.management_rec)}**",
     ]
     if a.mock_agency_rec is not None:
@@ -628,9 +632,9 @@ def _render_card_head(res, agendas: dict) -> None:
 
 
 def _render_abstract(res, wid: str) -> None:
-    """② 초록: 무엇을 묻는 안건인지 100자 안팎 (의견 없이, #260)."""
+    """② 요약(초록): 무엇을 묻는 안건인지 100자 안팎 (의견 없이, #260)."""
     with st.container(key=f"abstract_{_css_key(wid)}"):
-        st.markdown("**초록**")
+        st.markdown("**요약**")
         st.markdown(_md(agenda_abstract(res)))
 
 
@@ -639,7 +643,7 @@ def _render_key_numbers(meeting, res) -> None:
     st.markdown("**핵심 판단**")
     st.markdown(_draft_md(meeting, korean(res.selected_draft.summary)))
     for m in key_metrics(res.agenda, _thresholds()):
-        mark = {True: " :red[기준 밖]", False: " :green[기준 안]"}.get(m["outside"], "")
+        mark = {True: " :red[기준 미충족]", False: " :green[기준 충족]"}.get(m["outside"], "")
         base = f" · {m['baseline']}" if m["baseline"] else ""
         st.markdown(f"- {m['label']} **{_md(m['value'])}**{_md(base)}{mark}")
 
@@ -696,7 +700,7 @@ def _render_arguments(meeting, res) -> None:
         st.markdown("**원문 위치 (직접 확인 필수)**")
         for loc in locs.values():
             st.markdown(f"- {_loc_link(loc)}")
-            st.caption(_md(_clean_snippet(loc["snippet"])))
+            st.caption(f"{_md(loc['doc_id'])} · {_md(_clean_snippet(loc['snippet']))}")
         originals = english_original([d.summary, *(c.statement for c in cited), d.counter_argument])
         if originals:  # 번역해 보여 준 예전 분석은 원래 문장과 대조할 수 있게 둔다
             st.markdown("**AI가 쓴 영어 원본** (위 내용은 이 문장을 번역한 것입니다)")
@@ -1051,13 +1055,17 @@ def _render_inbox(graph) -> None:
         )
     for r in todo:
         with st.container(key=f"row_{_css_key(r.thread_id)}"):
-            cols = st.columns([3.2, 1.2, 1.2, 3.4, 1.2, 1.3], vertical_alignment="center")
+            cols = st.columns([3, 1.4, 1.3, 3.3, 1.2, 1.3], vertical_alignment="center")
             with cols[0]:
                 _cell(r.company_name or r.meeting_ref, r.ticker or "", cls="co")
             with cols[1]:
                 _cell(r.meeting_date or "미확인", "주총일")
+                st.html(badge_html(r.meeting_date, kst_date(datetime.now(UTC))))
             with cols[2]:
-                _cell(_short_weight(r.holding_weight_bps or 0.0), "13F 비중")
+                bps, period = display_weight(
+                    r.holding_weight_bps, ticker=r.ticker, meeting_date=r.meeting_date
+                )
+                _cell(_short_weight(bps), "13F 비중", tip=f"{period} 13F 기준" if period else "")
             cols[3].html(_tier_chips(r.tier_counts))
             with cols[4]:
                 _cell(r.progress, "결정한 안건")
@@ -1216,9 +1224,12 @@ def _render_state(graph, cfg, state) -> None:
         _render_questions(graph, cfg, state)
         return
     st.title(f"{meeting.company_name} ({meeting.ticker})", anchor=False)
+    bps, period = display_weight(
+        meeting.kic_holding_weight_bps, cik=meeting.cik, meeting_date=meeting.meeting_date
+    )
     st.caption(
         f"주총 {meeting.meeting_date or '미확인'}&emsp;"
-        f"13F 비중 {_short_weight(meeting.kic_holding_weight_bps)}&emsp;"
+        f"13F 비중 {_short_weight(bps)}{f' ({period} 13F 기준)' if period else ''}&emsp;"
         "최종 결정과 Tier는 담당자가 정합니다."
     )
     if is_fictional_sample(meeting):
@@ -1267,8 +1278,6 @@ def _render_state(graph, cfg, state) -> None:
             badges = [f":green-background[저장 완료 · {_vote_ko(vote)}]"]
         else:
             badges = [":gray[미저장]"]
-        if res.judgment_deferred:
-            badges.append(":orange[판단 보류]")
         if res.differs_from_agency:
             badges.append(":violet[대행사 권고와 다름]")
         if res.tier3_audit_sampled:
@@ -1277,7 +1286,11 @@ def _render_state(graph, cfg, state) -> None:
         with st.expander(
             f"{TIER_TAG[int(res.final_tier)]} 안건 {res.agenda.proposal_number}. "
             f"{_md(display_title(res.agenda.title))}&emsp;"
-            f"Agent 초안 **{_vote_ko(res.selected_draft.recommended_vote)}**&emsp;"
+            + (
+                "Agent :orange[**판단 보류**]&emsp;"
+                if res.judgment_deferred
+                else f"Agent 초안 **{_vote_ko(res.selected_draft.recommended_vote)}**&emsp;"
+            )
             + " ".join(badges),
             expanded=bool(focus) or res.final_tier == Tier.TIER_1,
         ):
@@ -1312,11 +1325,17 @@ def _render_decision(graph, cfg, state, res, wid: str) -> None:
     dual, finished = dual_approval_enabled(), is_finished(state)
 
     st.markdown("**담당자 결정**")
+    # 판단 보류 안건은 Agent 표를 미리 골라 두지 않는다: 담당자가 직접 고른다
+    blank = res.judgment_deferred and not (old and old.final_vote)
     vote_choice = st.selectbox(
         "최종 결정",
         options=[v.value for v in VoteChoice],
         format_func=_vote_ko,
-        key=_seed(f"vote_{wid}", ((old and old.final_vote) or draft.recommended_vote).value),
+        placeholder="선택하세요",
+        key=_seed(
+            f"vote_{wid}",
+            None if blank else ((old and old.final_vote) or draft.recommended_vote).value,
+        ),
     )
     tier_override = st.selectbox(
         "최종 Tier (담당자가 정합니다)",
@@ -1419,6 +1438,9 @@ def _render_decision(graph, cfg, state, res, wid: str) -> None:
             reason_error = None
         except ApprovalError as exc:
             reason, checked, reason_error = rationale.strip(), second, str(exc)
+        if vote_choice is None:
+            reason_error = "판단을 보류한 안건입니다. 최종 결정을 골라 주세요."
+            vote_choice = draft.recommended_vote.value  # 저장 버튼은 잠긴다
         changed = (
             VoteChoice(vote_choice) != draft.recommended_vote
             or Tier(tier_override) != res.final_tier
