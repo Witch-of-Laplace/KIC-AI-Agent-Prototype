@@ -152,9 +152,9 @@ server_metadata_url = "https://accounts.google.com/.well-known/openid-configurat
    `KIC_APP_LLM`, 방식(`api`·`claude_cli`·`gemini`), 키 유무(값은 출력 금지), `anthropic`·`openai`·`httpx` 설치(또는 `claude` 실행 파일), `SEC_USER_AGENT`를 확인하고 빠진 항목이 있으면 종료 코드 `1`로 끝난다.
 2. **켜는 순서**:
    - Anthropic·OpenAI 콘솔에서 **월/일 API 사용 한도(spending limit)**를 먼저 건다.
-   - 시험은 `KIC_AUTO_ANALYZE_LIMIT=1`로 시작한다. **새 공시 가져오기**의 하루 한도이며 기본은 5건이다. 대기열 버튼과 워커가 오늘 분석한 건도 함께 센다. 워커는 이 값을 정했을 때만 `--limit`과 함께 지킨다. 대기열 버튼과 티커 직접 분석은 사람이 누른 만큼 돈다.
+   - 시험은 `KIC_AUTO_ANALYZE_LIMIT=1`로 시작한다. **새 공시 가져오기**의 하루 한도이며 기본은 5건이다. 대기열 버튼과 워커가 오늘 분석한 건도 함께 센다. 워커는 이 값을 정했을 때만 `--limit`과 함께 지킨다. 대기열 버튼과 티커 직접 분석은 하루 실제 AI 분석 전체 한도(`KIC_MANUAL_ANALYZE_LIMIT`, 기본 5건)를 지킨다. 실행 기록(DB)으로 세므로 재시작해도 줄지 않는다.
    - 대기열은 `KIC_ANALYZE_WORKERS`건씩(기본 3) 동시에 분석한다. API 사용량 한도에 걸리면 1로 낮춘다.
-   - 공개 배포판은 로그인 없이 열려 있어 누구나 새 분석을 누를 수 있다. 비용은 하루 자동 분석 한도(`KIC_AUTO_ANALYZE_LIMIT`, 배포판은 1건)로 막고, Google 결제 예산 알림을 요청해 두었다(#292). 티커 직접 분석에는 하루 한도가 없다. 이것까지 막아야 하면 **로그인 필수(`KIC_REQUIRE_LOGIN=1`)**로 바꾼다.
+   - 공개 배포판은 로그인 없이 열려 있어 누구나 새 분석을 누를 수 있다. 비용은 하루 자동 분석 한도(`KIC_AUTO_ANALYZE_LIMIT`, 배포판은 1건)로 막고, Google 결제 예산 알림을 요청해 두었다(#292). 티커 직접 분석·대기열 버튼은 하루 전체 한도(`KIC_MANUAL_ANALYZE_LIMIT`, 기본 5건)로 막는다. 더 막아야 하면 **로그인 필수(`KIC_REQUIRE_LOGIN=1`)**로 바꾼다.
    - `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `SEC_USER_AGENT`(온라인 수집 시), `KIC_APP_LLM=real`을 설정한다. 기본 모델은 Claude `claude-sonnet-5-5`, GPT `gpt-4o`, mini `gpt-4o-mini`이며 `KIC_CLAUDE_MODEL`·`KIC_GPT_MODEL`·`KIC_MINI_MODEL`로 바꿀 수 있다.
    - 팀과 상의한 뒤 회사 **한 곳씩** 시험한다.
 3. **끄는 법**: `KIC_APP_LLM`을 비우거나 삭제하고 앱을 재시작하면 즉시 저장된 결과 열람·승인 전용으로 돌아간다(비용 0원). API 키도 함께 제거해 두면 더 안전하다.
