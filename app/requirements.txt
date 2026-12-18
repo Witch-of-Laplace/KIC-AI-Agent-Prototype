@@ -13,3 +13,7 @@ authlib==1.9.11
 anthropic==2.21.0
 openai==3.71.0
 httpx==0.29.0
+# 배포판 저장(선택, #34): Secrets에 DATABASE_URL을 넣었을 때만 쓰인다 (분석·승인 기록이 재시작 뒤에도 남음)
+psycopg[binary]>=3.2
+pgvector>=0.3
+langgraph-checkpoint-postgres>=2.0
