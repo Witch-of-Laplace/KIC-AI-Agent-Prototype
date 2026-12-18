@@ -40,3 +40,10 @@ jobs:
       - run: uv run --no-sync ruff check .
       - run: uv run --no-sync ruff format --check .
       - run: uv run --no-sync pytest -q
+
+      - name: 배포판 패키지(app/requirements.txt)로 DB 연결 확인
+        run: |
+          uv venv --python 3.12 .venv-deploy
+          VIRTUAL_ENV=.venv-deploy uv pip install -r app/requirements.txt pytest
+          VIRTUAL_ENV=.venv-deploy uv pip list | grep -i -E "psycopg|pgvector|langgraph"
+          PYTHONPATH=src .venv-deploy/bin/python -m pytest -q tests/test_postgres_store.py tests/test_run_store_181.py tests/test_vote_records_store_213.py tests/test_checkpoint_serde.py
