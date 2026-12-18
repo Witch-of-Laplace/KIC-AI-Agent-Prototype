@@ -8,7 +8,7 @@ tools: Read, Grep, Glob, Bash(git diff:*), Bash(uv run pytest:*)
 
 다음만 짧게 지적한다. 각 지적에는 파일:줄과 고칠 방법을 붙인다.
 - 버그, 에러 처리 누락
-- contracts/ 형식과 맞지 않는 데이터
+- schemas.py 형식과 맞지 않는 데이터
 - 원문·fixture에 없는 값을 지어낸 곳
 - 완료 기준을 확인하는 테스트가 없는 곳
 

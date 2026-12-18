@@ -1,6 +1,6 @@
 # 블록 4. 품질 게이트
 
-[목차](README.md) · 이전: [5분 요약](00-summary.md)
+[목차](README.md) · 이전: [블록 3 추출](block-03-extract.md) · 다음: [블록 5 사전 Tier](block-05-pre-tier.md)
 
 > **지금 여기:** 1 수집 → 2 파싱 → 3 추출 → **4 품질 게이트** → 5 사전 Tier → 6~9 AI 조사 → 10 Tier 확정 → 11 종합 → 12 승인 → 13 산출물
 >
@@ -208,6 +208,6 @@ flowchart LR
 - 대조 세부 규칙: `quality_gate.py`의 `reconcile_xbrl`, `_tolerance`, `_peo_checks`
 - 테스트: `tests/test_quality_gate_xbrl.py`, `tests/test_gate_peo_members_15.py`, `tests/test_gate_policy_150.py`
 - A사, 테슬라 결과: `data/demo_cache/acorp.json.gz`, `data/demo_cache/real_TSLA.json.gz`
-- 테슬라의 "—"와 빈 XBRL: [2026-11-25 작업 로그](../log/2026-11-25.md), [프로젝트 README](../../README.md) 4절
-- 14/15 통과, 추출 15/15, 106곳 처리: [프로젝트 README](../../README.md) 4절
+- 테슬라의 "—"와 빈 XBRL: [2026-11-25 작업 로그](../log/2026-11-25.md), [프로젝트 README](../../README.md) 7장
+- 14/15 통과, 추출 15/15, 106곳 처리: [프로젝트 README](../../README.md) 7장
 - 15/15를 세는 방법: `eval/label_schema.py`

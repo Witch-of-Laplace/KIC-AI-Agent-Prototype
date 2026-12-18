@@ -1,6 +1,6 @@
 # KIC 의결권 직접 행사 지원 Agent — 시스템 아키텍처 및 기술 설계 문서
 
-> 기준: `main` `287f31b` (2026-12-17). 구조·스키마·숫자는 저장소 코드와 기록(`README.md`, `docs/decisions.md`, `docs/log/`, PR 본문)에서 확인한 것만 적었습니다. 확인할 수 없는 항목은 `[작성 필요]`로 남겼습니다.
+> 기준: main (2026-12-18). 구조·스키마·숫자는 저장소 코드와 기록(`README.md`, `docs/decisions.md`, `docs/log/`, PR 본문)에서 확인한 것만 적었습니다. 아직 재지 않은 값은 '미측정'으로 적었습니다.
 
 ---
 
@@ -11,7 +11,7 @@
 
 | 항목 | 내용 |
 |---|---|
-| 개발 기간 | `2026-11-24 ~ 2026-12-17` (진행 중, `docs/log/` 일일 기록 기준 · 최종 제출 2026-12-22 10:00) |
+| 개발 기간 | `2026-11-24 ~ 2026-12-22` (`docs/log/` 일일 기록 기준 · 최종 제출 2026-12-22 10:00) |
 | 인원 | 2명 (팀 독서삼매경: 김영건, 박승호). 처음에는 블록별로 나눠 맡았고, PR #245부터 모든 파일을 함께 관리 |
 | 대회 | DACON 국부펀드 KIC AI 에이전트 공모전 |
 
@@ -42,9 +42,9 @@
 | 계층 | 쓰는 것 | 고른 이유 |
 |---|---|---|
 | **Core** | Python 3.12, Pydantic v2, PyYAML, 표준 라이브러리(`html.parser`, `urllib`, `concurrent.futures`) | 모든 블록의 입출력·체크포인트·LLM 응답을 하나의 Pydantic 모델로 검증합니다. 파서와 SEC 클라이언트는 표준 라이브러리로 만들어 설치 문제를 줄였습니다 |
-| **AI** | LangGraph, Anthropic(`claude-sonnet-5-5`)·OpenAI SDK, Gemini REST(httpx, 공개 배포판), Claude Code CLI, 자체 하이브리드 검색(BM25 + 문자 3-gram, 선택적 dense) | LangGraph로 "다시 찾기·다시 쓰기" 반복과 사람 승인 대기(`interrupt()`)를 상태 머신으로 표현합니다. LLM은 `AgentLLMClient` 인터페이스 하나로 API·구독 CLI·Mock을 바꿔 끼우며, 한국어 재작성(`korean_text.py`)·실행 관측(`metering.py`)·0원 점검 CLI(`app/llm_mode.py`)를 둡니다 |
+| **AI** | LangGraph, Anthropic(`claude-sonnet-5-5`)·OpenAI SDK, Gemini REST(httpx, 공개 배포판), Claude Code CLI, 자체 하이브리드 검색(BM25 + 문자 3-gram, 선택적 dense) | LangGraph로 "다시 찾기·다시 쓰기" 반복과 사람 승인 대기(`interrupt()`)를 상태 머신으로 표현합니다. LLM은 `AgentLLMClient` 인터페이스 하나로 API(Claude·GPT)·Gemini·구독 CLI·Mock을 바꿔 끼우며, 한국어 재작성(`korean_text.py`)·실행 관측(`metering.py`)·0원 점검 CLI(`app/llm_mode.py`)를 둡니다 |
 | **저장소** | PostgreSQL 16 + pgvector, `langgraph-checkpoint-postgres`, 로컬 JSON/JSONL | `DATABASE_URL`이 있으면 Postgres, 없으면 로컬 파일을 씁니다. 감사 로그는 SHA-256 해시 체인(`audit_chain.py`)과 Postgres 트랜잭션 잠금(`pg_advisory_xact_lock`)으로 변조·분기를 막습니다 |
-| **UI·인프라** | Streamlit(메뉴 4개·한국어 초록), Authlib(선택적 OIDC 로그인), Docker Compose, uv, pytest, ruff, GitHub Actions(gitleaks·ruff·pytest) | 승인 화면·역할 분리·Tier 1 2인 결재·알림을 Python 하나로 구성하고, 공시 감지 워커(`app/queue_worker.py`)는 cron으로 돌립니다. CI가 비밀값·형식·1,067개 테스트를 매번 검사합니다 |
+| **UI·인프라** | Streamlit(메뉴 4개·한국어 초록), Authlib(선택적 OIDC 로그인), Docker Compose, uv, pytest, ruff, GitHub Actions(gitleaks·ruff·pytest) | 승인 화면·역할 분리·Tier 1 2인 결재·알림을 Python 하나로 구성하고, 공시 감지 워커(`app/queue_worker.py`)는 cron으로 돌립니다. CI가 비밀값·형식·1,100개가 넘는 테스트를 매번 검사합니다 |
 
 ---
 
@@ -115,7 +115,7 @@ flowchart TD
 | 인용한 문서가 실제로 있는지, 숫자가 원문과 맞는지 검사 | 초안이 근거에 맞는지 감사 |
 
 - 최종 Tier는 사전 Tier를 그대로 물려받지 않습니다(PR #238). 조사에서 위험 신호(반대 초안, 찬반 불일치, 감사 실패, 확신도 0.70 미만, 선례와 상충 등)가 나올 때만 올라가고, 신호가 없으면 내려가며 사유를 남깁니다.
-- 내려가도 넘을 수 없는 하한이 있습니다. 품질 게이트 실패·위임장 경쟁은 Tier 1, 범위 밖 안건은 Tier 2입니다.
+- 내려가도 넘을 수 없는 하한이 있습니다. 품질 게이트 실패·위임장 경쟁은 Tier 1, 범위 밖 안건·표본 오류 유형은 Tier 2입니다.
 
 **2) 인터페이스(Protocol)로 가짜와 진짜를 바꿔 끼운다**
 
@@ -316,12 +316,11 @@ erDiagram
 | 2026 N-PX 미국 620사 공시 감지율 | 74.7% → **87.3%** (PR #237) |
 | 누수 방지 검증 / 수치 교란 동기화 | 누수 0/15 (임원 단독 성 마스킹·대칭 감사 포함, PR #247) / 13/13 |
 | 파일럿 15곳 실제 LLM 검증 및 배포 번들 | 15/15 완주 (마지막 3곳 AMZN·MRVL·MU 2026-12-16, PR #258), 배포 웹 실제 번들 **9곳** (`1.63 MB`, 한국어 100%, PR #259·#271) |
-| 13개 블록 실데이터 완주 · 자동 검증 | 15/15, CI(`ruff`·`gitleaks`·`pytest` **1,067 passed**) 통과 |
+| 13개 블록 실데이터 완주 · 자동 검증 | 15/15, CI(`ruff`·`gitleaks`·`pytest`, 1,100개가 넘는 테스트) 통과 |
 
 **아직 없는 숫자**
-- `[작성 필요: 평가 106곳 본실험 B0~B3·B2′ 반대 포착률(목표 90% 이상), 사람 검토량(목표 60% 이하, Tier 1 20% 이하), B3 vs B2′ McNemar p-value, 소거 실험 4종, 비용 절감률]`
-- `[작성 필요: 주장 50건 2인 교차 근거 지지율(목표 90% 이상)과 Cohen's κ]`
-- `[작성 필요: 공모전 심사·수상 결과와 시연 피드백]`
+- 미측정: 평가 106곳 본실험 B0~B3·B2′ 반대 포착률(목표 90% 이상), 사람 검토량(목표 60% 이하, Tier 1 20% 이하), B3 vs B2′ McNemar p-value, 소거 실험 4종, 비용 절감률 (#31·#32)
+- 미측정: 주장 50건 2인 교차 근거 지지율(목표 90% 이상)과 Cohen's κ (#33)
 
 ### 일부러 단순하게 둔 것 (MVP 범위)
 

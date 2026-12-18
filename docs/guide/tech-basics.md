@@ -1,6 +1,6 @@
 # 기술·이론 기본서 (비유 없는 원리 정리)
 
-[목차](README.md) · [5분 요약](00-summary.md) · [용어집](glossary.md)
+[목차](README.md) · 이전: [평가](evaluation.md) · 다음: [용어집](glossary.md)
 
 이 장은 프로젝트에 쓰인 기술과 평가 이론을 **비유 없이** 직접 설명합니다. 모든 항목은 **뜻 → 왜 필요한가 → 어떻게 동작하나 → 우리 코드 위치 → 한계** 순으로 정리했습니다.
 
@@ -105,7 +105,7 @@
 ### 3-1. XBRL (eXtensible Business Reporting Language)
 - **뜻**: 미국 SEC 공시에서 재무·임원 보수 숫자를 기계가 직접 읽을 수 있도록 표준 택소노미 태그(예: `ecd:PeoTotalCompAmt`, `ecd:CoTtlShrhldrRtnAmt`)로 감싸 기록하는 구조화 데이터 형식(HTML 안에 삽입된 형태가 Inline XBRL).
 - **왜 필요한가**: HTML 표의 줄바꿈·병합·단위 표기가 회사마다 달라도 법정 제출 수치와 교차 대조해 파싱 오류를 잡기 위함.
-- **어떻게 동작하나**: `def14a_parser`가 `ix:nonfraction`·`ix:nonnumeric` 태그와 scale/context를 추출하고, 블록 4 품질 게이트가 HTML 보수표(SCT) CEO 총액과 XBRL `PeoTotalCompAmt`를 대조(±1% 또는 ±\$100 허용).
+- **어떻게 동작하나**: `def14a_parser`가 `ix:nonfraction`·`ix:nonnumeric` 태그와 scale/context를 추출하고, 블록 4 품질 게이트가 HTML 보수표(SCT) CEO 총액과 XBRL `PeoTotalCompAmt`를 대조(기본 ±\$1,000. XBRL이 반올림 정밀도(decimals)를 밝히면 그 반 단위까지, 단 값의 0.5% 이내).
 - **우리 코드**: `src/kic_proxy_agent/ingest/def14a_parser.py`, `src/kic_proxy_agent/ingest/comp_extract.py` (`anchor_peo_rows`), `src/kic_proxy_agent/engine/quality_gate.py`.
 - **한계**: 소형·비표준 공시나 0/미지급(`nil`) 표기 시 XBRL 태그가 비어 있을 수 있으며, 이 경우 품질 게이트가 Tier 1로 안전 보류.
 
@@ -186,7 +186,7 @@
 ### 4-3. CI (Continuous Integration)
 - **뜻**: 코드가 브랜치에 올라오거나 PR이 열릴 때마다 자동화된 서버(GitHub Actions)가 린트·포맷·테스트·비밀값 유출 검사를 실행하는 절차.
 - **왜 필요한가**: 깨진 코드나 API 키가 `main` 브랜치에 들어가는 것을 머지 전에 차단하기 위함.
-- **어떻게 동작하나**: `.github/workflows/ci.yml`이 매 PR·push마다 `ruff check`, `ruff format --check`, `pytest -q`(1,067개 테스트), `gitleaks`(비밀값 스캔)를 실행. 브랜치 보호 규칙으로 `CI / check` 통과 전에는 머지 불가.
+- **어떻게 동작하나**: `.github/workflows/ci.yml`이 매 PR·push마다 `ruff check`, `ruff format --check`, `pytest -q`(1,100개가 넘는 테스트), `gitleaks`(비밀값 스캔)를 실행. 저장소는 공개지만 GitHub 브랜치 보호는 켜지 않았다. CI가 빨간불이면 머지하지 않고 `main`에 직접 push하지 않는다는 팀 규칙(`AGENTS.md`)과 에이전트 권한 설정으로 지킨다.
 - **우리 코드**: `.github/workflows/ci.yml`, `.github/workflows/claude-review.yml`.
 - **한계**: CI는 Mock/캐시 기반 단위·통합 테스트만 돌리므로 실제 SEC/LLM API 장애는 별도 사전 점검(`python app/llm_mode.py`)과 실호출 검증이 필요함.
 

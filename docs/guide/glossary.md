@@ -1,6 +1,6 @@
 # 용어집
 
-[목차](README.md) · 이전: [평가](evaluation.md)
+[목차](README.md) · 이전: [기술·이론 기본서](tech-basics.md)
 
 표마다 알파벳 → 가나다 순. 처음 나오는 장을 함께 적었습니다.
 

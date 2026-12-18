@@ -136,5 +136,5 @@
 
 - 추출기: `src/kic_proxy_agent/ingest/comp_extract.py`, `director_extract.py`, `agenda_builder.py`, `vote_results.py`, `fact_evidence.py`
 - 위험 신호: `src/kic_proxy_agent/engine/red_flags.py`, `config/rules.yaml`의 `compensation_red_flags`
-- 정확도: [프로젝트 README](../../README.md) 4절, `data/labels/extraction_labels_15_2026.json`
+- 정확도: [프로젝트 README](../../README.md) 7장, `data/labels/extraction_labels_15_2026.json`
 - 겸직 보강 수치: PR #215
