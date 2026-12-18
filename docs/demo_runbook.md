@@ -49,6 +49,8 @@ Mock LLM으로 만든 나머지 실기업과 A·B사 결과는 배포에서 뺐�
 - 12시간 동안 접속이 없으면 잠든다. 심사 전에 한 번 열어 깨워 둔다
 - 관리(로그·Reboot·Settings): share.streamlit.io에서 workspace를 `witch-of-laplace`로 바꾼다. 저장소 쓰기 권한이 있는 두 사람 모두 가능하고, 새 배포는 저장소 주인만 한다
 - 저장소 이름·소유자를 바꾸면 앱 관리 권한이 끊기므로 바꾸지 않는다
+- `main`에 머지하면 몇 분 안에 다시 배포되지만, `src/` 코드는 앱이 켜질 때 읽은 것을 계속 쓴다. `src/`가 바뀐 배포 뒤에는 **Reboot**을 한 번 한다(안 하면 `unexpected keyword argument` 같은 오류가 난다)
+- 실제 분석을 켜려면 Secrets에 `KIC_APP_LLM`·키·`SEC_USER_AGENT`를 넣는다(4-3절). Anthropic·OpenAI 모두 구독과 별개로 **API 크레딧을 미리 충전**해야 한다(없으면 `credit balance is too low` 400 오류)
 
 저장소만으로 돈다: `app/requirements.txt`(검증한 버전 고정)와 커밋된 실제 LLM 결과 `data/demo_cache/`를 쓴다.
 환경 변수를 설정하지 않아도 된다. `KIC_DEMO_CACHE_DIR`(기본 `data/cache/demo/`)에 실제 LLM 결과가 더 있으면 함께 보인다.
